@@ -27,3 +27,9 @@ On this PC the game reported local saves. The development module redirected Save
 ### Open shutdown defect
 
 Windows Application Error 1000 reported 0xc0000374 for the original Steam executable at 09:42:56 local time after Alt+F4 and for the staged build at 09:44:34 after Exit Game. The loader completed detach at 09:44:31. The subsequent campaign session also recorded detach and exited with -1073740940. This establishes a shared symptom only. The underlying fault is unresolved. The upstream Core module explicitly terminates the process after shutdown. The development module calls the normal quit handler and detaches without forcing termination. Do not treat successful detach as a clean process exit.
+
+### Shutdown investigation
+
+The debugger stopped on the main thread at the heap error. Windows RtlFreeHeap had been called from UnityPlayer.dll, with UnityPlayer frames below it. The stack shows where corruption was detected. It does not identify which code caused it. No matching public symbol file was found for this Unity build. A separate run without a debugger using -force-gfx-direct and -job-worker-count 4 still exited with 0xC0000374 after the loader detached. Neither option is enabled in the normal development script.
+
+Use the optional -WaitForExit switch on Play.ps1 to record process ID, UTC end time, startup, title submission, loader shutdown and the actual Windows exit code in build/phase1/runtime/last-session.json. A missing milestone or nonzero exit is reported as a failure. The original executable and its Steam launch options remain separate.

@@ -1,4 +1,4 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps')
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit)
 $ErrorActionPreference='Stop'
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
 $runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
@@ -32,4 +32,23 @@ foreach ($file in 'oriwotw.exe','GameAssembly.dll','UnityPlayer.dll','UnityCrash
 }
 Copy-Item -LiteralPath "$runtime\winhttp.dll" -Destination $stage
 if (Test-Path "$runtime\Expansion.log") {Rename-Item -LiteralPath "$runtime\Expansion.log" -NewName ("Expansion-"+[guid]::NewGuid()+".log")}
-Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru | Select-Object Id,ProcessName
+$process = Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru
+$process | Select-Object Id,ProcessName
+if ($WaitForExit) {
+    $process.WaitForExit()
+    $events = @(Get-Content -LiteralPath "$runtime\Expansion.log" -ErrorAction SilentlyContinue)
+    $result = [ordered]@{
+        processId = $process.Id
+        endedUtc = [DateTime]::UtcNow.ToString('o')
+        gameReady = $events -contains 'Genesis 0.1.0 GameReady'
+        titleSubmitted = $events -contains 'Title screen label submitted'
+        loaderShutdown = $events -contains 'Loader shutdown complete'
+        exitCode = $process.ExitCode
+        exitHex = '0x{0:X8}' -f $process.ExitCode
+    }
+    $result | ConvertTo-Json | Set-Content -LiteralPath "$runtime\last-session.json" -Encoding UTF8
+    if ($result.exitCode -ne 0) { throw "Ori exited with $($result.exitHex). See $runtime\last-session.json" }
+    if (!$result.gameReady -or !$result.titleSubmitted -or !$result.loaderShutdown) {
+        throw "The expansion session was incomplete. See $runtime\last-session.json"
+    }
+}
