@@ -59,7 +59,16 @@ class Effects {
     double clock = 0;
 public:
     void advance(double dt, bool paused) {
-        if (!paused && dt > 0) clock += dt;
+        if (paused || dt<=0) return;
+        clock += dt;
+        std::erase_if(marks,[this](const auto& entry) {
+            return entry.second.kind!="radiant" && clock-entry.second.time+0.000001>=4;
+        });
+    }
+    bool empty() const { return marks.empty(); }
+    template<class Visitor> void visit(Visitor visitor) const {
+        for(const auto& [id,mark]:marks)
+            visitor(id,mark.kind,clock-mark.time,multiplier(id)==4);
     }
     void clear() { marks.clear(); }
     void forget(Enemy id) { marks.erase(id); }

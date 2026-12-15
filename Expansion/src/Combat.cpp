@@ -134,8 +134,8 @@ namespace {
             if(!r || !il2cpp::unity::is_valid(r) || slashes.size()>=96) continue;
             if(auto it=slashes.find(r);it!=slashes.end()) {it->second.until=until;continue;}
             auto c=Shader::GetColor_1(r,mainColor);
-            auto hue=active.affinity=="ember"?app::Color{1.35f,.22f,.045f,c.a}:
-                active.affinity=="radiant"?app::Color{1.55f,.81f,.105f,c.a}:app::Color{.86f,.29f,1.3f,c.a};
+            auto hue=active.affinity=="ember"?app::Color{1.7f,.13f,.016f,c.a}:
+                active.affinity=="radiant"?app::Color{2.f,.76f,.032f,c.a}:app::Color{1.15f,.17f,1.65f,c.a};
             Shader::SetColor_1(r,mainColor,hue);
             slashes.emplace(r,SlashTint{il2cpp::gchandle_new(r),c,hue,until});
             ++n;
@@ -223,7 +223,7 @@ namespace {
         }
         const auto color = active.affinity == "ember" ? app::Color{1.65f, .94f, .51f, original.a}
                          : active.affinity == "umbral" ? app::Color{.64f, .26f, 1.f, original.a}
-                         : app::Color{1.55f, .84f, .14f, original.a};
+                         : app::Color{1.95f, .92f, .065f, original.a};
         Shader::SetColor_1(renderer, mainColor, color);
         tints[self] = { renderer, original, Shader::GetColor_1(renderer, mainColor) };
         static bool logged = false;
@@ -517,7 +517,7 @@ namespace {
         float fade=(1-u)*(1-u);
         if(color.r>.99f) {
             // Amber corona with a short sunburst and a small ivory center.
-            glow(x,y,232*scale,162*scale,{1,.51f,.035f,1},.59f*fade);
+            glow(x,y,274*scale,190*scale,{1,.51f,.035f,1},.72f*fade);
             for(int i=0;i<8;i++) {
                 float a=i*.785398f+.23f;
                 for(int j=0;j<10;j++) {
@@ -547,6 +547,91 @@ namespace {
 
     bool placed=false, touched=false;
     app::Vector3 orb{};
+    // Draw from the combat clock so hit refresh, pause and consumption agree.
+    void draw_marks(app::Camera* camera,float width,float height) {
+        const float s=height/1080.f;
+        effects.visit([&](const void* key,const std::string& kind,double seconds,bool ready) {
+            auto* enemy=static_cast<app::EnemyEntity*>(const_cast<void*>(key));
+            if(!enemy || !il2cpp::unity::is_valid(enemy)) return;
+            auto* component=reinterpret_cast<app::Component_1*>(enemy);
+            auto* go=U::Component::get_gameObject(component);
+            if(!go || !U::GameObject::get_activeInHierarchy(go)) return;
+            auto pos=U::Transform::get_position(U::Component::get_transform(component));
+            auto screen=U::Camera::WorldToScreenPoint_2(camera,pos);
+            if(screen.z<=0 || screen.x<0 || screen.x>width || screen.y<0 || screen.y>height) return;
+            float x=screen.x,y=height-screen.y-23*s;
+            float t=static_cast<float>(seconds);
+            bool seal=kind=="radiant",fire=kind=="ember";
+            Color hue=fire?Color{1,.19f,.025f,1}:seal?Color{1,.72f,.04f,1}:Color{.69f,.24f,1,1};
+            float fade=seal?1.f:std::clamp((4-t)*3,0.f,1.f);
+            if(seal) {
+                // Beads fill over three seconds. A four-point star signals a ready seal.
+                float cy=y-46*s;
+                for(int i=0;i<12;i++) {
+                    float a=i*.523599f-1.5708f;
+                    float r=(ready?16+2*std::sin(6*t):15)*s;
+                    float px=x+r*std::cos(a),py=cy+r*std::sin(a);
+                    glow(px,py,12*s,12*s,hue,(ready || i<t*4)?.97f:.24f);
+                }
+                glow(x,cy,52*s,52*s,hue,ready?.72f:.3f);
+                if(ready) {
+                    glow(x,cy,9*s,54*s,white,1);
+                    glow(x,cy,42*s,8*s,white,1);
+                }
+            }
+            for(int i=0;i<12;i++) {
+                float phase=std::fmod(t*(fire?1.27f:.71f)+i*.618034f,1.f);
+                float a=i*2.39996f+t*(seal?2.2f:-3.3f);
+                float dx=std::cos(a)*(fire?26.f:34.f);
+                float dy=fire?22-78*phase:seal?-12-42*phase:17*std::sin(a)-16*phase;
+                float px=x+s*dx,py=y+s*dy;
+                float alpha=fade*std::sin(phase*3.14159f);
+                glow(px,py,s*19,s*(fire?30:19),hue,.83f*alpha);
+                glow(px,py,s*7,s*(fire?13:7),fire?Color{1,.7f,.09f,1}:seal?white:Color{.93f,.68f,1,1},alpha);
+            }
+            static std::set<std::string> recorded;
+            auto tag=kind+(ready?"-ready":"");
+            if(t>.18f && recorded.insert(tag).second) {
+                auto path=modloader::base_path()/std::format("Mark-{}-{}.png",tag,U::Time::get_frameCount());
+                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
+            }
+        });
+    }
+
+    // Sample the blade in world space. Reproject the last 115 ms to follow camera motion.
+    struct SweepPoint {app::Vector3 tip; float time;};
+    std::array<SweepPoint,32> sweep{};
+    unsigned head=0;
+    void sweep_color(app::Camera* camera,app::Vector3 base,app::Vector3 tip,float height) {
+        float now=U::Time::get_time(),s=height/1080.f;
+        bool sun=active.affinity=="radiant";
+        Color c=sun?Color{1,.63f,.015f,1}:active.affinity=="ember"?Color{1,.18f,.035f,1}:Color{.66f,.22f,1,1};
+        if(!head || now>sweep[(head-1)%32].time) {
+            tip.x+=(tip.x-base.x)*.22f;
+            tip.y+=(tip.y-base.y)*.22f;
+            sweep[head++%32]={tip,now};
+        }
+        if(!head) return;
+        auto prev=U::Camera::WorldToScreenPoint_2(camera,sweep[(head-1)%32].tip);
+        for(unsigned i=1;i<std::min(head,32u);i++) {
+            auto& point=sweep[(head-i-1)%32];
+            float age=(now-point.time)/.115f;
+            if(age>=1 || age<0) break;
+            auto q=U::Camera::WorldToScreenPoint_2(camera,point.tip);
+            float len=std::hypot(q.x-prev.x,q.y-prev.y);
+            if(q.z<=0 || prev.z<=0 || len>height*.18f) break;
+            int steps=std::clamp(int(std::ceil(len/(5*s))),1,32);
+            for(int j=0;j<steps;j++) {
+                float f=float(j)/steps;
+                float x=prev.x+(q.x-prev.x)*f,y=height-prev.y-(q.y-prev.y)*f;
+                float a=(1-age)*std::min(1.f,len/(5*s*steps));
+                float w=s*(sun?52:41)*(1-.55f*age);
+                glow(x,y,w,w,c,a*.25f);
+                glow(x,y,w*.36f,w*.36f,sun?Color{1,.88f,.28f,1}:tone(),a*.59f);
+            }
+            prev=q;
+        }
+    }
     void blade(app::Camera* camera,app::MeleeWeaponSword* sword,float height) {
         auto* stick=sword->fields.WeaponCollider;
         if(!stick || !stick->fields.WeaponBase || !stick->fields.WeaponTop) return;
@@ -564,14 +649,15 @@ namespace {
         float s=height/1080.f;
         Color col=tone();
         if(!stock) {
+            sweep_color(camera,base,tip,height);
             // The native renderer supplies the sharp core. Keep the halo translucent
             // and continuous at different zoom levels and resolutions.
             int steps=std::clamp(static_cast<int>(std::ceil(len/(4*s))),8,64);
             for(int i=0;i<steps;++i) {
                 float f=.18f+.8f*i/steps;
                 float x=a.x+(b.x-a.x)*f, y=height-a.y-(b.y-a.y)*f;
-                float w=s*(32-16*f);
-                glow(x,y,w,w,col,active.affinity=="radiant"?.19f:.113f);
+                float w=s*(active.affinity=="radiant"?46-22*f:32-16*f);
+                glow(x,y,w,w,col,active.affinity=="radiant"?.245f:.14f);
             }
             for(int i=0;i<9;++i) {
                 float f=.24f+.7f*std::fmod(i*.618034f+t*.17f,1.f);
@@ -684,9 +770,11 @@ void draw_genesis(bool title) {
     soft=glow_texture();
     if(title) placed=false;
     if(tints.empty()) touched=false;
-    if(!title && (!tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
+    if(stock || tints.empty() || title) head=0;
+    if(!title && (!effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
         auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
         auto* camera=current && il2cpp::unity::is_valid(current) ? app::classes::GameplayCamera::get_Camera(current) : U::Camera::get_main();
+        if(camera && !stock && !effects.empty()) draw_marks(camera,width,height);
         if(camera && placed) {
             auto p=U::Camera::WorldToScreenPoint_2(camera,orb);
             if(p.z>0) {

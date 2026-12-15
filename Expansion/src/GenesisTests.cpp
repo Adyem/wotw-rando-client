@@ -60,6 +60,13 @@ int main(int argc, char** argv) {
     exact.landed(3,first,true);
     exact.advance(3,false);
     CHECK(exact.multiplier(3)==4 && exact.multiplier(3,true)==1);
+    int visible=0;
+    exact.visit([&](int id,const std::string& kind,double age,bool ready){
+        if(id==3 && kind=="radiant" && ready && age==3) ++visible;
+    });
+    CHECK(visible==1);
+    exact.landed(3,first,true);
+    CHECK(exact.empty());
     exact.clear();
     CHECK(exact.multiplier(3)==1);
     for (auto kind : {"ember","umbral"}) {
@@ -67,7 +74,14 @@ int main(int argc, char** argv) {
         e.landed(1,first,true);
         const double factor = first.affinity=="ember" ? 1.25 : .75;
         CHECK(e.multiplier(1)==factor && e.multiplier(1,true)==factor);
-        e.advance(4,false);
+        e.advance(3.9,false);
+        e.advance(8,true);
+        CHECK(!e.empty());
+        e.landed(1,first,true);
+        e.advance(.11,false);
+        CHECK(!e.empty());
+        e.advance(3.89,false);
+        CHECK(e.empty());
         CHECK(e.multiplier(1)==1);
     }
     std::cout << "Genesis loadout and effect tests passed\n";

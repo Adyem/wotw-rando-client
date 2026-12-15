@@ -14,6 +14,12 @@ The 11.10.07 recording shows the red ground burst, a blue-white flash around Rad
 
 The next practice build reduces Ember's halo and uses 14 sparks instead of 19. Radiant gets a stronger gold blade, eight short rays and a warm corona. All variants now handle spawned ground and hit effects. The sword's SpawnEffects callback also checks for a live trail and shockwave and applies temporary renderer colors. Check for ground/air trail and wave entries in the practice log. A missing entry means the corresponding renderer was not confirmed. Review actual footage for residual blue effects. F1 clears variant bursts. Capture the first Ember and Radiant impacts automatically, or use F3 for a manual swing capture.
 
+### Enemy feedback and slash trails
+
+The 11.19.23 video shows a gold blade followed by a blue cloud around 53.63–53.90 seconds. The session recorded three or four wave renderers per swing. Combat samples include real enemy hits of 4 then 3 with Umbral and 5 with Ember. These observations are consistent with the damage rules. Target identity is absent from the sample so a controlled same-enemy comparison remains useful.
+
+The next build adds a 115 ms blade trail, a wider Radiant glow and screen-space particles anchored to each affected enemy. Ember sparks rise, Umbral motes orbit and Radiant fills a ring over three seconds. A ready star remains until consumption. Watch for alignment on large enemies, residual blue light and abrupt trails on fast reversals. The practice folder saves the first visible mark per affinity and the ready seal as Mark-*.png. Native tests cover refresh, expiry, pause and consumption. Visual acceptance requires new gameplay footage.
+
 ### Reading Spirit-Edge.csv
 
 The first three rows are isolated original attacks, grounded in Inkwater Marsh. Mean move duration was 474.8 ms, with a range of 473.0–477.5 ms. The reported effective damage was 4, collision radius was 1.5 world units and the largest sampled base-to-tip distance per swing was 2.829–2.842 units. That distance measures the projected-plane length of the collider segment in world coordinates. It does not measure total attack reach. Subsequent rows include player-controlled swings and chained attacks. Do not mix those durations with isolated attacks. No enemy was hit in this sample. A startup value of −1 means the start callback was not observed. The segment end sometimes coincides with move exit, so these numbers cannot establish the active damage window.
