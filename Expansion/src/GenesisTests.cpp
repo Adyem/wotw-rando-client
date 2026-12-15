@@ -1,4 +1,6 @@
 #include "Genesis.h"
+#include "Regen.h"
+#include <cmath>
 #include <fstream>
 #include <iostream>
 using namespace genesis;
@@ -84,5 +86,26 @@ int main(int argc, char** argv) {
         CHECK(e.empty());
         CHECK(e.multiplier(1)==1);
     }
+    Regen r;
+    r.start();
+    for(int i=0;i<360;i++) r.advance(1./60,false,100);
+    CHECK(std::abs(r.heal-40)<.001 && std::abs(r.gain-1)<.001);
+    r.reset(); r.cycle(); r.start();
+    r.advance(.9,false,100); CHECK(!r.heal && r.phase==Regen::Idle);
+    r.start(); r.advance(1,false,100); CHECK(r.heal==10);
+    r.reset(); r.start(); r.advance(2.5,false,100); CHECK(r.heal==17.5);
+    r.reset(); r.start(); r.advance(3,true,100); r.interrupt(); CHECK(!r.heal && r.phase==Regen::Idle);
+    r.start(); r.advance(4,true,100); CHECK(r.heal==25);
+    r.reset(); r.cycle(); r.start(); r.advance(1,false,100);
+    CHECK(r.absorb(6)==0 && r.absorb(8)==4 && r.absorb(2)==2);
+    r.reset(); r.cycle(); r.start(); r.advance(1.4,false,100);
+    CHECK(!r.gain); r.hit(); r.hit(); CHECK(r.gain==.2);
+    r.advance(1.4,false,100); r.hit(); CHECK(r.gain==.4);
+    r.advance(1.5,false,100); r.hit(); CHECK(r.gain==.4 && r.phase==Regen::Release);
+    r.reset(); r.cycle(); r.start(); r.advance(.7,false,100);
+    CHECK(r.phase==Regen::Aura);
+    r.reset(); r.cycle(); r.start(); r.advance(.7,false,100);
+    CHECK(r.phase==Regen::Casting);
+    r.advance(6,false,100); CHECK(std::abs(r.gain-1)<.001 && !r.heal);
     std::cout << "Genesis loadout and effect tests passed\n";
 }

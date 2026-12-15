@@ -20,6 +20,21 @@ The 11.19.23 video shows a gold blade followed by a blue cloud around 53.63–53
 
 The next build adds a 115 ms blade trail, a wider Radiant glow and screen-space particles anchored to each affected enemy. Ember sparks rise, Umbral motes orbit and Radiant fills a ring over three seconds. A ready star remains until consumption. Watch for alignment on large enemies, residual blue light and abrupt trails on fast reversals. The practice folder saves the first visible mark per affinity and the ready seal as Mark-*.png. Native tests cover refresh, expiry, pause and consumption. Visual acceptance requires new gameplay footage.
 
+### Elemental Regeneration • practice controls
+
+The practice loadout now uses Regeneration in the utility slot. G cycles Fire, Radiant, Frost, Lightning, Wind and Base while ready. H casts independently of sword affinity, including when F6 hides the panel. This is a keyboard prototype. Gamepad bindings, equipment menus and final tuning remain open.
+
+| Mode | Practice behavior |
+| --- | --- |
+| Base | One second to cast, then one energy unit over five seconds. |
+| Wind | Cast in 0.7 seconds. |
+| Fire | Also restore 8% of maximum health per second for five seconds. |
+| Frost | Absorb up to 10% of maximum health during the aura. Verify against invulnerability frames. |
+| Lightning | Direct sword, bow or hammer hits grant 0.2 energy with a 120 ms minimum interval. Overcharge ends after a 1.5 second gap or five seconds total. No passive gain. |
+| Radiant | Hold for one second, then release for 10% health, scaling to 25% over three more seconds. Full charge releases automatically. Taking health damage interrupts casting. No passive gain. |
+
+The base timing, energy rates, Lightning windows and automatic release are prototype choices. Test with missing health or energy. Auras are projected at Ori's position. Look for Regen-*.png screenshots in the practice folder. Native timing tests passed. Verify resource changes and visuals against gameplay before accepting.
+
 ### Reading Spirit-Edge.csv
 
 The first three rows are isolated original attacks, grounded in Inkwater Marsh. Mean move duration was 474.8 ms, with a range of 473.0–477.5 ms. The reported effective damage was 4, collision radius was 1.5 world units and the largest sampled base-to-tip distance per swing was 2.829–2.842 units. That distance measures the projected-plane length of the collider segment in world coordinates. It does not measure total attack reach. Subsequent rows include player-controlled swings and chained attacks. Do not mix those durations with isolated attacks. No enemy was hit in this sample. A startup value of −1 means the start callback was not observed. The segment end sometimes coincides with move exit, so these numbers cannot establish the active damage window.
@@ -62,7 +77,7 @@ The practice encounter starts with 100 health, two 200 HP targets, 10 outgoing a
 ## Build systems • §§1–4
 
 - [ ] Implement movement and energy consumption for Launch and momentum-preserving Blink. Cover all six affinities on each, including origin vs destination, delayed pulses, gusts, crystals, tempo extension, seals and Veil.
-- [ ] Implement six-second or capacity-limited Shield in game. Add Wind knockback, Fire ring, Frost crystals at two seconds and 35% slow, Lightning charge and decay, Radiant burst scaling 50–200%, Umbral retaliation. Implement mana regeneration aura and each elemental buff from §4.1.4.
+- [ ] Implement six-second or capacity-limited Shield in game. Add Wind knockback, Fire ring, Frost crystals at two seconds and 35% slow, Lightning charge and decay, Radiant burst scaling 50–200%, Umbral retaliation. Verify the practice Regeneration variants from §4.1.4 and integrate them with the full loadout UI.
 - [ ] Complete the following matrix. Only Ember, Radiant and Umbral Edge currently have experimental rules. All entries need final art, audio, live integration, acquisition, shared upgrades, interaction tests and balance.
 
 | Skill | Variants in §4.2.3 |

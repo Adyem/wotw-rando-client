@@ -1,4 +1,7 @@
 #include "Genesis.h"
+#include "Regen.h"
+#include <Modloader/app/methods/SeinHealthController.h>
+#include <Modloader/app/methods/SeinEnergy.h>
 #include <Modloader/app/structs/HammerTrail.h>
 #include <Modloader/app/types/Renderer.h>
 #include <Modloader/app/methods/UnityEngine/Material.h>
@@ -265,10 +268,41 @@ namespace {
         }
     });
 
+    using Regen=genesis::Regen;
+    Regen regen;
+    bool regenHeld=false;
+    app::SeinCharacter* regen_player(){
+        auto* chars=app::classes::types::Characters::get_class()->static_fields;
+        auto* p=chars->HasSein?chars->m_sein:nullptr;
+        if(!p || !il2cpp::unity::is_valid(p) || !p->fields.Mortality || !p->fields.Mortality->fields.Health || !p->fields.Energy) return nullptr;
+        return p;
+    }
+    void tick_regen(float dt){
+        using namespace app::classes;
+        if(regen.phase==Regen::Idle) return;
+        auto* p=regen_player();
+        if(!p){regen.reset();return;}
+        if(SeinCharacter::get_IsSuspended(p)) return;
+        auto* hp=p->fields.Mortality->fields.Health;
+        auto* mp=p->fields.Energy;
+        float life=SeinHealthController::get_Amount(hp);
+        if(life<=0){regen.reset();return;}
+        float cap=SeinHealthController::get_MaxHealth(hp);
+        auto prev=regen.phase;
+        regen.advance(dt,regenHeld,cap);
+        float heal=std::min(float(regen.heal),cap-life);
+        float mana=std::min(float(regen.gain),SeinEnergy::get_MaxEnergy(mp)-SeinEnergy::get_Current(mp));
+        regen.heal=regen.gain=0;
+        if(heal>0) SeinHealthController::set_Amount(hp,life+heal);
+        if(mana>0) SeinEnergy::Gain(mp,mana);
+        if(prev!=regen.phase) modloader::info("Genesis",std::format("Regen {} phase {} HP {:.2f} energy {:.2f}",regen.name(),int(regen.phase),SeinHealthController::get_Amount(hp),SeinEnergy::get_Current(mp)));
+    }
     IL2CPP_INTERCEPT(void, GameController, FixedUpdate, app::GameController* self) {
         next::GameController::FixedUpdate(self);
         if (!enabled) return;
         auto* menu = app::classes::Game::UI::get_Menu();
+        if(!(menu && menu->fields.m_isPaused) && !app::classes::GameController::get_IsSuspended(self))
+            tick_regen(app::classes::UnityEngine::Time::get_fixedDeltaTime());
         effects.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime(), menu && menu->fields.m_isPaused);
     }
 
@@ -287,6 +321,7 @@ namespace {
         resolving = enemy;
         auto result = next::Moon::DamageReceiver::ResolveDamage(self, hit);
         hit->fields.m_amount = amount;
+        if(result.AmountReceived>0) regen.hit();
         if (result.AmountReceived > 0 && kind==Type::Sword) {
             if (sample.move) {
                 sample.hits++;
@@ -302,11 +337,18 @@ namespace {
 
     IL2CPP_INTERCEPT(void, SeinDamageReciever, OnRecieveDamage, app::SeinDamageReciever* self, app::Damage* hit) {
         auto* owner = enabled && hit ? hit->fields.DamageOwner : nullptr;
-        if (!owner || !owner->fields.m_Entity) return next::SeinDamageReciever::OnRecieveDamage(self, hit);
-        auto amount = hit->fields.m_amount;
-        hit->fields.m_amount *= static_cast<float>(effects.multiplier(owner->fields.m_Entity, true));
+        if(!enabled || !hit || hit->fields.m_amount<=0) return next::SeinDamageReciever::OnRecieveDamage(self,hit);
+        auto amount=hit->fields.m_amount;
+        auto* hp=app::classes::SeinDamageReciever::get_HealthController(self);
+        float before=hp?app::classes::SeinHealthController::get_Amount(hp):0;
+        if(owner && owner->fields.m_Entity) hit->fields.m_amount*=float(effects.multiplier(owner->fields.m_Entity,true));
+        double shield=regen.shield;
+        hit->fields.m_amount=float(regen.absorb(hit->fields.m_amount));
+        bool partial=hit->fields.m_amount>0;
         next::SeinDamageReciever::OnRecieveDamage(self, hit);
-        hit->fields.m_amount = amount;
+        hit->fields.m_amount=amount;
+        if(hp && il2cpp::unity::is_valid(hp) && app::classes::SeinHealthController::get_Amount(hp)<before) regen.interrupt();
+        else if(partial && regen.phase==Regen::Aura) regen.shield=shield;
     }
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnDisable, app::EnemyEntity* self) {
         if (resolving == self) resolving = nullptr;
@@ -321,6 +363,7 @@ namespace {
     IL2CPP_INTERCEPT(void, SeinDamageReciever, OnKill, app::SeinDamageReciever* self, app::Damage* hit) {
         resolving = nullptr;
         effects.clear();
+        regen.reset();
         next::SeinDamageReciever::OnKill(self, hit);
     }
 }
@@ -414,6 +457,55 @@ namespace {
         c.a=alpha;
         U::GUI::set_color(c);
         U::GUI::DrawTexture_1({x-w*.5f,y-h*.5f,w,h},soft);
+    }
+    Color regen_color(){
+        constexpr Color hues[]={{1,.27f,.045f,1},{1,.8f,.14f,1},{.29f,.83f,1,1},{.74f,.38f,1,1},{.45f,1,.65f,1},{.13f,.83f,1,1}};
+        return hues[regen.kind];
+    }
+    void draw_regen(app::Camera* camera,float height){
+        auto* p=regen_player();
+        if(!p) return;
+        auto pos=U::Camera::WorldToScreenPoint_2(camera,app::classes::SeinCharacter::get_Position(p));
+        if(pos.z<=0) return;
+        float s=height/1080.f,x=pos.x,y=height-pos.y-12*s,t=float(regen.age);
+        bool release=regen.phase==Regen::Release,casting=regen.phase==Regen::Casting;
+        float power=casting?float(regen.kind==Regen::Radiant?regen.charge():std::min(1.,regen.age/regen.castTime())):1.f;
+        float alpha=release?std::max(0.f,1-t/.48f):.32f+.68f*power;
+        float radius=s*(38+25*power+4*std::sin(t*5)+(release?t*148:0));
+        auto hue=regen_color();
+        glow(x,y,radius*3,radius*3,hue,alpha*.29f);
+        // Two moving streams curve in front of and behind the player.
+        for(int i=0;i<48;i++){
+            float phase=i*.1309f;
+            float a=phase+t*(regen.kind==Regen::Wind?5.f:2.2f);
+            float py=std::sin(a),px=std::cos(a);
+            float depth=.65f+.35f*py;
+            float size=s*(9+9*depth);
+            float yy=y+radius*(.29f*py+.31f*std::sin(phase*2+t*3));
+            float xx=x+radius*px;
+            glow(xx,yy,size*1.6f,size*1.3f,hue,alpha*depth*.68f);
+            if(i%3==0) glow(xx,yy,size*.47f,size*.47f,white,alpha*depth);
+        }
+        for(int i=0;i<18;i++){
+            float a=i*2.39996f+t*.9f,u=std::fmod(t*.88f+i*.618f,1.f);
+            float dx=std::cos(a)*(.65f+.35f*u),dy=.7f-1.95f*u;
+            float w=12,h=17;
+            if(regen.kind==Regen::Frost && regen.shield>0){dx=std::cos(a);dy=std::sin(a);w=14;h=32;}
+            if(regen.kind==Regen::Lightning){dx+=.19f*std::sin(t*40+i);h=34;}
+            if(regen.kind==Regen::Fire) h=32*(1-u);
+            float fade=alpha*std::sin(u*3.14159f);
+            glow(x+dx*radius,y+dy*radius,w*s,h*s,hue,fade);
+            glow(x+dx*radius,y+dy*radius,w*s*.37f,h*s*.48f,white,fade*.9f);
+        }
+        if(regen.kind==Regen::Radiant){
+            glow(x,y,15*s,4*radius,hue,alpha);
+            glow(x,y,3*radius,12*s,hue,alpha);
+        }
+        static std::set<int> shots;
+        if(((regen.phase==Regen::Aura && t>.48f) || (casting && regen.kind==Regen::Radiant && t>2.5f)) && shots.insert(int(regen.kind)).second){
+            auto path=modloader::base_path()/std::format("Regen-{}-{}.png",regen.name(),U::Time::get_frameCount());
+            U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
+        }
     }
     struct Impact { app::Vector3 point{}; float start=-10; Color color{}; };
     std::array<Impact,6> bursts;
@@ -684,6 +776,18 @@ namespace {
         release_effects(U::Time::get_unscaledTime(),stock);
         if (!enabled) return;
         if (U::Input::GetKeyDown_1(Key::F6)) open = !open;
+        if(active.equipped("regen") && inWorld){
+            auto* p=regen_player();
+            auto* menu=app::classes::Game::UI::get_Menu();
+            if(p && !(menu && menu->fields.m_isPaused) && !app::classes::GameController::get_InputLocked(self) && !app::classes::GameController::get_IsSuspended(self)){
+                regenHeld=U::Input::GetKey(Key::H);
+                if(U::Input::GetKeyDown_1(Key::G)) regen.cycle();
+                if(U::Input::GetKeyDown_1(Key::H) && regen.phase==Regen::Idle){
+                    regen.start();
+                    feedback=std::string(regen.name())+" regeneration";
+                }
+            }
+        }
         static float last = U::Time::get_unscaledTime();
         auto now = U::Time::get_unscaledTime();
         auto dt = std::clamp(now-last,0.f,.1f);
@@ -768,12 +872,13 @@ void draw_genesis(bool title) {
     const float width=static_cast<float>(U::Screen::get_width());
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
-    if(title) placed=false;
+    if(title){placed=false;regen.reset();}
     if(tints.empty()) touched=false;
     if(stock || tints.empty() || title) head=0;
-    if(!title && (!effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
+    if(!title && (regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
         auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
         auto* camera=current && il2cpp::unity::is_valid(current) ? app::classes::GameplayCamera::get_Camera(current) : U::Camera::get_main();
+        if(camera && regen.phase!=Regen::Idle) draw_regen(camera,height);
         if(camera && !stock && !effects.empty()) draw_marks(camera,width,height);
         if(camera && placed) {
             auto p=U::Camera::WorldToScreenPoint_2(camera,orb);
@@ -829,9 +934,9 @@ void draw_genesis(bool title) {
         U::GUI::set_color(old);
         return;
     }
-    const float x=width-414,y=std::max(12.f,(height-372.f)*.5f);
+    const float x=width-414,y=std::max(12.f,(height-425.f)*.5f);
     auto accent=tone();
-    rect(x,y,390,372,{.018f,.06f,.116f,.95f});
+    rect(x,y,390,425,{.018f,.06f,.116f,.95f});
     rect(x,y,390,2,accent);
     rect(x+18,y+47,354,1,{.25f,.56f,.66f,.55f});
     label(x+20,y+13,"G E N E S I S     /     PRACTICE",blue);
@@ -872,6 +977,13 @@ void draw_genesis(bool title) {
     rect(x+18,y+285,354,1,{.25f,.56f,.66f,.55f});
     label(x+20,y+295,"LOADOUT     /     "+std::string(!stock && active.recovery?"Quick recovery":"Base recovery"),blue);
     label(x+20,y+320,std::format("{}    /    {}    /    {}    /    {}",active.slots[0],active.slots[1],active.slots[2],active.slots[3]));
+    if(active.equipped("regen")){
+        label(x+20,y+371,std::format("G   {} Regen       H   {}",regen.name(),regen.kind==Regen::Radiant?"Hold and release":"Cast"),regen_color());
+        std::string status=regen.phase==Regen::Idle?"Ready":regen.phase==Regen::Casting?"Charging":regen.phase==Regen::Aura?"Active":"Releasing";
+        if(regen.phase!=Regen::Idle) status+=std::format("    {:.1f}s",regen.age);
+        if(regen.shield>0) status+=std::format("    Barrier {:.1f}",regen.shield);
+        label(x+20,y+395,status,white);
+    }
     label(x+20,y+344,"F2  Orb     F3  Swing shot     F4  Equip X     F10  Shot",blue);
     U::GUI::set_color(old);
 }
