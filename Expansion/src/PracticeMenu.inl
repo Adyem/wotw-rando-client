@@ -1,7 +1,10 @@
     using ScreenId=app::MenuScreenManager_Screens__Enum;
+    bool at_twillen();
+    void clear_shop();
     bool book(){
         if(!enabled || !inWorld) return false;
         auto* m=app::classes::Game::UI::get_Menu();
+        if(at_twillen())return true;
         if(!m || !m->fields.m_isPaused) return false;
         auto s=m->fields.CurrentScreen;
         return s==ScreenId::Inventory || s==ScreenId::WorldMap || s==ScreenId::Shards || s==ScreenId::Spells;
@@ -22,7 +25,7 @@
         modloader::info("Genesis","Debugger tab opened");
     }
     void leave_debug(){
-        talentPage=false;open=false;pending=0;
+        clear_shop();talentPage=false;open=false;pending=0;
         suppressUntil=U::Time::get_unscaledTime()+.16f;
     }
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenNextTab, app::MenuTabManager* self){
@@ -88,8 +91,8 @@
             else if(held(f.MenuRight)||x>.58f||U::Input::GetKey(Key::RightArrow)) keys|=Right;
             if(held(f.MenuSelect)||U::Input::GetKey(Key::Return)) keys|=Accept;
             if(held(f.MenuBack)||held(f.MenuClose)||U::Input::GetKey(Key::Escape)) keys|=Back;
-            if(held(f.MenuPageLeft)) keys|=Prev;
-            if(held(f.MenuPageRight)) keys|=Next;
+            if(held(f.MenuPageLeft)||U::Input::GetKey(Key::Q)) keys|=Prev;
+            if(held(f.MenuPageRight)||U::Input::GetKey(Key::E)) keys|=Next;
             pending|=keys&~previous;
             if(keys!=previous) repeatAt=now+.36f;
             else if(now>repeatAt){pending|=keys&(Up|Down|Left|Right);repeatAt=now+.13f;}
@@ -99,6 +102,8 @@
         next::PlayerInput::FixedUpdate(self);
         isolate=false;
     }
+    #include "Shop.inl"
+    void clear_shop(){shopPage=shopConfirm=false;}
     void debug_action(int row,int dir){
         using namespace app::classes;
         auto* p=regen_player();
@@ -174,6 +179,13 @@
             if(open) leave_debug();
             return;
         }
+        bool store=at_twillen();
+        bool inventory=app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory;
+        bool forgeKey=U::Input::GetKeyDown_1(Key::F7)||U::Input::GetKeyDown_1(Key::JoystickButton8);
+        if(shopPage){shop_update();return;}
+        if(store && talents.enabled){enter_shop(true);return;}
+        if((store || inventory) && forge.enabled && forgeKey && !open){enter_shop(store);return;}
+        if(store)return;
         bool onShards=talents.enabled && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Shards;
         if(!open && onShards && !toggle){
             enter_debug(0);talentPage=true;branchFocus=false;feedback="Select a talent to spend or refund one point.";return;
@@ -231,4 +243,37 @@
         else if(k&Down) cursor=(cursor+1)%Rows;
         else if((k&Accept)||((k&(Left|Right)) && ((cursor>=Life&&cursor<=MaxEnergy)||(cursor>=Edge&&cursor<=Element)||cursor==Choose)))
             debug_action(cursor,(k&Left)?-1:1);
+    }
+    void check_store(){
+        static int step=0;
+        static float due=0;
+        static int before=0;
+        auto now=U::Time::get_unscaledTime();
+        if(now<due || step==4)return;
+        auto* menu=app::classes::Game::UI::get_Menu();
+        if(step==0 && talentPage){
+            due=now+.9f;step=1;return;
+        }
+        if(step==1){
+            auto* inv=currency_inventory();
+            if(!inv)return;
+            // Synthetic currency exists only on the explicit disposable shop test.
+            before=inv->fields.m_experience=1200;
+            app::classes::Moon::uberSerializationWisp::PlayerUberStateInventory::RunSetDirtyCallback(inv);
+            leave_debug();
+            app::classes::MenuScreenManager::ChangeScreen(menu,ScreenId::ShardsShop);
+            step=2;due=now+.9f;return;
+        }
+        if(step==2 && shopPage && merchant){
+            shop_action();shop_action();screenshot();
+            due=now+.8f;step=3;return;
+        }
+        if(step==3 && shopPage && merchant){
+            shopTab=1;shopRow=1;shop_action();shop_action();screenshot();
+            bool ok=talents.shop==1 && forge.unlocked(0,1) && arsenal.slot[0]==1 &&
+                light_balance()==before-Forge::lesson(0)-Forge::price(1);
+            modloader::info("Genesis",std::format("shop {} balance {} lessons {} mask {} {}",ok,light_balance(),talents.shop,forge.owned,feedback));
+            std::ofstream(modloader::base_path()/"shop-result.txt")<<(ok?"pass":"fail");
+            step=4;
+        }
     }

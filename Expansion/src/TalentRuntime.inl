@@ -1,4 +1,8 @@
     genesis::Talents talents;
+    using Forge=genesis::Forge;
+    Forge forge;
+    bool restoreGear=false;
+    void change(int index);
     int talentTree=0,talentNode=0;
     bool talentPage=false,branchFocus=false;
     float lastLaunch=-100,lastOre=-100;
@@ -14,9 +18,10 @@
         return p && p->fields.PlayerSpells && app::classes::SpellInventory::IsItemBound(p->fields.PlayerSpells,items[tree]);
     }
     bool save_talents(){
-        if(talentFile.empty() || !talents.valid())return false;
+        if(talentFile.empty() || !talents.valid() || !forge.valid())return false;
         try{
-            genesis::Json data={{"schema",2},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
+            genesis::Json data={{"schema",3},{"elements",forge.enabled},{"randomized",forge.randomized},
+                {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
                 {"pickups",talents.pickups},{"shop",talents.shop}};
             auto temp=talentFile;temp+=".tmp";
             {std::ofstream stream(temp);stream<<data.dump(2);stream.close();if(!stream)return false;}
@@ -30,7 +35,7 @@
         }catch(...){return false;}
     }
     void load_talents(bool inGame){
-        if(!inGame){talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
+        if(!inGame){forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
         if(!talentFile.empty() || (review::requested && !review::talentCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
         auto* slot=app::classes::SaveSlotsManager::get_CurrentSaveSlot();
         if(!slot || !slot->fields.Identifier)return;
@@ -42,21 +47,32 @@
             if(std::filesystem::exists(path)){
                 auto data=genesis::Json::parse(std::ifstream(path));
                 int version=data.at("schema");
-                if(version!=1 && version!=2)return;
+                if(version<1 || version>3)return;
                 if(data.at("trees").size()!=(version==1?6:8))return;
                 genesis::Talents pending;
                 data.at("enabled").get_to(pending.enabled);
                 for(size_t i=0;i<data.at("trees").size();i++)pending.selected[i]=data.at("trees").at(i).get<unsigned>();
-                if(version==2){
+                if(version>=2){
                     data.at("shrines").get_to(pending.shrines);
                     data.at("discoveries").get_to(pending.discoveries);
                 }
                 data.at("pickups").get_to(pending.pickups);
                 data.at("shop").get_to(pending.shop);
                 if(!pending.valid())return;
+                Forge stored;
+                if(version>=3){
+                    data.at("elements").get_to(stored.enabled);
+                    data.at("randomized").get_to(stored.randomized);
+                    data.at("variants").get_to(stored.owned);
+                    if(data.at("equipped").size()!=5)return;
+                    data.at("equipped").get_to(stored.equipped);
+                    if(!stored.valid())return;
+                }
                 talents=pending;
+                forge=stored;
             }
             talentFile=path;
+            restoreGear=true;
         }catch(...){talents={};}
     }
     // Preserve the actual pickup for a return to classic mode, but suppress its bonuses in talent mode.
@@ -86,7 +102,7 @@
         next::SeinPickupProcessor::OnCollectedShardSlotUpgrade(self,item);
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectOrePickup,app::SeinPickupProcessor* self,app::OrePickup* item){
-        auto key=talents.enabled && item?discovery_key(reinterpret_cast<app::Component_1*>(item)):std::string{};
+        auto key=(talents.enabled || forge.enabled) && !talentFile.empty() && item?discovery_key(reinterpret_cast<app::Component_1*>(item)):std::string{};
         next::SeinPickupProcessor::OnCollectOrePickup(self,item);
         if(key.empty() || !talents.discoveries.insert(key).second)return;
         save_talents();

@@ -9,7 +9,9 @@
         int oldSize=U::GUIStyle::get_fontSize(style);
         U::GUIStyle::set_fontSize(style,14);
         constexpr Color cyan{.31f,.91f,1,1},dim{.58f,.78f,.89f,1},jade{.53f,1,.65f,1},gold{1,.8f,.39f,1};
-        if(talentPage && open){
+        if(shopPage && open){
+            #include "ShopView.inl"
+        } else if(talentPage && open){
             rect(-width/scale,-height/scale,3*width/scale,3*height/scale,{.009f,.023f,.057f,.99f});
             glow(515,235,1180,795,{.04f,.25f,.37f,1},.56f);
             label(57,27,"G E N E S I S      /      T A L E N T S",cyan);
@@ -56,9 +58,15 @@
             label(555,612,"LB / RB   Tree     Up   Branch     B   Close",white);
             if(!tabShot){screenshot();tabShot=true;}
         } else if(!open){
+            if(forge.enabled && (at_twillen() || app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory)){
+                rect(781,87,222,31,{.012f,.06f,.11f,.88f});
+                label(795,91,at_twillen()?"LS   /   F7      FORGE":"LS   /   F7      AFFINITIES",gold);
+            }
+            if(!at_twillen()){
             rect(781,50,222,31,{.012f,.06f,.11f,.88f});
             rect(781,50,2,31,cyan);
             label(795,54,"RS   /   F6      D E B U G G E R",cyan);
+            }
         } else {
             auto* p=regen_player();
             rect(-width/scale,-height/scale,3*width/scale,3*height/scale,{.007f,.019f,.05f,.985f});

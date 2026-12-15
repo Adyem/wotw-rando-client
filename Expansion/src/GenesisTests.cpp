@@ -1,3 +1,4 @@
+#include "Forge.h"
 #include "Talents.h"
 #include "Genesis.h"
 #include "ReviewPlan.h"
@@ -18,6 +19,27 @@ int main(int argc, char** argv) {
         }else if(i<31) CHECK(take.recovery==i-25);
         else CHECK(take.enemy && take.affinity==i-31);
     }
+    Forge forge;
+    CHECK(forge.valid() && Forge::lesson(8)==0 && Forge::lesson(7)==450);
+    for(int w=0;w<5;w++){
+        CHECK(forge.quote(w,0,false,0,0,false)==Forge::Equip);
+        for(int i=1;i<=4;i++){
+            int ore=Forge::discoveries(i),cost=Forge::price(i);
+            CHECK(!forge.unlocked(w,i));
+            CHECK(forge.quote(w,i,false,ore,cost,true)==Forge::NeedsWeapon);
+            CHECK(forge.quote(w,i,true,ore,cost,false)==Forge::Locked);
+            CHECK(forge.quote(w,i,true,ore,cost-1,true)==Forge::TooPoor);
+            if(ore) CHECK(forge.quote(w,i,true,ore-1,cost,true)==Forge::NeedsOre);
+            forge.randomized=true;
+            CHECK(forge.quote(w,i,true,ore,cost,true)==Forge::Locked);
+            forge.randomized=false;
+            CHECK(forge.quote(w,i,true,ore,cost,true)==Forge::Purchase);
+            forge.grant(w,i);forge.equipped[w]=i;
+            CHECK(forge.valid() && forge.quote(w,i,true,0,0,false)==Forge::Equip);
+        }
+    }
+    CHECK(forge.owned==0xfffff);
+    forge.equipped[0]=5;CHECK(!forge.valid());
     Talents points;
     points.enabled=true;
     CHECK(!points.toggle(0,0));

@@ -1,3 +1,10 @@
+#include "Forge.h"
+#include <Modloader/app/methods/SeinInventory.h>
+#include <Modloader/app/methods/Moon/uberSerializationWisp/PlayerUberStateInventory.h>
+#include <Modloader/app/methods/SpiritShardsShopScreen.h>
+#include <Modloader/app/types/SpellUIExperience.h>
+#include <Modloader/app/types/UI.h>
+#include <Modloader/app/methods/SpellUIExperience.h>
 #include <Modloader/app/methods/SeinChargeJump.h>
 #include <Modloader/app/methods/GameWorld.h>
 #include <Modloader/app/methods/SeinLevel.h>
@@ -1199,6 +1206,11 @@ namespace {
             return;
         }
         load_talents(inWorld);
+        if(restoreGear && !sample.move && tints.empty()){
+            change(forge.enabled?forge.equipped[0]:0);
+            for(int w=1;w<5;w++)arsenal.select(Weapon(w),forge.enabled?forge.equipped[w]:0);
+            restoreGear=false;
+        }
         if(review::talentCheck && inWorld && !talents.enabled){
             talents.enabled=true;
             for(int i=1;i<=5;i++)talents.pickups.insert(i);
@@ -1207,6 +1219,8 @@ namespace {
             save_talents();
         }
         menu_update();
+        if(review::talentCheck && book() && std::filesystem::exists(modloader::base_path()/"shop.flag"))
+            check_store();
         if(!inWorld){grantOnResume=queuedCast=false;return;}
         auto* menu=app::classes::Game::UI::get_Menu();
         if(open || (menu && menu->fields.m_isPaused) || app::classes::GameController::get_InputLocked(self) ||

@@ -1,21 +1,37 @@
-param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck)
+param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck)
+if($ShopCheck){$TalentCheck=$true}
 $ErrorActionPreference='Stop'
 $root=Join-Path $PSScriptRoot 'build\phase1\runtime'
 $id='review-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')
 $run=Join-Path $root $id
 $source=Join-Path $root "Practice\SandboxSaves\saveFile$Slot.uberstate"
 if($Slot -lt 0 -or $Slot -gt 9 -or !(Test-Path -LiteralPath $source -PathType Leaf)){throw 'Choose an existing practice slot.'}
-if(!$TalentCheck){
 if(!(Test-Path -LiteralPath $Videos -PathType Container)){throw 'Set -Videos to the existing ShadowPlay game folder.'}
 
 if(!(Get-Process 'NVIDIA Overlay' -ErrorAction SilentlyContinue)){throw 'Enable the NVIDIA overlay first.'}
 $settings=Get-Content -Raw -LiteralPath "$env:LOCALAPPDATA\NVIDIA Corporation\NVIDIA Overlay\ShareSettings.json"
 if($settings -notmatch '"RecordToggle"\s*:\s*\[\s*18,\s*120\s*\]'){throw 'Expected ShadowPlay manual recording shortcut Alt+F9.'}
 if(!(Get-Command ffprobe -ErrorAction SilentlyContinue)){throw 'Install ffprobe or add it to PATH before recording.'}
-}
 if(Get-Process oriwotw -ErrorAction SilentlyContinue){throw 'Close the previous game first.'}
 Add-Type -Path "$PSScriptRoot\ReviewWindow.cs"
 function Find-ReviewVideos { Get-ChildItem -LiteralPath $Videos -File -Filter '*.mp4' | Sort-Object LastWriteTime -Descending }
+function Get-CaptureFiles {
+    Get-ChildItem -LiteralPath (Split-Path -Parent $Videos) -Filter '*.mp4' -Recurse -File -ErrorAction Stop
+}
+function Test-VideoBusy($Path){
+    try {
+        $stream=[IO.File]::Open($Path,'Open','Read','Read')
+        $stream.Dispose()
+        return $false
+    } catch {return $true}
+}
+function Assert-CaptureIdle {
+    if(Get-Process 'HD-Player' -ErrorAction SilentlyContinue){throw 'ShadowPlay previously targeted BlueStacks. Close it before recording Ori.'}
+    foreach($clip in Get-CaptureFiles){
+        if(Test-VideoBusy $clip.FullName){throw "Video is in use. No recording shortcut sent. $($clip.FullName)"}
+    }
+}
+Assert-CaptureIdle
 $profile=Join-Path $PSScriptRoot 'Ember.json'
 if($DryRun){Write-Output "Ready. Source $source";return}
 $null=New-Item -ItemType Directory -Path $run
@@ -25,6 +41,7 @@ $hash=(Get-FileHash -LiteralPath $source).Hash
 $hash | Set-Content "$run\source.sha256"
 Set-Content "$run\review.flag" $id
 if($TalentCheck){Set-Content "$run\talent.flag" 'recast and menu'}
+if($ShopCheck){Set-Content "$run\shop.flag" "shop"}
 if($Retry){Set-Content "$run\retry.flag" 'air5 and enemies'}
 Write-Output "Run $run"
 $old=$env:GENESIS_REVIEW
@@ -49,38 +66,24 @@ while(!(Test-Path "$run\ready.flag")){
     }
     Start-Sleep -Milliseconds 250
 }
-if($TalentCheck){
-    Set-Content "$run\record.flag" 'check'
-    while(!(Test-Path "$run\done.txt")){
-        if($proc.HasExited -or $timer.Elapsed.TotalSeconds -gt 180){Set-Content "$run\stop.flag" 'stopped';throw "Test stopped. See $run"}
-        Start-Sleep -Milliseconds 250
-    }
-    Start-Sleep -Seconds 2
-    if((Get-FileHash -LiteralPath $source).Hash -ne $hash){throw 'Practice source changed'}
-    Get-Content "$run\timeline.csv"
-    if(@(Import-Csv "$run\timeline.csv" | Where-Object event -eq 'heal-complete').Count -ne 2){throw 'Recast failed'}
-    if(!(Get-ChildItem "$run\Genesis-*.png")){throw 'No menu screenshot'}
-    return
-}
-$existing=@(Find-ReviewVideos)
-$before=@($existing | ForEach-Object FullName)
-if($existing.Count -gt 0){
-    $recent=$existing[0]
-    $size=$recent.Length
-    Start-Sleep -Milliseconds 750
-    $recent.Refresh()
-    if($recent.Exists -and $recent.Length -ne $size){
-        Set-Content "$run\stop.flag" 'existing recording'
-        throw 'A recording appears to be in progress. ShadowPlay was left alone.'
-    }
-}
+try {Assert-CaptureIdle} catch {Set-Content "$run\stop.flag" 'busy';throw}
+$before=@(Get-CaptureFiles | ForEach-Object FullName)
 if([ReviewWindow]::Foreground() -ne $proc.Id){Set-Content "$run\stop.flag" 'focus';throw 'The game is not in front. Recording cancelled.'}
 $toggle=$false
 try {
     $started=Get-Date
     [ReviewWindow]::Toggle()
-    $toggle=$true
     Write-Output 'ShadowPlay start requested. Keep the game in front. Escape stops the test.'
+    for($i=0;$i -lt 32;$i++){
+        Start-Sleep -Milliseconds 250
+        $capture=Find-ReviewVideos | Where-Object { $_.FullName -notin $before } | Select-Object -First 1
+        if($capture){break}
+    }
+    if(!$capture){
+        Set-Content "$run\stop.flag" 'no Ori recording'
+        throw 'No new Ori recording detected. Check the NVIDIA overlay before retrying.'
+    }
+    $toggle=$true
     Start-Sleep -Seconds 2
     Set-Content "$run\record.flag" 'go'
     while(!(Test-Path "$run\done.txt")){
@@ -90,13 +93,23 @@ try {
         }
         Start-Sleep -Milliseconds 200
     }
+    if($TalentCheck){
+        for($i=0;$i -lt 70;$i++){
+            if($proc.HasExited -or [ReviewWindow]::Foreground() -ne $proc.Id -or (Test-Path "$run\stop.flag")){break}
+            Start-Sleep -Milliseconds 200
+            if((!$ShopCheck -or (Test-Path "$run\shop-result.txt")) -and $i -ge 10){
+                Start-Sleep -Milliseconds 1500
+                break
+            }
+        }
+    }
 } finally {
-    if($toggle){[ReviewWindow]::Toggle()}
+    if($toggle -and (Test-VideoBusy $capture.FullName)){[ReviewWindow]::Toggle()}
 }
 Write-Output 'ShadowPlay stop requested.'
 for($i=0;$i -lt 45;$i++){
     Start-Sleep -Seconds 1
-    $file=Find-ReviewVideos | Where-Object { $_.FullName -notin $before -and $_.Length -gt 10240 } | Select-Object -First 1
+    $file=Find-ReviewVideos | Where-Object { $_.FullName -eq $capture.FullName -and $_.Length -gt 10240 } | Select-Object -First 1
     if(!$file){continue}
     $seconds=& ffprobe -v quiet -show_entries format=duration -of default=nw=1:nk=1 $file.FullName
     if($LASTEXITCODE -eq 0 -and $seconds){break}
@@ -105,5 +118,18 @@ for($i=0;$i -lt 45;$i++){
 if(!$file -or !$seconds){throw "No finalized ShadowPlay file detected. Check the overlay. Logs saved in $run"}
 Copy-Item -LiteralPath $file.FullName -Destination "$run\review.mp4"
 if((Get-FileHash -LiteralPath $source).Hash -ne $hash){throw 'Practice source changed during this run.'}
+Write-Output "ShadowPlay original $($file.FullName)"
 Write-Output "Video $run\review.mp4  ($seconds seconds)"
+if($TalentCheck){
+    Get-Content "$run\timeline.csv"
+    if(@(Import-Csv "$run\timeline.csv" | Where-Object event -eq 'heal-complete').Count -ne 2){throw 'Recast failed'}
+    if($ShopCheck){
+        for($i=0;$i -lt 25 -and !(Test-Path "$run\shop-result.txt");$i++){Start-Sleep -Milliseconds 400}
+        if(!(Test-Path "$run\shop-result.txt")){throw 'Shop timed out'}
+        Get-Content "$run\shop-result.txt"
+        if((Get-Content "$run\shop-result.txt") -ne 'pass'){throw 'Shop transaction failed'}
+    }
+    if(!(Get-ChildItem "$run\Genesis-*.png")){throw 'No menu screenshot'}
+    return
+}
 if(Test-Path "$run\timeline.csv"){& "$PSScriptRoot\ReviewReport.ps1" -Run $run}
