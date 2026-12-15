@@ -1,0 +1,35 @@
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps')
+$ErrorActionPreference='Stop'
+if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
+$runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
+$expected = @{
+ 'oriwotw.exe'='7F6BF137F31C6E0FB644103A87A0CC66B9354CFD29C97D0EA2751407FF601D22'
+ 'UnityPlayer.dll'='2B3FB84A9AF767DD126EC484E61C1178F3AB5BA8952474C49467D5B0BE7B2C0C'
+ 'GameAssembly.dll'='475827A37396BDFBC6678B8C430F02BCFB6FCAE47162D570266911647A341A89'
+ 'oriwotw_Data\il2cpp_data\Metadata\global-metadata.dat'='C3704EEAAB71F0199CFDA92DD209799A168BF0F9229E8EB8BECD0446D52B35BE'
+}
+foreach ($key in $expected.Keys) {
+ if ((Get-FileHash -LiteralPath (Join-Path $Game $key)).Hash -ne $expected[$key]) { throw "Unsupported game file $key" }
+}
+$profile=Get-Content -Raw -LiteralPath "$runtime\modloader_config.json" | ConvertFrom-Json
+if ($profile.cpp.Count -ne 1 -or $profile.cpp[0] -cne 'Expansion.dll') {throw 'Expected expansion-only profile'}
+foreach ($file in 'Modloader.dll','Expansion.dll','winhttp.dll') {
+ if (!(Test-Path -LiteralPath "$runtime\$file" -PathType Leaf)) { throw "Build missing $file" }
+}
+$saves=Join-Path $runtime 'SandboxSaves'
+if (!(Test-Path -LiteralPath $saves)) {New-Item -ItemType Directory -Path $saves | Out-Null}
+if ((Get-Item -LiteralPath $saves).LinkType) {throw 'Expected a local sandbox save directory'}
+$stage=Join-Path $PSScriptRoot 'play'
+if (!(Test-Path -LiteralPath $stage)) {New-Item -ItemType Directory -Path $stage | Out-Null}
+if ((Get-Item -LiteralPath $stage).LinkType) {throw 'Unexpected play directory link'}
+$data=Join-Path $stage 'oriwotw_Data'
+$target=(Resolve-Path -LiteralPath "$Game\oriwotw_Data").Path
+if (!(Test-Path -LiteralPath $data)) {New-Item -ItemType Junction -Path $data -Target $target | Out-Null}
+$link=Get-Item -LiteralPath $data
+if ($link.LinkType -ne 'Junction' -or $link.Target[0] -ne $target -and $link.Target -ne $target) {throw 'Unexpected data location'}
+foreach ($file in 'oriwotw.exe','GameAssembly.dll','UnityPlayer.dll','UnityCrashHandler64.exe','WinPixEventRuntime.dll','steam_appid.txt') {
+ Copy-Item -LiteralPath "$Game\$file" -Destination $stage
+}
+Copy-Item -LiteralPath "$runtime\winhttp.dll" -Destination $stage
+if (Test-Path "$runtime\Expansion.log") {Rename-Item -LiteralPath "$runtime\Expansion.log" -NewName ("Expansion-"+[guid]::NewGuid()+".log")}
+Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru | Select-Object Id,ProcessName
