@@ -1,5 +1,11 @@
 #include "Genesis.h"
 #include "Regen.h"
+#include <Modloader/app/methods/PlayerInput.h>
+#include <Modloader/app/methods/MenuTabManager.h>
+#include <Modloader/app/methods/SmartInput/CompoundButtonInput.h>
+#include <Modloader/app/methods/SmartInput/CompoundAxisInput.h>
+#include <Modloader/app/methods/UnityEngine/GUIStyle.h>
+#include <Modloader/app/methods/UnityEngine/GUISkin.h>
 #include <Modloader/app/methods/SeinHealthController.h>
 #include <Modloader/app/methods/SeinEnergy.h>
 #include <Modloader/app/structs/HammerTrail.h>
@@ -383,7 +389,7 @@ namespace {
     using Color = app::Color;
     constexpr Color white{.91f,.98f,1.f,1.f}, blue{.5f,.88f,.95f,1.f};
     bool inWorld = false, captureSwing = false;
-    bool open = true, frozen = false;
+    bool open = false, frozen = false;
     int target = 0;
     float elapsed = 0;
     genesis::Effects<int> practice;
@@ -401,9 +407,10 @@ namespace {
                active.affinity == "ember" ? Color{1,.45f,.13f,1} : Color{.79f,.54f,1,1};
     }
     void clear_bursts();
-    void change(bool base=false) {
+    void change(int index) {
         if(!tints.empty() || sample.move) {feedback="Finish the swing first."; return;}
-        if(!base && !stock) active.affinity = active.affinity == "ember" ? "radiant" : active.affinity == "radiant" ? "umbral" : "ember";
+        bool base=index==0;
+        if(!base) active.affinity=index==1?"ember":index==2?"radiant":"umbral";
         release_effects(0,true);
         clear_bursts();
         stock=base;
@@ -819,7 +826,7 @@ namespace {
         if(!inWorld || Grdk::Wrapper::get_InitializedOk() || !p || !il2cpp::unity::is_valid(p) ||
            !p->fields.PlayerAbilities || !p->fields.PlayerSpells || (menu && menu->fields.m_isPaused) ||
            GameController::get_InputLocked(game) || GameController::get_IsSuspended(game)) {
-            feedback="F4 requires local practice and player control.";
+            feedback="Local practice and player control required.";
             return;
         }
         auto* abilities=p->fields.PlayerAbilities;
@@ -845,34 +852,7 @@ namespace {
         modloader::info("Genesis",feedback);
     }
 
-    IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
-        next::GameController::Update(self);
-        release_effects(U::Time::get_unscaledTime(),stock);
-        if (!enabled) return;
-        if (U::Input::GetKeyDown_1(Key::F6)) open = !open;
-        if(active.equipped("regen") && inWorld){
-            auto* p=regen_player();
-            auto* menu=app::classes::Game::UI::get_Menu();
-            if(p && !(menu && menu->fields.m_isPaused) && !app::classes::GameController::get_InputLocked(self) && !app::classes::GameController::get_IsSuspended(self)){
-                regenHeld=U::Input::GetKey(Key::H);
-                if(U::Input::GetKeyDown_1(Key::G)) regen.cycle();
-                if(U::Input::GetKeyDown_1(Key::H) && regen.phase==Regen::Idle){
-                    regen.start();
-                    feedback=std::string(regen.name())+" regeneration";
-                }
-            }
-        }
-        static float last = U::Time::get_unscaledTime();
-        auto now = U::Time::get_unscaledTime();
-        auto dt = std::clamp(now-last,0.f,.1f);
-        last = now;
-        if(U::Input::GetKeyDown_1(Key::F4)){
-            open=true;
-            grant_practice_skills(self);
-        }
-        if (!open) return;
-        if (U::Input::GetKeyDown_1(Key::F1)) change(true);
-        if (U::Input::GetKeyDown_1(Key::F2) && inWorld) {
+    void toggle_orb(){
             auto* chars=app::classes::types::Characters::get_class()->static_fields;
             if(placed) {
                 placed=false;
@@ -885,20 +865,37 @@ namespace {
                 feedback="Strike the orb on your left.";
             }
         }
-        if (U::Input::GetKeyDown_1(Key::F3)) {
+    void toggle_capture(){
             captureSwing = !captureSwing;
             captureAt=-1;
             feedback = captureSwing ? "Next swing capture armed." : "Swing capture canceled.";
         }
-        if (U::Input::GetKeyDown_1(Key::F5)) frozen = !frozen;
-        if (!frozen) elapsed += dt;
-        practice.advance(dt,frozen);
-        if (U::Input::GetKeyDown_1(Key::F7)) change();
-        if (U::Input::GetKeyDown_1(Key::F9)) target = 1-target;
-        if (U::Input::GetKeyDown_1(Key::F8)) strike();
-        if (U::Input::GetKeyDown_1(Key::F10)) {
+    void screenshot(){
             auto path = modloader::base_path() / std::format("Genesis-{}-{}.png", stock?"stock":active.affinity, U::Time::get_frameCount());
             U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
+        }
+    #include "PracticeMenu.inl"
+    IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
+        next::GameController::Update(self);
+        release_effects(U::Time::get_unscaledTime(),stock);
+        if(!enabled) return;
+        static float last=U::Time::get_unscaledTime();
+        auto now=U::Time::get_unscaledTime();
+        float dt=std::clamp(now-last,0.f,.1f);
+        last=now;
+        if(!frozen) elapsed+=dt;
+        practice.advance(dt,frozen);
+        menu_update();
+        if(!inWorld){grantOnResume=queuedCast=false;return;}
+        auto* menu=app::classes::Game::UI::get_Menu();
+        if(open || (menu && menu->fields.m_isPaused) || app::classes::GameController::get_InputLocked(self) ||
+            app::classes::GameController::get_IsSuspended(self) || !regen_player()) return;
+        if(grantOnResume){grantOnResume=false;grant_practice_skills(self);}
+        if(active.equipped("regen")){
+            regenHeld=U::Input::GetKey(Key::H)||U::Input::GetKey(Key::JoystickButton9);
+            if((queuedCast || U::Input::GetKeyDown_1(Key::H) || U::Input::GetKeyDown_1(Key::JoystickButton9)) && regen.phase==Regen::Idle){
+                regen.start();queuedCast=false;
+            }
         }
     }
 
@@ -923,6 +920,7 @@ namespace {
             glow(x+dx,y+dy,size*1.4f,size*2.1f,color,1-p);
         }
     }
+    #include "PracticeView.inl"
 }
 
 void draw_genesis(bool title) {
@@ -989,61 +987,6 @@ void draw_genesis(bool title) {
         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
         captureAt=-1;
     }
-    if(!open) {
-        if(title) label(width-200,32,"F6   /   Genesis practice",blue);
-        U::GUI::set_color(old);
-        return;
-    }
-    const float x=width-414,y=std::max(12.f,(height-425.f)*.5f);
-    auto accent=tone();
-    rect(x,y,390,425,{.018f,.06f,.116f,.95f});
-    rect(x,y,390,2,accent);
-    rect(x+18,y+47,354,1,{.25f,.56f,.66f,.55f});
-    label(x+20,y+13,"G E N E S I S     /     PRACTICE",blue);
-    label(x+293,y+13,"F6   Hide",blue);
-    label(x+22,y+64,name(),accent);
-    label(x+22,y+89,stock ? "Unmodified blade   /   baseline" : active.affinity=="ember" ? "Frenzy    +25% dealt and taken" :
-        active.affinity=="radiant" ? "Seal    3 seconds to empower" : "Veil    -25% dealt and taken");
-    label(x+22,y+112,"F1   Original       F7   Variants",blue);
-    float cx=x+321,cy=y+95;
-    sparks(cx,cy,elapsed,37,42);
-    auto& d=targets[target];
-    bool ready=practice.multiplier(target)==4;
-    float progress=d.stamp<0 ? 0 : std::clamp((elapsed-d.stamp)/3.f,0.f,1.f);
-    if(stock) progress=0;
-    else if(active.affinity!="radiant") progress=std::max(0.f,1-(elapsed-d.stamp)/4.f);
-    for(int i=0;i<60;++i) {
-        float a=i*.10472f;
-        float r=ready?32/(std::abs(std::sin(a))+std::abs(std::cos(a))):28;
-        rect(cx+std::sin(a)*r,cy-std::cos(a)*r,3,3,i<progress*60?accent:Color{.4f,.55f,.61f,.48f});
-    }
-    burst(cx,cy,elapsed-contact,accent,.54f);
-    float pulse=ready?10+3*std::sin(7*elapsed):5;
-    rect(cx-pulse,cy-1,pulse*2,2,accent);
-    rect(cx-1,cy-pulse,2,pulse*2,accent);
-    for(int i=0;i<2;++i) {
-        float left=x+20+i*179;
-        rect(left,y+154,171,56,i==target?Color{.08f,.23f,.31f,1}:Color{.04f,.12f,.18f,1});
-        if(i==target) rect(left,y+154,2,56,accent);
-        label(left+12,y+158,i?"TARGET   B":"TARGET   A",blue);
-        auto m=practice.multiplier(i);
-        std::string status=m==4?"Ready   /   x4":m>1?"Frenzy   /   x1.25":m<1?"Veil   /   x0.75":"Unmarked";
-        if(!stock && active.affinity=="radiant" && targets[i].stamp>=0 && m!=4)
-            status=std::format("{:.1f} s to seal",std::max(0.f,3-elapsed+targets[i].stamp));
-        label(left+12,y+180,status,m==1?white:accent);
-    }
-    label(x+20,y+221,feedback,elapsed-contact<.45f?accent:white);
-    label(x+20,y+250,"F8   Strike         F9   Switch target         F5   "+std::string(frozen?"Resume":"Pause test"),blue);
-    rect(x+18,y+285,354,1,{.25f,.56f,.66f,.55f});
-    label(x+20,y+295,"LOADOUT     /     "+std::string(!stock && active.recovery?"Quick recovery":"Base recovery"),blue);
-    label(x+20,y+320,std::format("{}    /    {}    /    {}    /    {}",active.slots[0],active.slots[1],active.slots[2],active.slots[3]));
-    if(active.equipped("regen")){
-        label(x+20,y+371,std::format("G   {} Regen       H   {}",regen.name(),regen.kind==Regen::Radiant?"Hold and release":"Cast"),regen_color());
-        std::string status=regen.phase==Regen::Idle?"Ready":regen.phase==Regen::Casting?"Charging":regen.phase==Regen::Aura?"Active":"Releasing";
-        if(regen.phase!=Regen::Idle) status+=std::format("    {:.1f}s",regen.age);
-        if(regen.shield>0) status+=std::format("    Barrier {:.1f}",regen.shield);
-        label(x+20,y+395,status,white);
-    }
-    label(x+20,y+344,"F2  Orb     F3  Swing shot     F4  All skills     F10  Shot",blue);
+    if(!title) draw_debug(width,height);
     U::GUI::set_color(old);
 }
