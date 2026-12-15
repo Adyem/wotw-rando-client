@@ -7,6 +7,10 @@
 #include <nlohmann/json.hpp>
 
 namespace genesis {
+inline float sealPulse(float age){
+    // 80 ms attack, then 200 ms decay. Age freezes with the combat clock.
+    return std::clamp(std::min((age-3.f)/.08f,(3.28f-age)/.20f),0.f,1.f);
+}
 using Json = nlohmann::json;
 using Slots = std::array<std::string, 4>;
 struct Build {

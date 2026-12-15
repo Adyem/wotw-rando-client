@@ -38,6 +38,9 @@ int main(int argc, char** argv) {
     a.unlocked.insert("regen");
     CHECK(apply(active,draft,a,catalog).empty() && active.recoverySeconds(1) == 1);
 
+    CHECK(sealPulse(2.99f)==0 && sealPulse(3.f)==0);
+    CHECK(sealPulse(3.08f)>.99f && sealPulse(3.18f)>.49f);
+    CHECK(sealPulse(3.28f)==0 && sealPulse(9.f)==0);
     Effects<int> e;
     e.landed(1,first,true);
     e.landed(2,first,true);

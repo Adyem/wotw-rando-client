@@ -1,5 +1,9 @@
 #include "Genesis.h"
 #include "Regen.h"
+#include <Modloader/app/methods/UnityEngine/Collider.h>
+#include <Modloader/app/methods/InstantiateUtility.h>
+#include <Modloader/app/methods/UnityEngine/Light.h>
+#include <Modloader/app/types/Light.h>
 #include <Modloader/app/methods/SeinMeditateSpell.h>
 #include <Modloader/app/methods/Core/Input.h>
 #include <Modloader/app/methods/PlayerInput.h>
@@ -42,6 +46,8 @@
 
 namespace {
     genesis::Effects<const void*> effects;
+    struct SealBounds {float dx,dy,rx,ry;};
+    std::unordered_map<const void*,SealBounds> seals;
     genesis::Build active;
     bool enabled = false;
     bool stock = true;
@@ -305,13 +311,128 @@ namespace {
         if(!p || !il2cpp::unity::is_valid(p) || !p->fields.Mortality || !p->fields.Mortality->fields.Health || !p->fields.Energy) return nullptr;
         return p;
     }
-    // The wheel and keyboard feed one cast. Do not start a parallel vanilla heal.
-    IL2CPP_INTERCEPT(void, SeinMeditateSpell, UpdateCharacterState,app::SeinMeditateSpell* self){
-        if(enabled && active.equipped("regen") && self->fields.CurrentState==app::SeinMeditateSpell_State__Enum::Idle){
-            auto* p=regen_player();
-            if(regen_binding(p)!=Slot::None) return;
+    // Only change RGB on live Regenerate instances. Preserve the timeline's
+    // animated transparency and restore pooled objects when their effect ends.
+    app::Color regen_color(){
+        constexpr app::Color hues[]={{1.f,.46f,.23f,1},{1.f,.8f,.14f,1},{.12f,.78f,1.f,1},
+                                    {.72f,.22f,1.f,1},{.18f,1.f,.46f,1},{.13f,.83f,1.f,1}};
+        return hues[regen.kind];
+    }
+    using SpellState=app::SeinMeditateSpell_State__Enum;
+    namespace Native=app::classes::SeinMeditateSpell;
+    namespace Unity=app::classes::UnityEngine;
+    struct ColorRestore {GCHandleId handle;app::Color saved,tinted;float expires;};
+    template<class T> struct NativeColors {
+        std::unordered_map<T*,ColorRestore> live;
+        static app::Color read(T* p){
+            if constexpr(std::is_same_v<T,app::Light>) return Unity::Light::get_color(p);
+            else return Shader::GetColor_1(p,mainColor);
         }
-        next::SeinMeditateSpell::UpdateCharacterState(self);
+        static void write(T* p,app::Color color){
+            if constexpr(std::is_same_v<T,app::Light>) Unity::Light::set_color(p,color);
+            else Shader::SetColor_1(p,mainColor,color);
+        }
+        int apply(app::GameObject* root,void* klass,float expiry){
+            auto list=il2cpp::unity::get_components_in_children<T>(root,klass);
+            if(list.size()>64) return 0;
+            int count=0;
+            for(auto* p:list){
+                if(!p || !il2cpp::unity::is_valid(p) || live.size()>=128) continue;
+                if(auto i=live.find(p);i!=live.end()){i->second.expires=expiry;continue;}
+                auto c=read(p),hue=regen_color();
+                float brightness=std::max({c.r,c.g,c.b,0.f});
+                if(brightness<=0) continue;
+                hue.r*=brightness;hue.g*=brightness;hue.b*=brightness;hue.a=c.a;
+                write(p,hue);
+                live.emplace(p,ColorRestore{il2cpp::gchandle_new(p),c,read(p),expiry});
+                ++count;
+            }
+            return count;
+        }
+        void sweep(float now,bool reset){
+            for(auto it=live.begin();it!=live.end();){
+                auto& item=it->second;
+                auto* p=reinterpret_cast<T*>(il2cpp::gchandle_target(item.handle));
+                if(p && il2cpp::unity::is_valid(p)){
+                    auto* go=Unity::Component::get_gameObject(reinterpret_cast<app::Component_1*>(p));
+                    if(!reset && now<item.expires && go && Unity::GameObject::get_activeInHierarchy(go)){++it;continue;}
+                    auto c=read(p);
+                    if(c.r==item.tinted.r && c.g==item.tinted.g && c.b==item.tinted.b){
+                        item.saved.a=c.a;
+                        write(p,item.saved);
+                    }
+                }
+                il2cpp::gchandle_free(item.handle);
+                it=live.erase(it);
+            }
+        }
+    };
+    NativeColors<app::Renderer> regenRenderers;
+    NativeColors<app::Light> regenLights;
+    void clean_regen_colors(bool reset){
+        float now=Unity::Time::get_time();
+        regenRenderers.sweep(now,reset);
+        regenLights.sweep(now,reset);
+    }
+    void tint_regenerate(app::GameObject* go,float duration,const char* stage){
+        namespace types=app::classes::types;
+        if(!go || !il2cpp::unity::is_valid(go) || !Unity::GameObject::get_activeInHierarchy(go) || regen.kind==Regen::Base) return;
+        float expiry=Unity::Time::get_time()+duration;
+        int n=regenRenderers.apply(go,types::Renderer::get_class(),expiry);
+        int lights=regenLights.apply(go,types::Light::get_class(),expiry);
+        if(n+lights) modloader::info("Genesis",std::format("Native {} {} tint: {} renderers {} lights",regen.name(),stage,n,lights));
+    }
+    // Only match the active spell's end effect during its native state transition.
+    thread_local app::GameObject* endSource=nullptr;
+    IL2CPP_INTERCEPT(app::GameObject*, InstantiateUtility, InstantiateImmediate_4,app::GameObject* original,
+                     app::Vector3 position,app::Quaternion rotation,app::Object_1* owner,bool record){
+        auto* instance=next::InstantiateUtility::InstantiateImmediate_4(original,position,rotation,owner,record);
+        if(endSource && original==endSource) tint_regenerate(instance,.85f,"release");
+        return instance;
+    }
+    void spell_state(app::SeinMeditateSpell* self,SpellState target){
+        auto* saved=endSource;
+        endSource=self->fields.HealEndEffect;
+        Native::ChangeState(self,target);
+        endSource=saved;
+    }
+    // Use Ori's animation states and their existing effects. Recovery amounts
+    // and timing still come from Regen, so vanilla healing cannot stack.
+    bool playingRegen=false;
+    IL2CPP_INTERCEPT(void, SeinMeditateSpell, UpdateCharacterState,app::SeinMeditateSpell* self){
+        if(!enabled || !active.equipped("regen")) return next::SeinMeditateSpell::UpdateCharacterState(self);
+        auto& f=self->fields;
+        auto state=f.CurrentState;
+        if(state==SpellState::Idle){
+            playingRegen=false;
+            if(regen.phase!=Regen::Casting) return;
+            clean_regen_colors(true);
+            playingRegen=true;
+            spell_state(self,SpellState::IdleToLoop);
+        } else if(!playingRegen){
+            return next::SeinMeditateSpell::UpdateCharacterState(self);
+        }
+        if(regen.phase==Regen::Idle){
+            spell_state(self,SpellState::Idle);
+            playingRegen=false;
+            return;
+        }
+        float dt=Unity::Time::get_fixedDeltaTime();
+        f.m_currentStateTime+=dt;
+        if(f.CurrentState==SpellState::IdleToLoop && f.m_currentStateTime>=f.IdleToChargingDuration)
+            spell_state(self,SpellState::Loop);
+        if(f.CurrentState==SpellState::Loop){
+            auto* charge=f.m_currentChargeEffect;
+            if(charge && il2cpp::unity::is_valid(charge)){
+                Native::UpdateEffectPosition(self);
+                auto* go=Unity::Component::get_gameObject(reinterpret_cast<app::Component_1*>(charge));
+                tint_regenerate(go,.35f,"charge");
+            }
+            if(regen.phase!=Regen::Casting) spell_state(self,SpellState::Heal);
+        } else if(f.CurrentState==SpellState::Heal && f.m_currentStateTime>=f.HealDuration){
+            spell_state(self,SpellState::Idle);
+            playingRegen=false;
+        }
     }
     void wheel_cast(app::GameController* game){
         using namespace app::classes;
@@ -384,7 +505,20 @@ namespace {
             if(!stock && result.DamageReceiver)
                 impact(app::classes::Damage::GetDamageEffectPosition(result.DamageReceiver,hit));
         }
-        if (!stock && resolving && result.AmountReceived > 0) effects.landed(enemy, active, kind == Type::Sword);
+        if (!stock && resolving && result.AmountReceived > 0) {
+            if(effects.multiplier(enemy)==4) seals.erase(enemy);
+            else if(kind==Type::Sword && active.affinity=="radiant"){
+                auto* collider=self->fields.m_collider;
+                if(collider && il2cpp::unity::is_valid(collider)){
+                    auto b=Unity::Collider::get_bounds(collider);
+                    auto* component=reinterpret_cast<app::Component_1*>(enemy);
+                    auto p=Unity::Transform::get_position(Unity::Component::get_transform(component));
+                    if(b.m_Extents.x>0 && b.m_Extents.y>0)
+                        seals[enemy]={b.m_Center.x-p.x,b.m_Center.y-p.y,b.m_Extents.x,b.m_Extents.y};
+                }
+            }
+            effects.landed(enemy,active,kind==Type::Sword);
+        }
         resolving = nullptr;
         return result;
     }
@@ -407,16 +541,19 @@ namespace {
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnDisable, app::EnemyEntity* self) {
         if (resolving == self) resolving = nullptr;
         effects.forget(self);
+        seals.erase(self);
         next::Moon::EnemyEntity::OnDisable(self);
     }
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnDied, app::EnemyEntity* self, app::DamageResult result) {
         if (resolving == self) resolving = nullptr;
         effects.forget(self);
+        seals.erase(self);
         next::Moon::EnemyEntity::OnDied(self, result);
     }
     IL2CPP_INTERCEPT(void, SeinDamageReciever, OnKill, app::SeinDamageReciever* self, app::Damage* hit) {
         resolving = nullptr;
         effects.clear();
+        seals.clear();
         regen.reset();
         next::SeinDamageReciever::OnKill(self, hit);
     }
@@ -463,6 +600,7 @@ namespace {
         clear_bursts();
         stock=base;
         effects.clear();
+        seals.clear();
         practice.clear();
         targets[0] = targets[1] = {};
         contact = -10;
@@ -483,8 +621,9 @@ namespace {
         modloader::info("Genesis", feedback);
     }
     // A soft radial sprite generated once per Unity texture lifetime.
-    app::Texture* glow_texture() {
-        static GCHandleId handle = 0;
+    app::Texture* glow_texture(bool halo=false) {
+        static GCHandleId handles[2]{};
+        auto& handle=handles[halo?1:0];
         if (handle) {
             auto* prior = reinterpret_cast<app::Texture*>(il2cpp::gchandle_target(handle));
             if (prior && il2cpp::unity::is_valid(prior)) return prior;
@@ -498,7 +637,14 @@ namespace {
             float a=std::max(0.f,1-x*x-y*y);
             int k=4*(j*n+i);
             pixels[k]=pixels[k+1]=pixels[k+2]=255;
-            pixels[k+3]=static_cast<unsigned char>(255*a*a*a);
+            float opacity=a*a*a;
+            if(halo){
+                float r=std::sqrt(x*x+y*y);
+                float rise=std::clamp((r-.30f)/.22f,0.f,1.f);
+                float fall=std::clamp((1-r)/.48f,0.f,1.f);
+                opacity=rise*rise*(3-2*rise)*fall*fall;
+            }
+            pixels[k+3]=static_cast<unsigned char>(255*opacity);
         }
         auto* tex=app::classes::types::Texture2D::create();
         U::Texture2D::ctor_4(tex,n,n,app::TextureFormat__Enum::RGBA32,false,false);
@@ -513,96 +659,11 @@ namespace {
         U::GUI::set_color(c);
         U::GUI::DrawTexture_1({x-w*.5f,y-h*.5f,w,h},soft);
     }
-    Color regen_color(){
-        constexpr Color hues[]={{1,.27f,.045f,1},{1,.8f,.14f,1},{.29f,.83f,1,1},{.74f,.38f,1,1},{.45f,1,.65f,1},{.13f,.83f,1,1}};
-        return hues[regen.kind];
-    }
-    void draw_regen(app::Camera* camera,float height){
-        auto* p=regen_player();
-        if(!p) return;
-        auto pos=U::Camera::WorldToScreenPoint_2(camera,app::classes::SeinCharacter::get_Position(p));
-        if(pos.z<=0) return;
-        float s=height/1080.f,x=pos.x,y=height-pos.y-12*s,t=float(regen.age);
-        bool release=regen.phase==Regen::Release,casting=regen.phase==Regen::Casting;
-        float power=casting?float(regen.kind==Regen::Radiant?regen.charge():std::min(1.,regen.age/regen.castTime())):1.f;
-        float alpha=release?std::max(0.f,1-t/.48f):.62f+.38f*power;
-        float radius=s*(55+31*power+4*std::sin(t*5)+(release?t*148:0));
-        auto hue=regen_color();
-        glow(x,y,radius*3,radius*3,hue,alpha*.42f);
-        // Each aura has its own moving silhouette, including during wind-up.
-        auto bead=[&](float dx,float dy,float size,float strength,Color core){
-            float px=x+radius*dx,py=y+radius*dy,w=size*s;
-            glow(px,py,w*2.7f,w*2.7f,hue,alpha*strength*.62f);
-            glow(px,py,w,w,core,alpha*strength);
-        };
-        auto line=[&](float ax,float ay,float bx,float by,int n,float size,Color core){
-            for(int j=0;j<n;j++){
-                float f=float(j)/n;
-                bead(ax+(bx-ax)*f,ay+(by-ay)*f,size,.89f,core);
-            }
-        };
-        constexpr float tau=6.2831853f;
-        switch(regen.kind){
-            case Regen::Fire:
-                for(int i=0;i<14;i++){
-                    float a=tau*i/14.f+t*.85f;
-                    float h=.45f+.55f*(.5f+.5f*std::sin(11*t+i*3.7f));
-                    for(int j=0;j<8;j++){
-                        float f=j/8.f;
-                        bead(.88f*std::cos(a)+.11f*f*std::sin(8*t+i+4*f),.46f+.22f*std::sin(a)-h*f,
-                            24-17*f,1-.42f*f,j<3?Color{1,.72f,.08f,1}:Color{1,.14f,.02f,1});
-                    }
-                }
-                break;
-            case Regen::Frost:
-                for(int i=0;i<6;i++){
-                    float a=i*tau/6+t*.35f,b=a+tau/6;
-                    float dx=std::cos(a),dy=std::sin(a);
-                    line(dx,dy,std::cos(b),std::sin(b),12,10,Color{.55f,.96f,1,1});
-                    line(.76f*dx,.76f*dy,1.14f*dx,1.14f*dy,6,13,white);
-                    bead(dx,dy,27,1,hue);
-                }
-                break;
-            case Regen::Lightning:
-                for(int i=0;i<3;i++){
-                    float a=i*tau/3+2*t,px=.55f*std::cos(a),py=.55f*std::sin(a);
-                    for(int j=1;j<=6;j++){
-                        float b=a+j*.24f,r=.87f+.23f*std::sin(j*12.23f+i+std::floor(t*12));
-                        float dx=r*std::cos(b),dy=r*std::sin(b);
-                        line(px,py,dx,dy,6,12,j%2?white:Color{.84f,.57f,1,1});
-                        px=dx;py=dy;
-                    }
-                }
-                break;
-            case Regen::Wind:
-                for(int i=0;i<3;i++) for(int j=0;j<38;j++){
-                    float f=j/38.f,a=t*5+i*tau/3-3.8f*f;
-                    bead((1.1f-.28f*f)*std::cos(a),.28f*std::sin(a)+f*.48f+i*.41f-.75f,
-                         19-13*f,1-f*.78f,Color{.73f,1,.69f,1});
-                }
-                break;
-            case Regen::Radiant:
-                for(int i=0;i<12;i++){
-                    float a=t*.45f+i*tau/12;
-                    float r=(i%3==0?1.32f:.89f)*(.66f+.34f*power);
-                    line(.43f*std::cos(a),.43f*std::sin(a),r*std::cos(a),r*std::sin(a),9,12,Color{1,.91f,.38f,1});
-                }
-                glow(x,y,17*s,4*radius,hue,alpha);
-                glow(x,y,3*radius,15*s,hue,alpha);
-                break;
-            case Regen::Base:
-                for(int i=0;i<2;i++) for(int j=0;j<42;j++){
-                    float a=j*tau/42+i*3.14f+t*2;
-                    bead(.9f*std::cos(a),.33f*std::sin(a)+.55f*std::sin(t*3+i*3.14f),13,.87f,hue);
-                }
-                break;
-            default:break;
-        }
+    void capture_regen(){
         static std::set<int> shots;
-        if(((regen.phase==Regen::Aura && t>.48f) || (casting && regen.kind==Regen::Radiant && t>2.5f)) && shots.insert(int(regen.kind)).second){
-            auto path=modloader::base_path()/std::format("Regen-{}-{}.png",regen.name(),U::Time::get_frameCount());
-            U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
-        }
+        if(!playingRegen || regen.phase!=Regen::Casting || regen.age<.52 || !shots.insert(int(regen.kind)).second) return;
+        auto path=modloader::base_path()/std::format("NativeRegen-{}-{}.png",regen.name(),U::Time::get_frameCount());
+        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
     }
     struct Impact { app::Vector3 point{}; float start=-10; Color color{}; };
     std::array<Impact,6> bursts;
@@ -753,34 +814,41 @@ namespace {
             bool seal=kind=="radiant",fire=kind=="ember";
             Color hue=fire?Color{1,.19f,.025f,1}:seal?Color{1,.72f,.04f,1}:Color{.69f,.24f,1,1};
             float fade=seal?1.f:std::clamp((4-t)*3,0.f,1.f);
-            if(seal) {
-                // Beads fill over three seconds. A four-point star signals a ready seal.
-                float cy=y-46*s;
-                for(int i=0;i<12;i++) {
-                    float a=i*.523599f-1.5708f;
-                    float r=(ready?16+2*std::sin(6*t):15)*s;
-                    float px=x+r*std::cos(a),py=cy+r*std::sin(a);
-                    glow(px,py,12*s,12*s,hue,(ready || i<t*4)?.97f:.24f);
+            if(seal){
+                float rx=36*s,ry=32*s;
+                if(auto i=seals.find(key);i!=seals.end()){
+                    const auto& b=i->second;
+                    pos.x+=b.dx;pos.y+=b.dy;
+                    auto c=U::Camera::WorldToScreenPoint_2(camera,pos);
+                    pos.x+=b.rx;pos.y+=b.ry;
+                    auto corner=U::Camera::WorldToScreenPoint_2(camera,pos);
+                    x=c.x;y=height-c.y;
+                    rx=std::clamp(std::abs(corner.x-c.x),18*s,160*s);
+                    ry=std::clamp(std::abs(corner.y-c.y),18*s,160*s);
                 }
-                glow(x,cy,52*s,52*s,hue,ready?.72f:.3f);
-                if(ready) {
-                    glow(x,cy,9*s,54*s,white,1);
-                    glow(x,cy,42*s,8*s,white,1);
-                }
-            }
-            for(int i=0;i<12;i++) {
+                // A hollow falloff leaves the body visible. Only the transition pulses.
+                float flash=genesis::sealPulse(t);
+                auto* halo=glow_texture(true);
+                auto light=[&](float margin,Color color){
+                    float w=(rx+s*margin)*1.90f,h=(ry+s*margin)*1.90f;
+                    U::GUI::set_color(color);
+                    U::GUI::DrawTexture_1({x-w,y-h,2*w,2*h},halo);
+                };
+                light(2,{1,.69f,.12f,ready?.36f:.22f});
+                if(flash>0) light(5+10*flash,{1,.9f,.46f,.68f*flash});
+            } else for(int i=0;i<12;i++) {
                 float phase=std::fmod(t*(fire?1.27f:.71f)+i*.618034f,1.f);
-                float a=i*2.39996f+t*(seal?2.2f:-3.3f);
+                float a=i*2.39996f-t*3.3f;
                 float dx=std::cos(a)*(fire?26.f:34.f);
-                float dy=fire?22-78*phase:seal?-12-42*phase:17*std::sin(a)-16*phase;
+                float dy=fire?22-78*phase:17*std::sin(a)-16*phase;
                 float px=x+s*dx,py=y+s*dy;
                 float alpha=fade*std::sin(phase*3.14159f);
                 glow(px,py,s*19,s*(fire?30:19),hue,.83f*alpha);
-                glow(px,py,s*7,s*(fire?13:7),fire?Color{1,.7f,.09f,1}:seal?white:Color{.93f,.68f,1,1},alpha);
+                glow(px,py,s*7,s*(fire?13:7),fire?Color{1,.7f,.09f,1}:Color{.93f,.68f,1,1},alpha);
             }
             static std::set<std::string> recorded;
             auto tag=kind+(ready?"-ready":"");
-            if(t>.18f && recorded.insert(tag).second) {
+            if(t>.18f && (!ready || t>=3.06f) && recorded.insert(tag).second) {
                 auto path=modloader::base_path()/std::format("Mark-{}-{}.png",tag,U::Time::get_frameCount());
                 U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
             }
@@ -968,6 +1036,7 @@ namespace {
     IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
         next::GameController::Update(self);
         release_effects(U::Time::get_unscaledTime(),stock);
+        if(enabled) clean_regen_colors(!inWorld);
         if(!enabled) return;
         static float last=U::Time::get_unscaledTime();
         auto now=U::Time::get_unscaledTime();
@@ -1020,13 +1089,13 @@ void draw_genesis(bool title) {
     const float width=static_cast<float>(U::Screen::get_width());
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
-    if(title){placed=false;regen.reset();wheelHeld=regenHeld=false;}
+    if(title){placed=false;playingRegen=false;regen.reset();wheelHeld=regenHeld=false;}
     if(tints.empty()) touched=false;
     if(stock || tints.empty() || title) head=0;
     if(!title && (regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
         auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
         auto* camera=current && il2cpp::unity::is_valid(current) ? app::classes::GameplayCamera::get_Camera(current) : U::Camera::get_main();
-        if(camera && regen.phase!=Regen::Idle) draw_regen(camera,height);
+        if(regen.phase!=Regen::Idle) capture_regen();
         if(camera && !stock && !effects.empty()) draw_marks(camera,width,height);
         if(camera && placed) {
             auto p=U::Camera::WorldToScreenPoint_2(camera,orb);
