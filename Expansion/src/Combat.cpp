@@ -1,7 +1,23 @@
 #include "Genesis.h"
+#include <Modloader/app/types/Renderer.h>
+#include <Modloader/app/methods/UnityEngine/Material.h>
+#include <Modloader/app/methods/UnityEngine/Component.h>
+#include <Modloader/app/methods/UnityEngine/GameObject.h>
+#include <Modloader/app/methods/Damage.h>
+#include <Modloader/app/methods/MeleeComboMove.h>
+#include <Modloader/app/methods/MeleeComboMoveSword.h>
+#include <Modloader/app/methods/SeinCharacter.h>
+#include <Modloader/app/methods/UnityEngine/Transform.h>
+#include <Modloader/app/types/Texture2D.h>
 #include <Modloader/app/methods/MeleeWeaponSword.h>
 #include <Modloader/app/methods/UnityEngine/Renderer.h>
-#include <Modloader/app/methods/UnityEngine/Material.h>
+#include <Modloader/app/methods/UberShaderAPI.h>
+#include <Modloader/app/types/Characters.h>
+#include <Modloader/app/types/UI_Cameras.h>
+#include <Modloader/app/methods/GameplayCamera.h>
+#include <Modloader/app/methods/PlayerAbilities.h>
+#include <Modloader/app/methods/SpellInventory.h>
+#include <Modloader/app/methods/Grdk/Wrapper.h>
 #include <Modloader/app/methods/Moon/DamageReceiver.h>
 #include <Modloader/app/methods/Moon/EnemyEntity.h>
 #include <Modloader/app/methods/SeinDamageReciever.h>
@@ -16,11 +32,105 @@ namespace {
     genesis::Effects<const void*> effects;
     genesis::Build active;
     bool enabled = false;
+    bool stock = true;
+    void impact(app::Vector3 point);
+    struct SwingSample {
+        float start=0, segment=-1, end=-1, length=0, damage=0, radius=0;
+        float delivered=0;
+        int contacts=0, hits=0;
+        bool ground=false, groundBurst=false, hitTinted=false;
+        app::MeleeComboMoveSword* move=nullptr;
+        std::string mode;
+    };
+    SwingSample sample;
+    IL2CPP_INTERCEPT(void, MeleeComboMoveSword, EnterMove, app::MeleeComboMoveSword* self) {
+        if(enabled) {
+            sample={};
+            sample.move=self;
+            sample.mode=stock?"stock":active.affinity;
+            sample.start=app::classes::UnityEngine::Time::get_time();
+            sample.ground=self->fields.IsGroundMove;
+        }
+        next::MeleeComboMoveSword::EnterMove(self);
+        if(sample.move==self) sample.damage=app::classes::MeleeComboMoveSword::get_EffectiveDamage(self);
+    }
+    IL2CPP_INTERCEPT(void, MeleeComboMoveSword, BeginAttackSegment, app::MeleeComboMoveSword* self) {
+        if(sample.move==self) sample.segment=app::classes::UnityEngine::Time::get_time()-sample.start;
+        next::MeleeComboMoveSword::BeginAttackSegment(self);
+    }
+    IL2CPP_INTERCEPT(void, MeleeComboMoveSword, EndAttackSegment, app::MeleeComboMoveSword* self) {
+        if(sample.move==self) sample.end=app::classes::UnityEngine::Time::get_time()-sample.start;
+        next::MeleeComboMoveSword::EndAttackSegment(self);
+    }
+    IL2CPP_INTERCEPT(void, MeleeComboMoveSword, ExitMove, app::MeleeComboMoveSword* self) {
+        next::MeleeComboMoveSword::ExitMove(self);
+        if(sample.move!=self) return;
+        auto path=modloader::base_path() / "SwingSamples.csv";
+        std::ofstream out(path,std::ios::app);
+        out.seekp(0,std::ios::end);
+        if(out.tellp()==0) out<<"mode,ground,effective_damage,startup_s,segment_end_s,move_s,peak_length_units,radius_units,collision_callbacks,enemy_hits,enemy_damage\n";
+        out<<sample.mode<<','<<sample.ground<<','<<sample.damage<<','<<sample.segment<<','<<sample.end<<','
+           <<app::classes::UnityEngine::Time::get_time()-sample.start<<','<<sample.length<<','<<sample.radius
+           <<','<<sample.contacts<<','<<sample.hits<<','<<sample.delivered<<'\n';
+        sample.move=nullptr;
+    }
+
     const void* resolving = nullptr;
 
-    // Tint only the material instance of the game's own sword. Never edit a shared asset.
-    namespace Material = app::classes::UnityEngine::Material;
-    struct Tint { app::Material* instance; app::Color original; app::Color applied; };
+    // Use the same per-renderer shader controls as the game.
+    namespace Shader = app::classes::UberShaderAPI;
+    constexpr auto mainColor = app::UberShaderProperty_Color__Enum::MainColor;
+    // Hide only the temporary impact renderers. Leave the actual sword, scenery,
+    // collision, audio and object lifetimes under the game's control.
+    struct HitLayer {
+        GCHandleId handle;
+        float until;
+    };
+    std::unordered_map<app::Renderer*,HitLayer> muted;
+    void release_effects(float now, bool all) {
+        using namespace app::classes::UnityEngine;
+        for(auto it=muted.begin();it!=muted.end();) {
+            auto& record=it->second;
+            auto* r=reinterpret_cast<app::Renderer*>(il2cpp::gchandle_target(record.handle));
+            if(r && il2cpp::unity::is_valid(r)) {
+                if(!all && record.until>now) {
+                    auto* go=Component::get_gameObject(reinterpret_cast<app::Component_1*>(r));
+                    if(go && GameObject::get_activeInHierarchy(go)) {
+                        if(Renderer::get_enabled(r)) Renderer::set_enabled(r,false);
+                        ++it;
+                        continue;
+                    }
+                }
+                Renderer::set_enabled(r,true);
+            }
+            il2cpp::gchandle_free(record.handle);
+            it=muted.erase(it);
+        }
+    }
+
+    void replace_hit(app::GameObject* go) {
+        using namespace app::classes;
+        if(!go || !il2cpp::unity::is_valid(go) || !UnityEngine::GameObject::get_activeInHierarchy(go)) return;
+        float now=UnityEngine::Time::get_unscaledTime();
+        auto renderers=il2cpp::unity::get_components_in_children<app::Renderer>(go,types::Renderer::get_class());
+        if(renderers.size()>48) return;
+        int count=0;
+        for(auto* r:renderers) {
+            if(!r || !il2cpp::unity::is_valid(r)) continue;
+            if(auto existing=muted.find(r);existing!=muted.end()) {
+                existing->second.until=now+.58f;
+            } else {
+                if(muted.size()>=128 || !UnityEngine::Renderer::get_enabled(r)) continue;
+                muted.emplace(r,HitLayer{il2cpp::gchandle_new(r),now+.58f});
+            }
+            UnityEngine::Renderer::set_enabled(r,false);
+            ++count;
+        }
+        static int logged=0;
+        if(count && logged++<4) modloader::info("Genesis", std::format("Replaced {} native impact layers",count));
+    }
+
+    struct Tint { app::Renderer* instance; app::Color original; app::Color applied; };
     std::unordered_map<app::MeleeWeaponSword*, Tint> tints;
 
     void restore(app::MeleeWeaponSword* sword) {
@@ -29,13 +139,13 @@ namespace {
         auto& tint = record.mapped();
         auto* renderer = sword->fields.SwordRenderer;
         if (!renderer || !il2cpp::unity::is_valid(renderer)) return;
-        auto* material = app::classes::UnityEngine::Renderer::GetSharedMaterial(renderer);
-        if (!material || material != tint.instance || !il2cpp::unity::is_valid(material)) return;
-        auto color = Material::get_color(material);
+        if (renderer != tint.instance) return;
+        auto color = Shader::GetColor_1(renderer, mainColor);
         // Keep any animated fade. Do not overwrite another effect's new RGB.
+        if (tint.applied.r < 0) return;
         if (color.r == tint.applied.r && color.g == tint.applied.g && color.b == tint.applied.b) {
             tint.original.a = color.a;
-            Material::set_color(material, tint.original);
+            Shader::SetColor_1(renderer, mainColor, tint.original);
         }
     }
 
@@ -44,21 +154,16 @@ namespace {
         next::MeleeWeaponSword::ShowSword(self);
         auto* renderer = self->fields.SwordRenderer;
         if (!enabled || !renderer || !il2cpp::unity::is_valid(renderer)) return;
-        auto* shared = app::classes::UnityEngine::Renderer::GetSharedMaterial(renderer);
-        if (!shared || !Material::HasProperty_2(shared, il2cpp::string_new("_Color"))) {
-            static bool logged = false;
-            if (!logged) modloader::info("Genesis", "Sword shader lacks _Color. Keeping original.");
-            logged = true;
+        auto original = Shader::GetColor_1(renderer, mainColor);
+        if(stock) {
+            tints[self]={renderer,original,{-1,0,0,0}};
             return;
         }
-        auto* instance = app::classes::UnityEngine::Renderer::GetMaterial(renderer);
-        if (!instance) return;
-        auto original = Material::get_color(instance);
-        const auto color = active.affinity == "ember" ? app::Color{1.f, .28f, .05f, original.a}
+        const auto color = active.affinity == "ember" ? app::Color{1.65f, .94f, .51f, original.a}
                          : active.affinity == "umbral" ? app::Color{.64f, .26f, 1.f, original.a}
                          : app::Color{1.f, .85f, .39f, original.a};
-        Material::set_color(instance, color);
-        tints[self] = { instance, original, Material::get_color(instance) };
+        Shader::SetColor_1(renderer, mainColor, color);
+        tints[self] = { renderer, original, Shader::GetColor_1(renderer, mainColor) };
         static bool logged = false;
         if (!logged) modloader::info("Genesis", "Applied native SwordRenderer tint");
         logged = true;
@@ -76,7 +181,7 @@ namespace {
         next::MeleeWeaponSword::OnDestroy(self);
     }
 
-    // Developer builds only. Do not read campaign data or grant game abilities.
+    // The exported profile selects practice rules. Only explicit F4 grants a sword.
     auto configure = modloader::event_bus().register_handler(ModloaderEvent::GameReady, [](auto) {
         const auto* path = std::getenv("GENESIS_PRACTICE");
         if (!path || !*path) return;
@@ -120,7 +225,15 @@ namespace {
         resolving = enemy;
         auto result = next::Moon::DamageReceiver::ResolveDamage(self, hit);
         hit->fields.m_amount = amount;
-        if (resolving && result.AmountReceived > 0) effects.landed(enemy, active, kind == Type::Sword);
+        if (result.AmountReceived > 0 && kind==Type::Sword) {
+            if (sample.move) {
+                sample.hits++;
+                sample.delivered+=result.AmountReceived;
+            }
+            if(!stock && result.DamageReceiver)
+                impact(app::classes::Damage::GetDamageEffectPosition(result.DamageReceiver,hit));
+        }
+        if (!stock && resolving && result.AmountReceived > 0) effects.landed(enemy, active, kind == Type::Sword);
         resolving = nullptr;
         return result;
     }
@@ -148,4 +261,446 @@ namespace {
         effects.clear();
         next::SeinDamageReciever::OnKill(self, hit);
     }
+}
+
+#include <Modloader/app/methods/UnityEngine/GUI.h>
+#include <Modloader/app/methods/UnityEngine/Input.h>
+#include <Modloader/app/methods/UnityEngine/Screen.h>
+#include <Modloader/app/methods/UnityEngine/Texture2D.h>
+#include <Modloader/app/methods/UnityEngine/Camera.h>
+#include <Modloader/app/methods/UnityEngine/ScreenCapture.h>
+#include <cmath>
+#include <format>
+
+namespace {
+    namespace U = app::classes::UnityEngine;
+    using Key = app::KeyCode__Enum;
+    using Color = app::Color;
+    constexpr Color white{.91f,.98f,1.f,1.f}, blue{.5f,.88f,.95f,1.f};
+    bool inWorld = false, captureSwing = false;
+    bool open = true, frozen = false;
+    int target = 0;
+    float elapsed = 0;
+    genesis::Effects<int> practice;
+    struct Dummy { float stamp = -10; int hits = 0; double damage = 0; };
+    Dummy targets[2];
+    float contact = -10;
+    std::string feedback = "Strike a target to test this affinity.";
+    const char* name() {
+        if(stock) return "Spirit Edge   /   Original";
+        return active.affinity == "radiant" ? "Radiant Edge" : active.affinity == "ember" ? "Ember Edge" : "Umbral Edge";
+    }
+    Color tone() {
+        if(stock) return {.54f,.91f,1,1};
+        return active.affinity == "radiant" ? Color{1,.87f,.47f,1} :
+               active.affinity == "ember" ? Color{1,.45f,.13f,1} : Color{.79f,.54f,1,1};
+    }
+    void change(bool base=false) {
+        if(!tints.empty() || sample.move) {feedback="Finish the swing first."; return;}
+        if(!base && !stock) active.affinity = active.affinity == "ember" ? "radiant" : active.affinity == "radiant" ? "umbral" : "ember";
+        release_effects(0,true);
+        stock=base;
+        effects.clear();
+        practice.clear();
+        targets[0] = targets[1] = {};
+        contact = -10;
+        frozen = false;
+        feedback = "New affinity applied. Both targets reset.";
+        modloader::info("Genesis", std::string("Equipped ") + name());
+    }
+    void strike() {
+        if (frozen || elapsed-contact < (stock ? .5 : active.recoverySeconds(.5))) return;
+        auto& d = targets[target];
+        auto factor = practice.multiplier(target);
+        if(!stock) practice.landed(target, active, true);
+        d.damage = 10*factor;
+        ++d.hits;
+        contact = elapsed;
+        d.stamp = factor == 4 ? -10 : elapsed;
+        feedback = std::format("Target {}    /    {:g} damage    /    {} hit{}", target ? "B" : "A", d.damage, d.hits, d.hits==1?"":"s");
+        modloader::info("Genesis", feedback);
+    }
+    // A soft radial sprite generated once per Unity texture lifetime.
+    app::Texture* glow_texture() {
+        static GCHandleId handle = 0;
+        if (handle) {
+            auto* prior = reinterpret_cast<app::Texture*>(il2cpp::gchandle_target(handle));
+            if (prior && il2cpp::unity::is_valid(prior)) return prior;
+            il2cpp::gchandle_free(handle);
+            handle = 0;
+        }
+        constexpr int n = 48;
+        std::array<unsigned char, n*n*4> pixels{};
+        for (int j=0; j<n; ++j) for (int i=0; i<n; ++i) {
+            float x=(i+.5f)*2/n-1, y=(j+.5f)*2/n-1;
+            float a=std::max(0.f,1-x*x-y*y);
+            int k=4*(j*n+i);
+            pixels[k]=pixels[k+1]=pixels[k+2]=255;
+            pixels[k+3]=static_cast<unsigned char>(255*a*a*a);
+        }
+        auto* tex=app::classes::types::Texture2D::create();
+        U::Texture2D::ctor_4(tex,n,n,app::TextureFormat__Enum::RGBA32,false,false);
+        U::Texture2D::LoadRawTextureData_1(tex,pixels.data(),static_cast<int>(pixels.size()));
+        U::Texture2D::Apply_1(tex,false,true);
+        handle=il2cpp::gchandle_new(tex);
+        return reinterpret_cast<app::Texture*>(tex);
+    }
+    app::Texture* soft=nullptr;
+    void glow(float x,float y,float w,float h,Color c,float alpha) {
+        c.a=alpha;
+        U::GUI::set_color(c);
+        U::GUI::DrawTexture_1({x-w*.5f,y-h*.5f,w,h},soft);
+    }
+    struct Impact { app::Vector3 point{}; float start=-10; Color color{}; };
+    std::array<Impact,6> bursts;
+    unsigned nextBurst=0;
+    float captureAt=-1, captureStarted=-10;
+    void impact(app::Vector3 p) {
+        float t=U::Time::get_unscaledTime();
+        const auto& last=bursts[(nextBurst+5)%6];
+        if(t-last.start<.11f && std::hypot(last.point.x-p.x,last.point.y-p.y)<1.4f) return;
+        bursts[nextBurst++%6]={p,t,tone()};
+        static bool firstEmber=true;
+        if((captureSwing || t-captureStarted<.36f || (firstEmber && active.affinity=="ember")) && captureAt<0) {
+            if(active.affinity=="ember") firstEmber=false;
+            captureAt=t+.08f;
+            captureStarted=-10;
+        }
+    }
+    IL2CPP_INTERCEPT(void, MeleeComboMoveSword, OnCollision, app::MeleeComboMoveSword* self,
+                     app::Collider* other, app::Vector3 dir, app::Vector3 point) {
+        next::MeleeComboMoveSword::OnCollision(self,other,dir,point);
+        if(sample.move==self) {
+            sample.contacts++;
+            auto* spawned=self->fields._.m_hitEffectSpawnedThisFrame;
+            if(!stock && active.affinity=="ember" && spawned && !sample.hitTinted) {
+                if(il2cpp::unity::is_valid(spawned)) impact(il2cpp::unity::get_position(spawned));
+                replace_hit(spawned);
+                sample.hitTinted=true;
+            }
+        }
+        // Broad-phase contacts include dozens of overlap checks on an empty swing.
+        // Enemy bursts come from ResolveDamage after damage is confirmed.
+    }
+    IL2CPP_INTERCEPT(void, MeleeComboMove, OnGroundCollision, app::MeleeComboMove* self,
+                     app::Vector2 point, app::Vector2 normal, app::Vector3 surface,
+                     app::SurfaceMaterialType__Enum material, bool force, bool charged) {
+        next::MeleeComboMove::OnGroundCollision(self,point,normal,surface,material,force,charged);
+        if(enabled && !stock && !tints.empty() && sample.move && !sample.groundBurst) {
+            if(reinterpret_cast<app::MeleeComboMove*>(sample.move)!=self) return;
+            sample.groundBurst=true;
+            if(active.affinity=="ember") {
+                replace_hit(self->fields.m_effectSpawnedThisFrame);
+                replace_hit(self->fields.m_hitEffectSpawnedThisFrame);
+            }
+            impact({point.x,point.y,0});
+        }
+    }
+    // Scale in screen space, but reproject the hit point each frame so camera
+    // movement cannot drag the explosion away from the contact.
+    void flame(float x,float y,float u,float scale) {
+        constexpr Color red{.98f,.055f,.012f,1}, orange{1,.26f,.018f,1}, gold{1,.55f,.09f,1};
+        const float flash=std::exp(-u*6.f);
+        const float fade=(1-u)*(1-u);
+        glow(x,y,310*scale,228*scale,red,.67f*fade);
+        glow(x,y,162*scale,122*scale,red,.87f*flash);
+        glow(x,y,92*scale,76*scale,orange,.93f*flash);
+        glow(x,y,37*scale,28*scale,gold,.82f*flash);
+        // Uneven arcs of luminous debris with separate leading and trailing hues.
+        for(int i=0;i<19;++i) {
+            float delay=(i%5)*.021f;
+            float age=(u-delay)/(1-delay);
+            if(age<0) continue;
+            float angle=i*2.399963f;
+            float speed=scale*(47+19*(i%5));
+            float vx=std::cos(angle)*speed;
+            float vy=-(.55f+.72f*std::sin(angle))*speed;
+            float alpha=1-age;
+            for(int j=0;j<7;++j) {
+                float v=std::max(0.f,age-j*.012f);
+                float d=1-std::pow(1-v,3.f);
+                float px=x+vx*d;
+                float py=y+vy*d+scale*(v*v*56-12*v);
+                float size=scale*(5+(i%3)*1.5f)*(1.3f-.6f*v);
+                glow(px,py,size*2,size*2,j<2?orange:red,alpha*(.8f-.10f*j));
+                if(!j) glow(px,py,size*.83f,size, gold,alpha*.94f);
+            }
+        }
+        for(int i=0;i<8;i++) {
+            float p=u*(1+.07f*i);
+            if(p>=1) continue;
+            float px=x+scale*((i-3.5f)*8+10*std::sin(i+6*p)*p);
+            float py=y-scale*p*(53+14*(i%4));
+            glow(px,py,scale*32*(1-p),scale*(51+8*(i%4)),i%2?red:orange,.68f*(1-p));
+        }
+    }
+
+    void burst(float x,float y,float seconds, Color color, float scale) {
+        const float u=seconds/.54f;
+        if(u<0 || u>=1) return;
+        if(color.r>.99f && color.g<.6f) {
+            flame(x,y,u,scale);
+            return;
+        }
+        float fade=(1-u)*(1-u);
+        // Leave the native impact visible. A small hot center sheds curved sparks.
+        glow(x,y,102*scale,70*scale,color,.52f*fade);
+        glow(x,y,31*scale,22*scale,{1,.94f,.74f,1},.64f*fade);
+        // Emit in two staggered waves. Lift away from the contact and fall back.
+        for(int i=0;i<16;++i) {
+            float age=(u-.035f*(i%5))/(1-.035f*(i%5));
+            if(age<0) continue;
+            float a=i*2.39996f, r=scale*(34+12*(i%4));
+            float dx=std::cos(a),dy=-.64f-.58f*std::sin(a);
+            for(int j=0;j<4;++j) {
+                float v=std::max(0.f,age-.019f*j);
+                float d=r*(1-(1-v)*(1-v));
+                float sx=x+dx*d,sy=y+dy*d+v*v*32*scale;
+                glow(sx,sy,11*scale,13*scale,color,(1-age)*(.76f-.19f*j));
+                if(!j) glow(sx,sy,4*scale,5*scale,{1,.87f,.52f,1},1-age);
+            }
+        }
+    }
+
+    bool placed=false, touched=false;
+    app::Vector3 orb{};
+    void blade(app::Camera* camera,app::MeleeWeaponSword* sword,float height) {
+        auto* stick=sword->fields.WeaponCollider;
+        if(!stick || !stick->fields.WeaponBase || !stick->fields.WeaponTop) return;
+        auto base=U::Transform::get_position(stick->fields.WeaponBase);
+        auto tip=U::Transform::get_position(stick->fields.WeaponTop);
+        if(sample.move) {
+            sample.length=std::max(sample.length,std::hypot(tip.x-base.x,tip.y-base.y));
+            sample.radius=stick->fields.Radius;
+        }
+        auto a=U::Camera::WorldToScreenPoint_2(camera,base);
+        auto b=U::Camera::WorldToScreenPoint_2(camera,tip);
+        float len=std::hypot(b.x-a.x,b.y-a.y);
+        if(len<5 || len>height*.4f || a.z<=0 || b.z<=0) return;
+        float t=U::Time::get_unscaledTime();
+        float s=height/1080.f;
+        Color col=tone();
+        if(!stock) {
+            // The native renderer supplies the sharp core. Keep the halo translucent
+            // and continuous at different zoom levels and resolutions.
+            int steps=std::clamp(static_cast<int>(std::ceil(len/(4*s))),8,64);
+            for(int i=0;i<steps;++i) {
+                float f=.18f+.8f*i/steps;
+                float x=a.x+(b.x-a.x)*f, y=height-a.y-(b.y-a.y)*f;
+                float w=s*(32-16*f);
+                glow(x,y,w,w,col,.113f);
+            }
+            for(int i=0;i<9;++i) {
+                float f=.24f+.7f*std::fmod(i*.618034f+t*.17f,1.f);
+                float p=std::fmod(t*1.9f+i*.381966f,1.f);
+                float x=a.x+(b.x-a.x)*f+s*p*9*std::sin(i*4.2f+t*6);
+                float y=height-a.y-(b.y-a.y)*f-p*s*(12+3*(i%6));
+                glow(x,y,s*10,s*16,col,.42f*(1-p));
+                glow(x,y,s*3,s*5,{1,.86f,.55f,1},.82f*(1-p));
+            }
+        }
+        if(placed && !touched && !frozen) {
+            float dx=tip.x-base.x,dy=tip.y-base.y;
+            float q=std::clamp(((orb.x-base.x)*dx+(orb.y-base.y)*dy)/(dx*dx+dy*dy+.0001f),0.f,1.f);
+            if(std::hypot(base.x+q*dx-orb.x,base.y+q*dy-orb.y)<.68f) {
+                if(!stock) impact(orb);
+                strike();
+                touched=true;
+            }
+        }
+    }
+
+    IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
+        next::GameController::Update(self);
+        release_effects(U::Time::get_unscaledTime(),stock);
+        if (!enabled) return;
+        if (U::Input::GetKeyDown_1(Key::F6)) open = !open;
+        static float last = U::Time::get_unscaledTime();
+        auto now = U::Time::get_unscaledTime();
+        auto dt = std::clamp(now-last,0.f,.1f);
+        last = now;
+        if (!open) return;
+        if (U::Input::GetKeyDown_1(Key::F1)) change(true);
+        if (U::Input::GetKeyDown_1(Key::F2) && inWorld) {
+            auto* chars=app::classes::types::Characters::get_class()->static_fields;
+            if(placed) {
+                placed=false;
+                feedback="Practice orb dismissed.";
+            } else if(chars->HasSein && chars->m_sein) {
+                orb=app::classes::SeinCharacter::get_Position(chars->m_sein);
+                orb.x-=1.55f;
+                orb.y+=.75f;
+                placed=true;
+                feedback="Strike the orb on your left.";
+            }
+        }
+        if (U::Input::GetKeyDown_1(Key::F4) && inWorld && !app::classes::Grdk::Wrapper::get_InitializedOk()) {
+            using namespace app::classes;
+            auto* chars = types::Characters::get_class()->static_fields;
+            auto* player = chars->HasSein ? chars->m_sein : nullptr;
+            if (player && player->fields.PlayerAbilities && player->fields.PlayerSpells &&
+                !GameController::get_InputLocked(self) && !GameController::get_IsSuspended(self)) {
+                auto* abilities = player->fields.PlayerAbilities;
+                auto* spells = player->fields.PlayerSpells;
+                constexpr auto sword = app::EquipmentType__Enum::Weapon_Sword;
+                if (!PlayerAbilities::HasAbility(abilities, app::AbilityType__Enum::Sword)) {
+                    PlayerAbilities::SetAbility(abilities, app::AbilityType__Enum::Sword, true);
+                    SpellInventory::AddNewSpellToInventory(spells, sword, true);
+                }
+                SpellInventory::UpdateBinding_2(spells, app::SpellInventory_Binding__Enum::ButtonX, sword);
+                feedback = "Spirit Edge bound to X in practice.";
+                modloader::info("Genesis",feedback);
+            } else feedback = "Wait for player control to equip.";
+        }
+        if (U::Input::GetKeyDown_1(Key::F3)) {
+            captureSwing = !captureSwing;
+            captureAt=-1;
+            feedback = captureSwing ? "Next swing capture armed." : "Swing capture canceled.";
+        }
+        if (U::Input::GetKeyDown_1(Key::F5)) frozen = !frozen;
+        if (!frozen) elapsed += dt;
+        practice.advance(dt,frozen);
+        if (U::Input::GetKeyDown_1(Key::F7)) change();
+        if (U::Input::GetKeyDown_1(Key::F9)) target = 1-target;
+        if (U::Input::GetKeyDown_1(Key::F8)) strike();
+        if (U::Input::GetKeyDown_1(Key::F10)) {
+            auto path = modloader::base_path() / std::format("Genesis-{}-{}.png", stock?"stock":active.affinity, U::Time::get_frameCount());
+            U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
+        }
+    }
+
+    void rect(float x,float y,float w,float h,Color color) {
+        U::GUI::set_color(color);
+        U::GUI::DrawTexture_1({x,y,w,h},reinterpret_cast<app::Texture*>(U::Texture2D::get_whiteTexture()));
+    }
+    void label(float x,float y,const std::string& str,Color color=white) {
+        U::GUI::set_color(color);
+        U::GUI::Label_1({x,y,404,26},il2cpp::string_new(str));
+    }
+    void sparks(float x,float y,float t,float radius,int count) {
+        auto color=tone();
+        for(int i=0;i<count;++i) {
+            float p=std::fmod(t*(.45f+.033f*(i%9))+i*.618f,1.f);
+            float a=i*2.39996f+t*.85f;
+            float dx=std::sin(a)*radius*(.36f+p*.7f);
+            float dy=std::cos(a)*radius*(.36f+p*.7f);
+            if(active.affinity=="ember") dy-=p*radius*.7f;
+            float size=1+3*(1-p);
+            glow(x+dx,y+dy,size*4,size*4,color,.45f*(1-p));
+            glow(x+dx,y+dy,size*1.4f,size*2.1f,color,1-p);
+        }
+    }
+}
+
+void draw_genesis(bool title) {
+    if(!enabled) return;
+    inWorld = !title;
+    auto old=U::GUI::get_color();
+    const float width=static_cast<float>(U::Screen::get_width());
+    const float height=static_cast<float>(U::Screen::get_height());
+    soft=glow_texture();
+    if(title) placed=false;
+    if(tints.empty()) touched=false;
+    if(!title && (!tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
+        auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
+        auto* camera=current && il2cpp::unity::is_valid(current) ? app::classes::GameplayCamera::get_Camera(current) : U::Camera::get_main();
+        if(camera && placed) {
+            auto p=U::Camera::WorldToScreenPoint_2(camera,orb);
+            if(p.z>0) {
+                float y=height-p.y;
+                float r=height*.022f;
+                glow(p.x,y,r*3.6f,r*3.6f,tone(),.52f);
+                glow(p.x,y,r*1.6f,r*1.6f,tone(),.96f);
+                glow(p.x,y,r*.58f,r*.58f,white,1);
+                for(int j=0;j<20;++j) {
+                    float a=elapsed+j*.314159f;
+                    glow(p.x+r*std::cos(a),y+r*std::sin(a),5,5,tone(),.95f);
+                }
+            }
+        }
+        for(auto& [weapon, tint]:tints) {
+            if(!camera || !il2cpp::unity::is_valid(weapon)) continue;
+            auto* renderer=weapon->fields.SwordRenderer;
+            if(!renderer || !il2cpp::unity::is_valid(renderer)) continue;
+            auto pos=U::Camera::WorldToScreenPoint_2(camera,U::Renderer::get_bounds(renderer).m_Center);
+            if(pos.z>0 && pos.x>0 && pos.y>0 && pos.x<width && pos.y<height) {
+                blade(camera,weapon,height);
+                static int firstFrame = -1;
+                if(captureSwing) {
+                    int frame = U::Time::get_frameCount();
+                    if(firstFrame<0) firstFrame=frame;
+                    if(frame-firstFrame>=(placed?12:6)) {
+                        auto path=modloader::base_path() / std::format("Swing-{}-{}.png",stock?"stock":active.affinity,frame);
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
+                        feedback="Swing captured.";
+                        if(captureAt<0) captureStarted=U::Time::get_unscaledTime();
+                        captureSwing=false;
+                        firstFrame=-1;
+                        modloader::info("Genesis", std::format("Swing at {:.0f}, {:.0f}",pos.x,pos.y));
+                    }
+                }
+            }
+        }
+        if(camera) for(auto& hit:bursts) {
+            float age=U::Time::get_unscaledTime()-hit.start;
+            if(age<0 || age>.54f) continue;
+            auto p=U::Camera::WorldToScreenPoint_2(camera,hit.point);
+            if(p.z>0) burst(p.x,height-p.y,age,hit.color,height/1080.f);
+        }
+    }
+    if(captureAt>=0 && U::Time::get_unscaledTime()>=captureAt) {
+        auto path=modloader::base_path() / std::format("Impact-{}-{}.png",active.affinity,U::Time::get_frameCount());
+        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
+        captureAt=-1;
+    }
+    if(!open) {
+        if(title) label(width-200,32,"F6   /   Genesis practice",blue);
+        U::GUI::set_color(old);
+        return;
+    }
+    const float x=width-414,y=std::max(12.f,(height-372.f)*.5f);
+    auto accent=tone();
+    rect(x,y,390,372,{.018f,.06f,.116f,.95f});
+    rect(x,y,390,2,accent);
+    rect(x+18,y+47,354,1,{.25f,.56f,.66f,.55f});
+    label(x+20,y+13,"G E N E S I S     /     PRACTICE",blue);
+    label(x+293,y+13,"F6   Hide",blue);
+    label(x+22,y+64,name(),accent);
+    label(x+22,y+89,stock ? "Unmodified blade   /   baseline" : active.affinity=="ember" ? "Frenzy    +25% dealt and taken" :
+        active.affinity=="radiant" ? "Seal    3 seconds to empower" : "Veil    -25% dealt and taken");
+    label(x+22,y+112,"F1   Original       F7   Variants",blue);
+    float cx=x+321,cy=y+95;
+    sparks(cx,cy,elapsed,37,42);
+    auto& d=targets[target];
+    bool ready=practice.multiplier(target)==4;
+    float progress=d.stamp<0 ? 0 : std::clamp((elapsed-d.stamp)/3.f,0.f,1.f);
+    if(stock) progress=0;
+    else if(active.affinity!="radiant") progress=std::max(0.f,1-(elapsed-d.stamp)/4.f);
+    for(int i=0;i<60;++i) {
+        float a=i*.10472f;
+        float r=ready?32/(std::abs(std::sin(a))+std::abs(std::cos(a))):28;
+        rect(cx+std::sin(a)*r,cy-std::cos(a)*r,3,3,i<progress*60?accent:Color{.4f,.55f,.61f,.48f});
+    }
+    burst(cx,cy,elapsed-contact,accent,.54f);
+    float pulse=ready?10+3*std::sin(7*elapsed):5;
+    rect(cx-pulse,cy-1,pulse*2,2,accent);
+    rect(cx-1,cy-pulse,2,pulse*2,accent);
+    for(int i=0;i<2;++i) {
+        float left=x+20+i*179;
+        rect(left,y+154,171,56,i==target?Color{.08f,.23f,.31f,1}:Color{.04f,.12f,.18f,1});
+        if(i==target) rect(left,y+154,2,56,accent);
+        label(left+12,y+158,i?"TARGET   B":"TARGET   A",blue);
+        auto m=practice.multiplier(i);
+        std::string status=m==4?"Ready   /   x4":m>1?"Frenzy   /   x1.25":m<1?"Veil   /   x0.75":"Unmarked";
+        if(!stock && active.affinity=="radiant" && targets[i].stamp>=0 && m!=4)
+            status=std::format("{:.1f} s to seal",std::max(0.f,3-elapsed+targets[i].stamp));
+        label(left+12,y+180,status,m==1?white:accent);
+    }
+    label(x+20,y+221,feedback,elapsed-contact<.45f?accent:white);
+    label(x+20,y+250,"F8   Strike         F9   Switch target         F5   "+std::string(frozen?"Resume":"Pause test"),blue);
+    rect(x+18,y+285,354,1,{.25f,.56f,.66f,.55f});
+    label(x+20,y+295,"LOADOUT     /     "+std::string(!stock && active.recovery?"Quick recovery":"Base recovery"),blue);
+    label(x+20,y+320,std::format("{}    /    {}    /    {}    /    {}",active.slots[0],active.slots[1],active.slots[2],active.slots[3]));
+    label(x+20,y+344,"F2  Orb     F3  Swing shot     F4  Equip X     F10  Shot",blue);
+    U::GUI::set_color(old);
 }

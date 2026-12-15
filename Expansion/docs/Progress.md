@@ -2,17 +2,33 @@
 
 15 December 2026 · [Live design](https://docs.google.com/document/d/1cxn73kDT4AY99eUfBJTVo0aCNgqsDLEtkAsd6EKsGtc/edit) · Sections refer to the 699-line project snapshot. The live document's last modification preceded that snapshot. This is the first implementation pass. Every item below remains open for campaign release unless explicitly verified there.
 
+## In-game test record • 15 December 2026
+
+The native panel, affinity switch, animated status indicator, two training targets, original Spirit Edge equipment, blade tint and moving embers ran in Ori. The practice overlay stayed visible through a scene change into Inkwater Marsh. The original, Ember and Radiant modes were selected in live gameplay. A practice hit on target A dealt 10, the ready seal appeared after three seconds, and a second hit read 40. These are simulated targets.
+
+The player's recording at 1.25–2.6 seconds showed multiple orange flashes on and below the player. The stock swing around 45 seconds had a single clear contact. Even the three empty baseline swings reported 135, 107 and 111 collision callbacks. The revised build counts those callbacks for diagnosis only. It attaches soft light to the original blade and limits bursts to accepted damage, ground contact and the training orb. The revised blade was captured in game. Enemy-specific burst placement, environmental props, native blue hit art and damage attribution still need controlled checks.
+
+### Reading Spirit-Edge.csv
+
+The first three rows are isolated original attacks, grounded in Inkwater Marsh. Mean move duration was 474.8 ms, with a range of 473.0–477.5 ms. The reported effective damage was 4, collision radius was 1.5 world units and the largest sampled base-to-tip distance per swing was 2.829–2.842 units. That distance measures the projected-plane length of the collider segment in world coordinates. It does not measure total attack reach. Subsequent rows include player-controlled swings and chained attacks. Do not mix those durations with isolated attacks. No enemy was hit in this sample. A startup value of −1 means the start callback was not observed. The segment end sometimes coincides with move exit, so these numbers cannot establish the active damage window.
+
+The game appends data in runtime/Practice/SwingSamples.csv. For future balance comparisons use the same upgrade, shards, enemy and distance. Separate grounded first attacks, combo stages and aerial moves. Log accepted enemy damage, expiration and incoming hits before drawing conclusions about Frenzy or Veil.
+
+### Save protection
+
+An early staged campaign overwrote the local automatic backup saveFile1_bkup0.uberstate. The main campaign save was unchanged. The affected file was restored from build/pre-campaign-backup after checking both file hashes, and the test copy was retained under Practice/SandboxSaves. All 144 original .uberstate and .bindata files then matched the pre-test SHA-256 list. The development builds now suppress automatic backup creation, rotation and deletion. Rechecks after loading and swinging matched the same list. This does not establish safety for cloud profiles, manual backup management, settings or other game versions. Do not use production saves.
+
 ## What runs now
 
 | Area | Evidence and limits |
 |---|---|
 | Steam build 5845748 | Earlier game session displayed the Genesis title label, entered an isolated local save and detached. The original Steam launch lacked the label. Both sessions hit Windows heap error 0xC0000374. See Compatibility.md. |
 | Practice UI | Open Genesis.html in a desktop browser. Cycle a slot by selecting it again. Apply a valid draft, then open Practice. Choose A or B, strike, wait, pause or take a hit. Return to the well to edit. Practice is local and single-player. |
-| Loadout | Four typed slots, weapon or utility wildcard, duplicate rejection and separate affinity. Native tests exercise invalid locations, late combat and unlock changes. The test profile assumes a well and supplies a small unlock set. It never grants game abilities. |
+| Loadout | Four typed slots, weapon or utility wildcard, duplicate rejection and separate affinity. Native tests exercise invalid locations, late combat and unlock changes. The test profile assumes a well and supplies a small unlock set. F4 explicitly grants the practice sword. |
 | Combat | A successful Edge strike applies a mark. Early hits restart Radiant. At three seconds the next eligible hit consumes it once for 4× base damage, interpreting 300% as additional damage. Native tests cover independent targets, paused time, unequip, expiry, reset and exact boundaries. Practice shows the charge, diamond, ready sound and burst. |
 | Practice progression | One refundable Quick Recovery point, a hidden spark above the blade on Seeker, and Traveler’s Bargain. Apply to remember the discovery and purchase in browser storage. The price is an example. The local profile keeps a previous copy and refuses to overwrite an incompatible save. |
-| Art | The offline practice blade is original placeholder artwork. Fire wisps, sparks, trail, gold countdown and purple veil are drawn on a browser canvas. The experimental game build instead targets the existing SwordRenderer on show, restores tint on hide or disable and skips unsupported shaders. No game assets exported. No live verification of color, particles or damage yet. |
-| Experimental DLL | Opt-in only. Reads the applied build, checks data, and uses the Edge affinity when the sword is slotted. Direct Sword, Bow and Hammer hits are candidates for target modifiers. Enemy damage attribution depends on the owner reference. Confirm both paths on the Steam build. Talent, shield, hotbar, Seeker and UI remain outside live gameplay. |
+| Art | The offline practice blade is original placeholder artwork. Fire wisps, sparks, trail, gold countdown and purple veil are drawn on a browser canvas. The experimental game build instead targets the existing SwordRenderer on show, restores tint on hide or disable and draws animated soft particles from the blade transforms. No game assets exported. |
+| Experimental DLL | Opt-in only. Reads the applied build, checks data, and uses the Edge affinity when the sword is slotted. Direct Sword, Bow and Hammer hits are candidates for target modifiers. Enemy damage attribution depends on the owner reference. Confirm both paths on the Steam build. The live panel includes target tests and one sword binding. Talent trees, shield, the complete hotbar editor and Seeker remain outside live gameplay. |
 
 ### How to reproduce
 

@@ -27,6 +27,7 @@ file(WRITE "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/modloader_config.json" "${profile}
 configure_file("${FORK}/LICENSE" runtime/Randomizer-LICENSE.txt COPYONLY)
 find_package(nlohmann_json CONFIG REQUIRED)
 add_library(GenesisPractice SHARED src/Expansion.cpp src/Combat.cpp)
+target_compile_definitions(GenesisPractice PRIVATE GENESIS_PANEL)
 target_include_directories(GenesisPractice PRIVATE "${WOTWR_PROJECTS_DIR}")
 target_link_libraries(GenesisPractice PRIVATE Modloader nlohmann_json::nlohmann_json)
 configure_file(skills.json runtime/skills.json COPYONLY)

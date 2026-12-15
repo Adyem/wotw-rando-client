@@ -12,6 +12,24 @@ With Steam running, use PowerShell from the checkout root and run `.\Expansion\P
 
 The title should show Genesis 0.1.0 and Dev build. Use only a local profile. Local campaign files go to Expansion/build/phase1/runtime/SandboxSaves. Account services and settings can still be shared. The build remains experimental. Windows recorded a shutdown fault on both the staged game and the original Steam launch. See docs/Compatibility.md for the observations.
 
-## Practice build
+## In-game practice
+
+With Steam running and Ori closed, double-click **Practice.cmd** in Expansion after building. This starts the staged game with its own local practice slot directory. Stay signed out of Microsoft cloud services. Use only a disposable campaign. The current local test is slot 2 in Inkwater Marsh. The game continues while the panel is visible.
+
+| Control | Action |
+|---|---|
+| F1 | Restore original Spirit Edge appearance and damage after the current swing |
+| F7 | Select the profile affinity, then cycle Ember, Radiant and Umbral |
+| F4 | Grant the original sword and bind it to the X ability slot in the local practice campaign |
+| F2 | Place or dismiss a training orb on the left. Swing through it with the game's attack control |
+| F3 | Capture the next swing using Unity |
+| F6 | Hide or show the practice panel. Other function keys require the visible panel |
+| F8 / F9 | Strike a simulated target or switch targets |
+| F5 | Pause the target timers only |
+| F10 | Capture a screenshot |
+
+Screenshots, SwingSamples.csv and SandboxSaves are under Expansion/build/phase1/runtime/Practice. The panel's 10 damage test value is independent of Spirit Edge's measured base damage. The four equipment names are a profile readout. The full editor, Seeker tree and talent allocation are still browser prototypes.
+
+## Browser practice build
 
 Open [Genesis.html](Genesis.html) locally to try loadouts, attacks, talent allocation and a hidden discovery. See [the implementation ledger](docs/Progress.md) for verified scope, experimental launch instructions, open risks and remaining design work. The native practice DLL is separate from the default build.

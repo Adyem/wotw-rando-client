@@ -1,4 +1,5 @@
 #include <Modloader/app/methods/SaveFileInfo.h>
+#include <Modloader/app/methods/SaveSlotBackupsManager.h>
 #include <Modloader/app/methods/Grdk/Wrapper.h>
 #include <Modloader/app/methods/Moon/ImGuiManager.h>
 #include <Modloader/app/methods/GameController.h>
@@ -10,8 +11,24 @@
 #include <cstdlib>
 #include <Modloader/app/methods/UnityEngine/Application.h>
 
+#ifdef GENESIS_PANEL
+void draw_genesis(bool title);
+#endif
 namespace {
-    // The development profile uses its own local slot directory for every slot and backup.
+    bool gui_registered = false;
+    // The automatic backup writer can bypass SaveFileInfo. Keep rotation and deletion
+    // disabled in both developer profiles. Normal primary saves still use the sandbox.
+    IL2CPP_INTERCEPT(void, SaveSlotBackupsManager, PerformBackup, app::SaveSlotBackupsManager*,
+                     app::SaveSlotBackup*, int32_t, app::String*) {
+        modloader::info("Genesis", "Skipped automatic backup in development");
+    }
+    IL2CPP_INTERCEPT(void, SaveSlotBackupsManager, DeleteAllBackups, int32_t) {
+        modloader::info("Genesis", "Skipped backup deletion in development");
+    }
+    IL2CPP_INTERCEPT(void, SaveSlotBackupsManager, CreateCurrentBackup) {
+        modloader::info("Genesis", "Skipped backup rotation in development");
+    }
+
     IL2CPP_INTERCEPT(void, SaveFileInfo, ctor, app::SaveFileInfo* self, app::String* folder,
                      app::String* name, int32_t slot, int32_t backup) {
         const auto directory = modloader::base_path() / "SandboxSaves";
@@ -30,12 +47,16 @@ namespace {
     bool title = false;
     IL2CPP_INTERCEPT(void, TitleScreenManager, Start, app::TitleScreenManager* self) {
         next::TitleScreenManager::Start(self);
-        if (!title) app::classes::Moon::ImGuiManager::RegisterClient();
+        if (!gui_registered) app::classes::Moon::ImGuiManager::RegisterClient();
+        gui_registered = true;
         title = true;
         modloader::info("Genesis", app::classes::Grdk::Wrapper::get_InitializedOk() ? "Cloud profile detected. Do not start a campaign." : "Local profile active");
     }
     IL2CPP_INTERCEPT(void, TitleScreenManager, OnDestroy, app::TitleScreenManager* self) {
-        if (title) app::classes::Moon::ImGuiManager::UnregisterClient();
+#ifndef GENESIS_PANEL
+        if (gui_registered) app::classes::Moon::ImGuiManager::UnregisterClient();
+        gui_registered = false;
+#endif
         title = false;
         next::TitleScreenManager::OnDestroy(self);
     }
@@ -46,7 +67,8 @@ namespace {
 
     IL2CPP_INTERCEPT(void, GameController, OnApplicationQuit, app::GameController* self) {
         ready = false;
-        if (title) app::classes::Moon::ImGuiManager::UnregisterClient();
+        if (gui_registered) app::classes::Moon::ImGuiManager::UnregisterClient();
+        gui_registered = false;
         title = false;
         next::GameController::OnApplicationQuit(self);
         modloader::shutdown();
@@ -61,6 +83,9 @@ namespace {
             first = false;
             modloader::info("Genesis", "GUI active");
         }
+#ifdef GENESIS_PANEL
+        draw_genesis(title);
+#endif
         if (!title) return;
         app::classes::UnityEngine::GUI::Label_1(
             app::Rect{24.f, 85.f, 310.f, 32.f}, il2cpp::string_new("Genesis 0.1.0  |  Expansion active  |  Dev build"));
