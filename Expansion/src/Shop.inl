@@ -73,7 +73,7 @@
     }
     // Suppress vanilla purchases only while the expansion owns Twillen's panel.
     IL2CPP_INTERCEPT(void, SpiritShardsShopScreen, PurchaseUpdate,app::SpiritShardsShopScreen* self){
-        if(!at_twillen() || (!talents.enabled && !shopPage))next::SpiritShardsShopScreen::PurchaseUpdate(self);
+        if(!at_twillen() || ((worldClient || !talents.enabled) && !shopPage))next::SpiritShardsShopScreen::PurchaseUpdate(self);
     }
     void enter_shop(bool store){
         enter_debug(0);merchant=store;shopPage=true;shopConfirm=false;
@@ -86,7 +86,7 @@
         if(keys&Back){
             if(shopConfirm){shopConfirm=false;feedback="Purchase cancelled.";return;}
             leave_debug();
-            if(merchant && talents.enabled)
+            if(merchant && talents.enabled && !worldClient)
                 app::classes::MenuScreenManager::HideMenuScreen(app::classes::Game::UI::get_Menu(),false,true);
             return;
         }

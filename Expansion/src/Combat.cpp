@@ -1,3 +1,12 @@
+#include <Modloader/app/methods/UnityEngine/Application.h>
+#include "Seed.h"
+#include "Generator.h"
+#include <Modloader/app/methods/CleverMenuItem.h>
+#include <Modloader/app/types/CleverMenuItem.h>
+#include <Modloader/app/methods/Moon/UberStateCollection.h>
+#include <Modloader/app/methods/Moon/SerializedBooleanUberState.h>
+#include <Modloader/app/types/SerializedBooleanUberState.h>
+#include <Modloader/app/types/UberID.h>
 #include "Campaign.h"
 #include <chrono>
 #include "Forge.h"
@@ -1207,11 +1216,53 @@ namespace {
         if(!frozen) elapsed+=dt;
         practice.advance(dt,frozen);
         if(campaignOpen){update_campaign();return;}
+        if(worldClient && !inWorld)dispatch_world();
+        if(worldCheck && review::playing()){
+            if(std::filesystem::exists(modloader::base_path()/"stop.flag") || U::Input::GetKeyDown_1(Key::Escape)){review::finish("stopped");return;}
+            if(review::loaded){
+                static auto start=now;
+                if(now-start>70){review::finish("world timeout");return;}
+                if(inWorld && regen_player() && !app::classes::GameController::get_InputLocked(self)){
+                    load_talents(true);sync_world();
+                    if(!talentFile.empty() && forge.randomized && talents.enabled){
+                        static auto since=now;
+                        using namespace app::classes;
+                        float t=now-since;
+                        auto* player=regen_player();
+                        static auto home=SeinCharacter::get_Position(player);
+                        static int phase=0;
+                        if(phase==0 && t>3){
+                            U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"World.png").wstring()));
+                            phase=1;
+                        }
+                        auto move=[&](float x,float y){
+                            SeinCharacter::set_Position(player,{x,y,home.z});
+                            SeinCharacter::set_Speed(player,{0,0,0});
+                        };
+                        // Seed 12345 places Tempest Arc at GrappleHC and a point at LeftTokkEX.
+                        // Only the disposable automated review moves the player.
+                        if(t>4 && t<8 && !forge.unlocked(4,1))move(-718.48f,-4276.85f);
+                        if(t>9 && phase==1){
+                            review::note(std::format("Tempest Arc {} flag {}",forge.unlocked(4,1),world_flag(143)));
+                            phase=2;
+                        }
+                        if(t>10 && t<15 && talents.budget()==0)move(-755.8f,-4422.95f);
+                        if(t>16 && phase==2){
+                            review::note(std::format("Points {} flag {}",talents.budget(),world_flag(100)));
+                            move(home.x,home.y);phase=3;
+                        }
+                        if(t>19)review::finish(forge.unlocked(4,1) && talents.budget()==1 && talents.pickups.contains(18)?"world ready":"pickup check failed");
+                    }
+                }
+            }
+            return;
+        }
         if(review::playing()){
             review::run(self);
             return;
         }
         load_talents(inWorld);
+        if(inWorld)sync_world();
         if(restoreGear && !sample.move && tints.empty()){
             change(forge.enabled?forge.equipped[0]:0);
             for(int w=1;w<5;w++)arsenal.select(Weapon(w),forge.enabled?forge.equipped[w]:0);

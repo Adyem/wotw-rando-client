@@ -185,8 +185,8 @@
         bool inventory=app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory;
         bool forgeKey=U::Input::GetKeyDown_1(Key::F7)||U::Input::GetKeyDown_1(Key::JoystickButton8);
         if(shopPage){shop_update();return;}
-        if(store && talents.enabled){enter_shop(true);return;}
-        if((store || inventory) && forge.enabled && forgeKey && !open){enter_shop(store);return;}
+        if(store && talents.enabled && !worldClient){enter_shop(true);return;}
+        if((store || inventory) && (forge.enabled || (store && talents.enabled)) && forgeKey && !open){enter_shop(store);return;}
         if(store)return;
         bool onShards=talents.enabled && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Shards;
         if(!open && onShards && !toggle){

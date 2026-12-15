@@ -71,6 +71,8 @@ namespace {
         gui_registered = false;
         title = false;
         next::GameController::OnApplicationQuit(self);
+        // Core owns the single shutdown semaphore when running a randomized campaign.
+        if(std::getenv("GENESIS_WORLD"))return;
         modloader::shutdown();
         std::ofstream(modloader::base_path() / "Expansion.log", std::ios::app) << "Loader shutdown complete\n";
     }

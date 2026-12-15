@@ -1,4 +1,4 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId)
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher)
 $ErrorActionPreference='Stop'
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
 $runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
@@ -20,12 +20,24 @@ if ($PracticeBuild) {
     $sourceRuntime = $runtime
     if($ReviewId -and $ReviewId -notmatch '^review-[0-9-]+$'){throw 'Invalid review folder'}
     $runtime = Join-Path $sourceRuntime $(if($ReviewId){$ReviewId}else{'Practice'})
+    if($World -and !$ReviewId){
+        if($World -notmatch '^[0-9]$'){throw 'Invalid campaign slot'}
+        $runtime=Join-Path $runtime "Worlds\$World"
+        $World=$runtime
+        if(!(Test-Path "$runtime\campaign.json")){throw 'Missing campaign settings'}
+    }
     if (!(Test-Path -LiteralPath $runtime)) {New-Item -ItemType Directory -Path $runtime | Out-Null}
     if ((Get-Item -LiteralPath $runtime).LinkType) {throw 'Expected local practice directory'}
     foreach ($file in 'Modloader.dll','winhttp.dll','modloader_config.json','skills.json') {
         Copy-Item -LiteralPath "$sourceRuntime\$file" -Destination $runtime
     }
     Copy-Item -LiteralPath "$sourceRuntime\GenesisPractice.dll" -Destination "$runtime\Expansion.dll"
+}
+if($World){
+    if(!$PracticeBuild){throw 'World requires the campaign runtime'}
+    if(!(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py")){throw 'Install pyzmq as described in README before starting a randomized world.'}
+    $python=(Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+    & "$PSScriptRoot\StageWorld.ps1" -Runtime $runtime -World $World
 }
 $saves=Join-Path $runtime 'SandboxSaves'
 if (!(Test-Path -LiteralPath $saves)) {New-Item -ItemType Directory -Path $saves | Out-Null}
@@ -56,15 +68,35 @@ if ($PrepareOnly) {
 }
 $oldPractice = $env:GENESIS_PRACTICE
 $previous = $env:GENESIS_CHECK_STARTUP
+$oldWorld=$env:GENESIS_WORLD
+$oldHandoff=$env:GENESIS_HANDOFF
+$request=Join-Path $runtime 'next-world.txt'
+if($CampaignLauncher -and (Test-Path -LiteralPath $request)){Rename-Item -LiteralPath $request -NewName ("old-request-"+[guid]::NewGuid()+".txt")}
 try {
+    $env:GENESIS_HANDOFF=if($CampaignLauncher){'1'}else{$null}
+    $env:GENESIS_WORLD=if($World){'1'}else{$null}
     $env:GENESIS_PRACTICE = if ($PracticeBuild) {'1'} else {$null}
     if ($CheckStartup) { $env:GENESIS_CHECK_STARTUP='1' } else { $env:GENESIS_CHECK_STARTUP=$null }
     $process = Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru
+    if($World){
+        $receiver=Start-Process -FilePath $python -WindowStyle Hidden -ArgumentList ('-I "'+$PSScriptRoot+'\WorldEvents.py" '+$process.Id) -PassThru -RedirectStandardOutput "$runtime\events.log" -RedirectStandardError "$runtime\events-error.log"
+    }
 } finally {
+    $env:GENESIS_HANDOFF=$oldHandoff
+    $env:GENESIS_WORLD=$oldWorld
     $env:GENESIS_PRACTICE=$oldPractice
     $env:GENESIS_CHECK_STARTUP=$previous
 }
 $process | Select-Object Id,ProcessName
+if($CampaignLauncher){
+    $process.WaitForExit()
+    if(Test-Path -LiteralPath $request){
+        $slot=Get-Content -Raw -LiteralPath $request
+        if($slot -notmatch '^[0-9]$'){throw 'Invalid campaign request'}
+        & "$PSScriptRoot\Play.ps1" -Game $Game -PracticeBuild $PracticeBuild -World $slot
+    }
+    return
+}
 if ($WaitForExit -or $CheckStartup) {
     $process.WaitForExit()
     $events = @(Get-Content -LiteralPath "$runtime\Expansion.log" -ErrorAction SilentlyContinue)

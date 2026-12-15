@@ -1,6 +1,11 @@
     // Only the isolated review launch sets this variable. No global input playback.
     namespace U=app::classes::UnityEngine;
     genesis::Campaign campaign;
+    std::string campaignHint;
+    bool resumeWorld=false;
+    bool worldCheck=false,worldClient=false,worldBoot=false;
+    int worldSlot=-1;
+    float worldOpened=-1;
     unsigned campaignSeed=0;
     int campaignSlot=-1;
     bool campaignOpen=false,confirmed=false,setupCheck=false;
@@ -37,11 +42,25 @@
             seen=true;
             auto* flag=std::getenv("GENESIS_REVIEW");
             requested=enabled && flag && std::string(flag)=="1" && std::filesystem::exists(modloader::base_path()/"review.flag");
+            worldCheck=requested && std::filesystem::exists(modloader::base_path()/"world.flag");
+            worldClient=std::getenv("GENESIS_WORLD")!=nullptr;
+            if(worldClient && std::filesystem::exists(modloader::base_path()/"campaign.json")){
+                try{
+                    auto data=genesis::Json::parse(std::ifstream(modloader::base_path()/"campaign.json"));
+                    campaign.shuffle=true;
+                    data.at("slot").get_to(worldSlot);
+                    data.at("seed").get_to(campaign.seed);
+                    data.at("elements").get_to(campaign.elements);
+                    data.at("talents").get_to(campaign.talents);
+                    data.at("difficulty").get_to(campaign.difficulty);
+                    worldBoot=worldSlot>=0 && worldSlot<10 && campaign.difficulty>=0 && campaign.difficulty<3;
+                }catch(...){modloader::info("Genesis","Invalid campaign metadata");}
+            }
             if(requested){setupCheck=std::filesystem::exists(modloader::base_path()/"setup.flag");note("armed");}
         }
         void title(){
             boot();
-            if(!playing()) return;
+            if(!playing() && !worldBoot) return;
             using namespace app::classes;
             if(Grdk::Wrapper::get_InitializedOk()){finish("cloud profile");return;}
             if(loaded) return;
@@ -59,7 +78,7 @@
     }
     IL2CPP_INTERCEPT(void, TitleScreenPressStartLogic, FixedUpdate,app::TitleScreenPressStartLogic* self){
         next::TitleScreenPressStartLogic::FixedUpdate(self);
-        if(!review::playing() || self->fields.IgnoreCallbacks || self->fields.m_wasPressed) return;
+        if((!review::playing() && !worldBoot) || self->fields.IgnoreCallbacks || self->fields.m_wasPressed) return;
         static int frames=0;
         if(++frames==100 && app::classes::TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::PressStart)
             app::classes::TitleScreenPressStartLogic::OnStartPressedCallback(self);
@@ -67,12 +86,29 @@
     IL2CPP_INTERCEPT(void, SaveSlotsUI, EmptySaveSlotSelected,app::SaveSlotsUI* self){
         using namespace app::classes;
         if(campaignOpen)return;
+        if(worldClient){
+            if(worldOpened>=0)next::SaveSlotsUI::EmptySaveSlotSelected(self);
+            return;
+        }
         auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
         if(!enabled || Grdk::Wrapper::get_InitializedOk() || !slot || SaveSlotUI::get_HasSave(slot) ||
            SaveSlotsUI::get_IsCopying(self) || (review::requested && !setupCheck))
             return next::SaveSlotsUI::EmptySaveSlotSelected(self);
         campaign={};campaign.seed=roll_seed();confirmed=false;
         setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;campaignOpen=true;
+        campaignHint.clear();
+        auto folder=modloader::base_path()/"Worlds"/std::to_string(campaignSlot);
+        resumeWorld=std::filesystem::exists(folder/"SandboxSaves"/std::format("saveFile{}.uberstate",campaignSlot));
+        if(resumeWorld){
+            campaign.row=7;campaign.shuffle=true;
+            try{
+                auto data=genesis::Json::parse(std::ifstream(folder/"campaign.json"));
+                campaign.seed=data.at("seed").get<unsigned>();
+                campaign.difficulty=std::clamp(data.at("difficulty").get<int>(),0,2);
+                campaign.talents=data.at("talents").get<bool>();
+                campaign.elements=data.at("elements").get<bool>();
+            }catch(...){campaignHint="Campaign data unavailable.";}
+        }
         modloader::info("Genesis",std::format("Campaign options slot {}",campaignSlot));
     }
     IL2CPP_INTERCEPT(void, SaveSlotsUI, CancelDifficultyScreen,app::SaveSlotsUI* self){
@@ -92,23 +128,43 @@
         if(campaignOpen)return;
         next::SaveSlotsUI::FixedUpdate(self);
         using namespace app::classes;
-        if(!review::playing() || review::loaded || !self->fields.Active || self->fields.m_isLockedDownloadingSaves ||
+        if((!review::playing() && !worldBoot) || review::loaded || !self->fields.Active || self->fields.m_isLockedDownloadingSaves ||
             Grdk::Wrapper::get_InitializedOk() || TitleScreenManager::get_CurrentScreen()!=app::TitleScreenManager_Screen__Enum::SaveSlots ||
             SaveSlotsUI::get_PromptIsOpen(self) || SaveSlotsUI::get_SelectingDifficulty(self) || SaveSlotsUI::get_IsCopying(self)) return;
         auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
-        int target=setupCheck?1:0;
+        int target=worldBoot?worldSlot:((setupCheck||worldCheck)?1:0);
         if(slot && slot->fields.SaveSlotIndex!=target){
             SaveSlotsUI::SetCurrentItemAndScrollNow(self,target);
             return;
         }
-        if(!slot || !SaveSlotUI::get_IsReady(slot) || SaveSlotUI::get_HasSave(slot)==setupCheck) return;
+        if(!slot || !SaveSlotUI::get_IsReady(slot) || (!worldBoot && SaveSlotUI::get_HasSave(slot)==(setupCheck||worldCheck))) return;
         static int frames=0;
         if(++frames<45) return;
-        if(setupCheck){
+        if(worldBoot){
+            if(worldCheck){
+                if(!std::filesystem::exists(modloader::base_path()/"ready.flag"))
+                    std::ofstream(modloader::base_path()/"ready.flag")<<"empty slot";
+                if(!std::filesystem::exists(modloader::base_path()/"record.flag"))return;
+                review::loaded=true;
+            }
+            worldBoot=false;
+            if(SaveSlotUI::get_HasSave(slot))SaveSlotsUI::UsedSaveSlotSelected(self);
+            else{
+                campaignSlot=target;confirmed=true;worldOpened=U::Time::get_unscaledTime();
+                SaveSlotsUI::EmptySaveSlotSelected(self);
+            }
+            return;
+        }
+        if(setupCheck || worldCheck){
             if(!std::filesystem::exists(modloader::base_path()/"ready.flag"))
                 std::ofstream(modloader::base_path()/"ready.flag")<<"empty slot";
             if(!std::filesystem::exists(modloader::base_path()/"record.flag"))return;
             review::loaded=true;
+            if(worldCheck){
+                campaignSlot=target;campaign.shuffle=true;campaign.seed=12345;
+                worldOpened=U::Time::get_unscaledTime();confirmed=true;
+                review::note("opening world");
+            }
             SaveSlotsUI::EmptySaveSlotSelected(self);
             return;
         }
@@ -116,4 +172,16 @@
         review::note("loading isolated slot");
         SaveSlotsUI::UsedSaveSlotSelected(self);
         std::ofstream(modloader::base_path()/"continue.flag")<<"slot confirmed";
+    }
+    void dispatch_world(){
+        using namespace app::classes;
+        if(!worldClient || worldOpened<0 || U::Time::get_unscaledTime()-worldOpened<1.5f)return;
+        const char* names[]={"0. easyMode","0. normalMode","0. hardMode"};
+        auto* button=U::GameObject::Find(il2cpp::string_new(names[campaign.difficulty]));
+        if(!button)return;
+        auto* menu=il2cpp::unity::get_component<app::CleverMenuItem>(button,types::CleverMenuItem::get_class());
+        if(!menu || !menu->fields.PressedCallback)return;
+        worldOpened=-1;
+        modloader::info("Genesis","Dispatching randomized difficulty");
+        il2cpp::invoke(menu->fields.PressedCallback,"Invoke");
     }

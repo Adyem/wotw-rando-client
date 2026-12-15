@@ -62,6 +62,14 @@ With talents enabled, visit Twillen for lessons and variants. With talents off, 
 
 ## New Game
 
-Select a local empty slot to choose Easy, Normal or Hard alongside Talents, Elemental weapons and Randomizer. Press Start Game to commit the difficulty in standard mode. In the randomizer preview, edit the seed with digits or the D-pad and use LB / RB to move among World, Logic tricks, Headers and Presets. Preview settings do not yet start a randomized campaign. A full client connection, header parameters and additional seed settings are still required.
+Select a local empty slot to choose Easy, Normal or Hard alongside Talents, Elemental weapons and Randomizer. Press Start Game to commit the difficulty in standard mode. In Randomizer mode, edit the seed with digits or the D-pad and use LB / RB to move among World, Logic tricks, Headers, Presets and Parameters. Enable a header to show its settings. Seed numbers run from 0 to 999999999. The first implementation targets local single-world play.
+
+Practice.cmd keeps a launcher running until the game exits. Starting a randomized world generates an offline seed, then restarts the isolated game with Core, Randomizer and Expansion. The same slot in the base runtime remains empty. Select that slot in Practice.cmd to resume the randomized campaign. World data is stored per slot under build/phase1/runtime/Practice/Worlds. Keep each slot's seed, save and sidecar together.
+
+This build uses installed randomizer client 39be8fac and seedgen d94ecfc9. The offline event receiver needs Python 3 and a local install of pyzmq. From Expansion run `python -m pip install --only-binary=:all: --target build/ipc-tools pyzmq==27.1.0` once. WorldEvents.py receives local notifications on the launcher's loopback port until Ori exits. It discards payloads without writing or sending them.
+
+The 22 map shard identities become points in their generated locations. Five slot upgrades unlock additional builds. Twenty distinct shuffled ore rewards also grant the weapon variants. With the randomizer active, Twillen retains his shuffled inventory. Press LS or F7 there for the expansion workshop. The underlying seed logic still assumes the original shard capabilities and needs a progression audit for advanced settings.
 
 Review.cmd -SetupCheck opens the options for a disposable empty slot, exercises difficulty, seed editing and the randomizer pages, captures PNGs and a ShadowPlay clip, then checks cancellation left the slot empty.
+
+Run GenesisTests.exe --seed-test from the runtime directory to verify deterministic generation with the installed generator. Review.cmd -GenerateCheck exercises seed 12345 through the New Game menu. Use Review.cmd -WorldCheck -GeneratedRun followed by the printed review folder name to start that seed in a fresh test directory. This second check moves the disposable player to GrappleHC and LeftTokkEX and verifies Tempest Arc and a talent point. Both tests record with ShadowPlay.

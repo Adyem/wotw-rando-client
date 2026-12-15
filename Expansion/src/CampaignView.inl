@@ -14,16 +14,25 @@
         label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
         rect(65,93,900,1,dim);
         if(c.page){
-            const char* tabs[]={"World","Logic tricks","Headers","Presets"};
-            for(int i=0;i<4;i++){
-                label(65+230*i,107,tabs[i],i+1==c.page?white:dim);
-                rect(65+230*i,138,209,i+1==c.page?3:1,i+1==c.page?cyan:dim);
+            const char* tabs[]={"World","Logic tricks","Headers","Presets","Parameters"};
+            for(int i=0;i<5;i++){
+                label(65+182*i,107,tabs[i],i+1==c.page?white:dim);
+                rect(65+182*i,138,172,i+1==c.page?3:1,i+1==c.page?cyan:dim);
             }
-            const char* world[]={"Logic difficulty","Spawn","Randomize doors","All wisps","All trees","All quests","Relic count"};
+            const char* world[]={"Logic difficulty","Spawn","Randomize doors","All wisps","All trees","All quests","Relic count","Relic chance","Disable logic filter"};
             int first=c.option/8*8;
             for(int i=first;i<std::min(first+8,c.count());i++){
                 float y=155+47*(i-first);
                 if(c.option==i)rect(65,y,900,42,{.04f,.28f,.38f,1});
+                if(c.page==5){
+                    int index=c.parameterIndex(i);
+                    if(index<0){label(83,y+8,"Enable a configurable header first.",dim);continue;}
+                    auto p=genesis::parameters[index];
+                    label(83,y+8,genesis::headers[p.header],dim);
+                    label(416,y+8,p.key,white);
+                    label(834,y+8,p.kind==genesis::Kind::Switch?(c.values[index]?"On":"Off"):std::to_string(c.values[index])+(p.kind==genesis::Kind::Chance?"%":""),cyan);
+                    continue;
+                }
                 label(83,y+8,c.page==1?world[i]:c.page==2?genesis::tricks[i]:c.page==3?genesis::headers[i]:genesis::presets[i],white);
                 auto toggle=[](bool on){return on?"On":"Off";};
                 std::string value;
@@ -35,6 +44,8 @@
                         case 3:value=toggle(c.wisps);break;
                         case 4:value=toggle(c.trees);break;
                         case 5:value=toggle(c.quests);break;
+                        case 7:value=c.relicChance?std::to_string(c.relicChance)+"%":"Off";break;
+                        case 8:value=toggle(c.disableFilter);break;
                         case 6:value=c.relics?std::to_string(c.relics):"Off";break;
                     }
                 }else value=toggle(c.page==2?c.trick[i]:c.page==3?c.header[i]:c.preset[i]);
@@ -48,8 +59,8 @@
                 float y=115+i*54;
                 bool focus=c.row==i,off=i>=4 && i<=6 && !c.shuffle;
                 if(focus){rect(65,y,473,46,{.04f,.28f,.38f,1});rect(65,y,3,46,cyan);}
-                label(83,y+10,names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
-                if(off)continue;
+                label(83,y+10,resumeWorld && i==7?"Resume world":names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
+                if(off || (resumeWorld && (i==5 || i==6)))continue;
                 if(i==4){
                     auto digits=std::format("{:09}",c.seed);
                     for(int d=0;d<9;d++){
@@ -62,8 +73,8 @@
             label(600,184,c.talents?"22 shard pickups grant talent points.":"Classic Spirit Shards and slots.",white);
             if(c.talents)label(600,219,"Seeker earns separate exploration points.",dim);
             label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
-            label(600,353,c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
-            label(600,417,c.shuffle?"Randomizer setup preview":"Settings apply to this save.",gold);
+            label(600,353,resumeWorld?"Saved randomizer world":c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
+            label(600,417,c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
             label(600,467,campaignHint,dim);
             label(65,591,c.editing?"Left / right   Digit       Up / down   Value":"D-pad   Choose        A   Select",cyan);
             label(605,591,c.editing?"Number keys   Type       A   Done":"B   Back        Enter   Select",dim);

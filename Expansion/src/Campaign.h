@@ -93,7 +93,94 @@ inline constexpr const char* headers[]={
     "zone_hints"
 };
 inline constexpr const char* presets[]={"full_bonus","glitches","gorlek","moki","qol","rspawn"};
+enum class Kind {Switch,Number,Chance};
+struct Parameter {int header;const char* key;Kind kind;int initial;};
+// Installed d94ecfc9 header parameters. Percent values use hundredths.
+inline constexpr Parameter parameters[]={
+    {1,"stomp_through_portals",Kind::Switch,1},
+    {1,"stomp_into_water",Kind::Switch,1},
+    {3,"lines",Kind::Number,3},
+    {4,"keystones",Kind::Switch,1},
+    {4,"ores",Kind::Switch,1},
+    {4,"cheap",Kind::Switch,0},
+    {6,"healthRegen",Kind::Number,3},
+    {6,"energyRegen",Kind::Number,3},
+    {6,"extraJumps",Kind::Number,1},
+    {6,"extraDashes",Kind::Number,1},
+    {6,"blazeEfficiency",Kind::Number,1},
+    {6,"spikeEfficiency",Kind::Number,1},
+    {6,"shurikenEfficiency",Kind::Number,1},
+    {6,"sentryEfficiency",Kind::Number,1},
+    {6,"bowEfficiency",Kind::Number,0},
+    {6,"regenEfficiency",Kind::Number,0},
+    {6,"flashEfficiency",Kind::Number,0},
+    {6,"grenadeEfficiency",Kind::Number,1},
+    {8,"rapidHammers",Kind::Number,3},
+    {8,"rapidSwords",Kind::Number,0},
+    {8,"rapidSpears",Kind::Number,2},
+    {8,"rapidGrenade",Kind::Number,2},
+    {8,"quickshotUpgrade",Kind::Number,2},
+    {8,"rapidRegenerate",Kind::Number,1},
+    {8,"meltingBlaze",Kind::Number,1},
+    {8,"meltingSword",Kind::Number,1},
+    {8,"meltingShuriken",Kind::Number,1},
+    {8,"unchargedBashnades",Kind::Number,1},
+    {8,"extraGrenade",Kind::Number,1},
+    {8,"splinterGrenade",Kind::Number,1},
+    {8,"unlimitedSentries",Kind::Number,1},
+    {8,"sentryBurstUpgrades",Kind::Number,1},
+    {8,"sentryFireRateUpgrades",Kind::Number,1},
+    {8,"extraShurikens",Kind::Number,1},
+    {8,"splinterShurikens",Kind::Number,2},
+    {8,"bashableShurikens",Kind::Number,1},
+    {8,"ultraFlap",Kind::Number,5},
+    {12,"count",Kind::Number,3},
+    {15,"count",Kind::Number,5},
+    {15,"required",Kind::Number,3},
+    {16,"line",Kind::Number,2},
+    {18,"skipShrines",Kind::Switch,1},
+    {18,"skipArenas",Kind::Switch,1},
+    {18,"skipDemiBosses",Kind::Switch,1},
+    {18,"skipBosses",Kind::Switch,1},
+    {29,"noBranch",Kind::Switch,1},
+    {29,"autoplants",Kind::Switch,1},
+    {29,"instantPayRespect",Kind::Switch,1},
+    {34,"relic_chance",Kind::Chance,60},
+    {34,"relic_count",Kind::Number,0},
+    {37,"count",Kind::Number,3},
+    {40,"burrows",Kind::Switch,1},
+    {40,"howlsDen",Kind::Switch,1},
+    {40,"eastLuma",Kind::Switch,1},
+    {40,"wellspring",Kind::Switch,1},
+    {40,"reach",Kind::Switch,1},
+    {40,"hollow",Kind::Switch,1},
+    {40,"depths",Kind::Switch,1},
+    {40,"westWoods",Kind::Switch,1},
+    {40,"eastWoods",Kind::Switch,1},
+    {40,"westWastes",Kind::Switch,1},
+    {40,"eastWastes",Kind::Switch,1},
+    {40,"outerRuins",Kind::Switch,1},
+    {40,"willow",Kind::Switch,1},
+    {40,"marsh",Kind::Switch,1},
+    {40,"glades",Kind::Switch,1},
+    {40,"westLuma",Kind::Switch,0},
+    {40,"innerRuins",Kind::Switch,0},
+    {40,"shriek",Kind::Switch,0},
+    {49,"skill_hints",Kind::Switch,1},
+    {49,"teleporter_hints",Kind::Switch,1}
+};
 struct Campaign {
+    bool disableFilter=false;
+    int relicChance=0;
+    std::array<int,std::size(parameters)> values=[](){
+        std::array<int,std::size(parameters)> result{};
+        for(int i=0;i<int(result.size());i++)result[i]=parameters[i].initial;
+        return result;
+    }();
+    int parameterIndex(int rowIndex)const{
+        for(int i=0;i<int(values.size());i++)if(header[parameters[i].header] && rowIndex--==0)return i;
+        return -1;
+    }
     bool talents=true,elements=true,shuffle=false;
     unsigned seed=1;
     int row=0,digit=0;
@@ -103,9 +190,19 @@ struct Campaign {
     std::array<bool,std::size(headers)> header{};
     std::array<bool,std::size(presets)> preset{};
     int count()const{
-        return int(page==1?7:page==2?trick.size():page==3?header.size():preset.size());
+        if(page==5){
+            int n=0;for(auto& p:parameters)if(header[p.header])n++;
+            return std::max(1,n);
+        }
+        return int(page==1?9:page==2?trick.size():page==3?header.size():preset.size());
     }
     void configure(int d){
+        if(page==5){
+            int i=parameterIndex(option);
+            if(i<0)return;
+            int range=parameters[i].kind==Kind::Switch?2:parameters[i].kind==Kind::Chance?101:1000;
+            values[i]=(values[i]+range+d)%range;return;
+        }
         if(page==2)trick[option]=!trick[option];
         if(page==3)header[option]=!header[option];
         if(page==4)preset[option]=!preset[option];
@@ -117,7 +214,9 @@ struct Campaign {
             case 3:wisps=!wisps;break;
             case 4:trees=!trees;break;
             case 5:quests=!quests;break;
-            case 6:relics=(relics+d+12)%12;break;
+            case 6:relics=(relics+d+12)%12;relicChance=0;break;
+            case 7:relicChance=(relicChance+d+101)%101;relics=0;break;
+            case 8:disableFilter=!disableFilter;break;
         }
     }
     void adjust(int direction){
@@ -135,68 +234,4 @@ struct Campaign {
         do {row=(row+direction+8)%8;}while(row>=4 && row<=6 && !shuffle);
     }
 };
-// Physical pickup positions, wotw-seedgen d94ecfc9 loc_data.csv, Resource/Ore.
-// The order is part of the save format. A given seed always maps to the same locations.
-struct OreSite {float x,y;};
-inline constexpr OreSite sites[]={
-    {-810.91595f,-4334.57000f}, // MarshSpawn.ResilienceOre
-    {-858.04000f,-4422.17000f}, // MarshSpawn.CaveOre
-    {-935.05000f,-4356.80000f}, // MarshSpawn.BurrowOre
-    {-432.58002f,-4503.26000f}, // HowlsDen.BoneOre
-    {-501.49002f,-4340.02930f}, // MarshPastOpher.TrialOre
-    {-97.55000f,-4190.10000f}, // EastHollow.GladesApproachOre
-    {243.44835f,-4223.51700f}, // EastHollow.KwolokSwimOre
-    {-418.39633f,-4103.53660f}, // GladesTown.UpperOre
-    {-415.66016f,-4173.55300f}, // GladesTown.LowerOre
-    {-690.07654f,-4097.43000f}, // WestGlades.LeftOre
-    {-559.67000f,-4062.74000f}, // WestGlades.RightOre
-    {-738.66750f,-4017.65200f}, // OuterWellspring.RightWallOre
-    {-677.73170f,-3933.17330f}, // OuterWellspring.TrialOre
-    {-760.54700f,-4093.22000f}, // OuterWellspring.SwimOre
-    {-1077.27420f,-3936.35180f}, // InnerWellspring.LaserOre
-    {-1178.03000f,-3755.02000f}, // InnerWellspring.RotateRoomOre
-    {-1203.89980f,-3715.68650f}, // InnerWellspring.SwimOre
-    {-1134.48330f,-4115.71700f}, // EastPools.RightOre
-    {-1248.66240f,-4139.04250f}, // EastPools.AboveDoorOre
-    {-1369.96640f,-4166.21000f}, // EastPools.LupoOre
-    {-1535.31100f,-4034.04200f}, // UpperPools.FishPoolOre
-    {-1769.85460f,-4124.97660f}, // WestPools.BurrowOre
-    {410.37000f,-4173.67040f}, // WoodsEntry.LedgeOre
-    {988.50354f,-4172.68400f}, // WoodsMain.BehindWallOre
-    {1010.06520f,-4070.99560f}, // WoodsMain.HiddenOre
-    {-483.21510f,-3974.41300f}, // LowerReach.IcefallOre
-    {-345.74002f,-3946.64000f}, // LowerReach.HiddenOre
-    {-202.60999f,-3885.43020f}, // UpperReach.SoupOre
-    {-86.39233f,-3902.97070f}, // UpperReach.TreeOre
-    {185.49295f,-4379.40600f}, // UpperDepths.EntryOre
-    {436.98193f,-4507.07000f}, // LowerDepths.BelowDoorOre
-    {1504.34000f,-4006.99020f}, // LowerWastes.WestTPOre
-    {1657.88000f,-3972.68950f}, // LowerWastes.SandBridgeOre
-    {1930.07500f,-3877.98970f}, // LowerWastes.EastTPOre
-    {1951.60550f,-3615.82520f}, // UpperWastes.WallOre
-    {1305.48000f,-3732.58000f}, // WeepingRidge.Ore
-    {556.97656f,-3876.31500f}, // WillowsEnd.SpikesOre
-    {326.07446f,-3810.44680f}, // WillowsEnd.WindSpinOre
-};
-inline int siteAt(float x,float y){
-    int nearest=-1;float limit=16;
-    for(int i=0;i<int(std::size(sites));i++){
-        float dx=sites[i].x-x,dy=sites[i].y-y,d=dx*dx+dy*dy;
-        if(d<limit){nearest=i;limit=d;}
-    }
-    return nearest;
-}
-inline auto drops(unsigned seed){
-    std::array<int,std::size(sites)> loot{};
-    for(int i=0;i<20;i++) loot[i]=i+1;
-    uint32_t state=seed;
-    for(unsigned n=unsigned(loot.size());n>1;--n){
-        uint32_t z=(state+=0x9e3779b9u);
-        z=(z^(z>>16))*0x85ebca6bu;
-        z=(z^(z>>13))*0xc2b2ae35u;
-        z^=z>>16;
-        std::swap(loot[n-1],loot[z%n]);
-    }
-    return loot;
-}
 }

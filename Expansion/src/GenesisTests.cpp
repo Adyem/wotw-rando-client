@@ -1,3 +1,6 @@
+#include "Generator.h"
+#include "Seed.h"
+#include <thread>
 #include "Campaign.h"
 #include "Forge.h"
 #include "Talents.h"
@@ -11,6 +14,26 @@ using namespace genesis;
 #define CHECK(test) do { if (!(test)) { std::cerr << "Failed at " << __LINE__ << ": " #test << '\n'; return 1; } } while (false)
 
 int main(int argc, char** argv) {
+    if(argc==2 && std::string(argv[1])=="--seed-test"){
+        Campaign c;c.shuffle=true;c.seed=12345;
+        for(int i=0;i<3;i++){
+            if(i==2){c.difficulty=2;c.seed=56789;c.logic=1;c.wisps=true;c.trees=true;c.trick[0]=true;c.trick[1]=true;c.doors=true;c.header[1]=true;c.values[0]=0;c.disableFilter=true;}
+            Generator job;
+            CHECK(job.start(c,std::format("seed-check-{}",i)));
+            std::string status;
+            do{std::this_thread::sleep_for(std::chrono::milliseconds(100));status=job.poll();}while(status.empty());
+            std::cout<<status<<std::endl;CHECK(status=="ready");
+            auto raw=Json::parse(std::ifstream(job.directory/"generator.json")).at("seedFiles").at(0).get<std::string>();
+            CHECK(adaptSeed(c,raw).rewards.size()==47);
+            auto plain=c;plain.talents=plain.elements=false;
+            CHECK(adaptSeed(plain,raw).rewards.empty());
+            plain.elements=true;CHECK(adaptSeed(plain,raw).rewards.size()==20);
+            plain.elements=false;plain.talents=true;CHECK(adaptSeed(plain,raw).rewards.size()==27);
+        }
+        CHECK(Json::parse(std::ifstream("seed-check-0/rewards.json"))==Json::parse(std::ifstream("seed-check-1/rewards.json")));
+        CHECK(Json::parse(std::ifstream("seed-check-0/rewards.json"))!=Json::parse(std::ifstream("seed-check-2/rewards.json")));
+        return 0;
+    }
     for(int i=0;i<35;i++){
         auto take=review::takes[i];
         if(i<24){
@@ -29,22 +52,14 @@ int main(int argc, char** argv) {
         for(int i=0;i<setup.count();i++){setup.option=i;setup.configure(1);}
     }
     CHECK(setup.logic==1 && setup.doors && setup.trick.back() && setup.header.back() && setup.preset.back());
+    setup.page=5;CHECK(setup.count()==71);
+    for(int i=0;i<setup.count();i++){
+        setup.option=i;CHECK(setup.parameterIndex(i)==i);
+        setup.configure(1);CHECK(setup.values[i]!=parameters[i].initial);
+    }
+    CHECK(parameters[0].header==1 && parameters[0].initial==1);
     setup.editing=true;setup.seed=0;setup.adjust(-1);CHECK(setup.seed==900000000);
     setup.digit=8;setup.adjust(1);CHECK(setup.seed==900000001);
-    CHECK(siteAt(0,0)==-1 && drops(42)!=drops(43));
-    for(unsigned seed:{0u,42u,999999999u}){
-        auto loot=drops(seed);
-        CHECK(loot==drops(seed));
-        unsigned found=0;
-        for(int i=0;i<int(loot.size());i++){
-            CHECK(siteAt(sites[i].x,sites[i].y)==i);
-            if(!loot[i])continue;
-            CHECK(loot[i]>0 && loot[i]<=20);
-            unsigned mask=1u<<(loot[i]-1);
-            CHECK(!(mask&found));found|=mask;
-        }
-        CHECK(found==0xfffff);
-    }
     Forge forge;
     CHECK(forge.valid() && Forge::lesson(8)==0 && Forge::lesson(7)==450);
     for(int w=0;w<5;w++){

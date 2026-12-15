@@ -61,7 +61,7 @@
             label(555,612,"LB / RB   Tree     Up   Branch     B   Close",white);
             if(!tabShot){screenshot();tabShot=true;}
         } else if(!open){
-            if(forge.enabled && (at_twillen() || app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory)){
+            if((forge.enabled || (at_twillen() && talents.enabled)) && (at_twillen() || app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory)){
                 rect(781,87,222,31,{.012f,.06f,.11f,.88f});
                 label(795,91,at_twillen()?"LS   /   F7      FORGE":"LS   /   F7      AFFINITIES",gold);
             }

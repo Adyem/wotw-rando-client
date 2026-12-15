@@ -1,8 +1,31 @@
-    std::string campaignHint;
+    genesis::Generator generator;
+    bool launchingWorld=false;
+    void request_world(int slot){
+        bool test=setupCheck && review::playing() && std::filesystem::exists(modloader::base_path()/"generate.flag");
+        if(!test && !std::getenv("GENESIS_HANDOFF")){campaignHint="Use Practice.cmd to launch this world.";return;}
+        std::ofstream out(modloader::base_path()/"next-world.txt");
+        out<<slot;out.close();
+        if(!out){campaignHint="Could not request restart.";return;}
+        if(test){campaignOpen=false;review::finish("generated");return;}
+        launchingWorld=true;
+        campaignHint="Switching to the randomized world...";
+        U::Application::Quit_2();
+    }
     void update_campaign(){
         using namespace app::classes;
         if(!campaignOpen)return;
         auto& c=campaign;
+        if(launchingWorld)return;
+        if(generator.process){
+            auto status=generator.poll();
+            if(status.empty())return;
+            if(status!="ready"){campaignHint=status;return;}
+            auto path=generator.directory/"campaign.json";
+            genesis::Json info={{"slot",campaignSlot},{"seed",c.seed},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
+            std::ofstream meta(path);meta<<info.dump(2);meta.close();
+            if(!meta){campaignHint="Could not save campaign.";return;}
+            request_world(campaignSlot);return;
+        }
         float now=U::Time::get_unscaledTime();
         auto close=[&](){campaignOpen=false;previous=pending=0;suppressUntil=now+.25f;};
         if(!setupUI || !il2cpp::unity::is_valid(setupUI) || !setupUI->fields.Active ||
@@ -14,16 +37,25 @@
             static float start=now;
             static int step=0;
             if(now-start<.45f*step+.55f)return;
-            constexpr unsigned actions[]={Right,Down,Accept,0,0,Down,Down,Down,Accept,Up,Right,Down,Accept,Down,Down,Accept,Right,0,Next,0,Next,0,Next,0,Back,Back};
-            if(step==3 || step==17 || step==19 || step==21 || step==23){
+            static bool generate=std::filesystem::exists(modloader::base_path()/"generate.flag");
+            constexpr unsigned actions[]={Right,Down,Accept,0,0,Down,Down,Down,Accept,Up,Right,Down,Accept,Down,Down,Accept,Right,0,Next,0,Next,Down,Accept,0,Next,0,Next,Accept,0,Back,Back};
+            constexpr unsigned launch[]={Down,Accept,Down,Down,Down,Accept,Right,Left,Accept,Down,Down,Down,0,Accept};
+            if(generate){
+                if(step==0)c.seed=12345;
+                if(step==12)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Campaign.png").wstring()));
+                if(step>=int(std::size(launch))){review::finish("generation failed");return;}
+                k=launch[step++];
+            }else{
+            if(step==3 || step==17 || step==19 || step==23 || step==25 || step==28){
                 auto path=modloader::base_path()/(step==3?std::string("Campaign.png"):std::format("Randomizer-{}.png",c.page));
                 U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
             }
             k=step<int(std::size(actions))?actions[step++]:unsigned(Back);
+            }
         }
         if(c.page){
             if(k&Back){c.page=0;return;}
-            if(k&(Prev|Next)){c.page=1+(c.page-1+((k&Next)?1:3))%4;c.option=0;}
+            if(k&(Prev|Next)){c.page=1+(c.page-1+((k&Next)?1:4))%5;c.option=0;}
             if(k&(Up|Down))c.option=(c.option+((k&Down)?1:c.count()-1))%c.count();
             if(k&(Accept|Left|Right))c.configure((k&Left)?-1:1);
             return;
@@ -43,7 +75,11 @@
         }
         if(k&Back){
             close();campaignSlot=-1;
-            if(setupCheck)review::finish(c.shuffle && c.row==6 && c.difficulty==2 && c.logic==1?"setup passed":"setup failed");
+            if(setupCheck)review::finish(c.shuffle && c.row==6 && c.difficulty==2 && c.logic==1 && c.header[1] && c.values[0]==0?"setup passed":"setup failed");
+            return;
+        }
+        if(resumeWorld){
+            if(k&Accept)request_world(campaignSlot);
             return;
         }
         if(k)campaignHint.clear();
@@ -56,7 +92,16 @@
             else if(k&Accept){
                 auto* slot=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
                 if(!slot || slot->fields.SaveSlotIndex!=campaignSlot || SaveSlotUI::get_HasSave(slot))return;
-                if(c.shuffle){campaignHint="Randomizer play is still in development.";return;}
+                if(c.shuffle){
+                    auto folder=modloader::base_path()/"Worlds"/std::to_string(campaignSlot);
+                    if(std::filesystem::exists(folder/"SandboxSaves"/std::format("saveFile{}.uberstate",campaignSlot))){
+                        request_world(campaignSlot);return;
+                    }
+                    try{
+                        campaignHint=generator.start(c,folder)?"Generating world...":"Check installed randomizer version.";
+                    }catch(...){campaignHint="Could not stage generated world.";}
+                    return;
+                }
                 close();
                 next::SaveSlotsUI::EmptySaveSlotSelected(setupUI);
                 SaveSlotsUI::SetDifficulty(setupUI,app::DifficultyMode__Enum(c.difficulty));

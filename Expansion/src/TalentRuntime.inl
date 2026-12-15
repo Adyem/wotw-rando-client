@@ -42,7 +42,7 @@
     }
     void load_talents(bool inGame){
         if(!inGame){campaignSeed=0;foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
-        if(!talentFile.empty() || (review::requested && !review::talentCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
+        if(!talentFile.empty() || (review::requested && !review::talentCheck && !worldCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
         auto* slot=app::classes::SaveSlotsManager::get_CurrentSaveSlot();
         if(!slot || !slot->fields.Identifier)return;
         auto id=slot->fields.Identifier->fields;
@@ -113,7 +113,7 @@
         return !talents.enabled && next::PlayerSpiritShards::IsGlobalShardEquipped_2(self,shard);
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectSpiritShardPickup, app::SeinPickupProcessor* self,app::SpiritShardPickup* pickup){
-        if(!talents.enabled || !pickup || talentFile.empty())
+        if(worldClient || !talents.enabled || !pickup || talentFile.empty())
             return next::SeinPickupProcessor::OnCollectSpiritShardPickup(self,pickup);
         // The world pickup owns collection state. Replace just the processor's reward.
         int id=int(pickup->fields.SpiritShardType);
@@ -127,7 +127,7 @@
         return std::format("{:.0f}/{:.0f}",pos.x,pos.y);
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectedShardSlotUpgrade,app::SeinPickupProcessor* self,app::ShardSlotUpgradePickup* item){
-        if(talents.enabled && item && !talentFile.empty()){
+        if(!worldClient && talents.enabled && item && !talentFile.empty()){
             if(talents.shrines.size()>=5)return;
             auto key=discovery_key(reinterpret_cast<app::Component_1*>(item));
             if(talents.shrines.insert(key).second){
@@ -140,24 +140,8 @@
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectOrePickup,app::SeinPickupProcessor* self,app::OrePickup* item){
         auto key=(talents.enabled || forge.enabled) && !talentFile.empty() && item?discovery_key(reinterpret_cast<app::Component_1*>(item)):std::string{};
-        int site=-1;
-        if(!key.empty() && forge.enabled && forge.randomized){
-            auto pos=U::Transform::get_position(U::Component::get_transform(reinterpret_cast<app::Component_1*>(item)));
-            site=genesis::siteAt(pos.x,pos.y);
-            if(site<0)modloader::info("Genesis","Unknown ore position "+key);
-        }
         next::SeinPickupProcessor::OnCollectOrePickup(self,item);
         if(key.empty() || !talents.discoveries.insert(key).second)return;
-        int drop=site<0?0:genesis::drops(campaignSeed)[site];
-        if(drop){
-            int w=(drop-1)/4,v=(drop-1)%4+1;
-            if(!forge.unlocked(w,v)){
-                forge.grant(w,v);
-                foundVariant=std::string("Discovered   /   ")+genesis::weapons[w][v].name;
-                foundUntil=U::Time::get_unscaledTime()+4;
-                modloader::info("Genesis",foundVariant+" at "+key);
-            }
-        }
         if(!save_talents())modloader::info("Genesis","Failed to save discovery "+key);
         auto* p=regen_player();
         float now=U::Time::get_time();
@@ -197,4 +181,30 @@
             SeinHealthController::set_Amount(hp,std::min(SeinHealthController::get_Amount(hp)+.3f,SeinHealthController::get_MaxHealth(hp)));
         }
         if(talents.has(6,7)&&arsenal.tempo)arsenal.remaining+=.6;
+    }
+    bool world_flag(int state){
+        using namespace app::classes;
+        app::UberID group{},id{};
+        group.klass=id.klass=types::UberID::get_class();
+        group.fields.m_id=9;id.fields.m_id=state;
+        auto* raw=Moon::UberStateCollection::GetState(&group,&id);
+        if(!raw || reinterpret_cast<void*>(raw->klass)!=reinterpret_cast<void*>(types::SerializedBooleanUberState::get_class()))return false;
+        return Moon::SerializedBooleanUberState::get_Value(reinterpret_cast<app::SerializedBooleanUberState*>(raw));
+    }
+    void sync_world(){
+        if(!worldClient || talentFile.empty() || !app::classes::Moon::UberStateCollection::get_Instance())return;
+        static float due=-1;
+        float now=U::Time::get_unscaledTime();
+        if(now<due)return;
+        due=now+.25f;
+        bool dirty=false;
+        if(talents.enabled){
+            for(int i=0;i<22;i++)if(!talents.pickups.contains(genesis::mapShards[i]) && world_flag(100+i))
+                dirty|=talents.pickups.insert(genesis::mapShards[i]).second;
+            for(int i=0;i<5;i++)if(world_flag(122+i))dirty|=talents.shrines.insert("seed-"+std::to_string(i)).second;
+        }
+        if(forge.enabled)for(int i=0;i<20;i++)if(!forge.unlocked(i/4,i%4+1) && world_flag(127+i)){
+            forge.grant(i/4,i%4+1);dirty=true;
+        }
+        if(dirty && !save_talents())announce("Unable to save world rewards");
     }
