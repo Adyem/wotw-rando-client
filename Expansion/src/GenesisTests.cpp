@@ -30,6 +30,13 @@ int main(int argc, char** argv) {
         CHECK(points.toggle(i,1) && !points.toggle(i,2));
     }
     CHECK(points.unspent()==0 && points.valid());
+    CHECK(!points.toggle(7,0));
+    points.discoveries={"a","b","c"};
+    CHECK(points.toggle(7,0) && !points.toggle(7,1) && points.unspent()==0);
+    points.shrines={"one","two","three","four","five"};
+    CHECK(points.unspent()==5 && points.seekerFree()==0);
+    for(int id:{0,1,4,8,12})CHECK(points.toggle(6,id));
+    CHECK(points.unspent()==0 && points.budget()==35 && points.valid());
     CHECK(points.contact(0,{.3f},false).stun>.25f);
     CHECK(points.contact(1,{},false).stun>.4f);
     CHECK(points.contact(2,{},false).force==2);

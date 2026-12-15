@@ -1,3 +1,6 @@
+#include <Modloader/app/methods/SeinChargeJump.h>
+#include <Modloader/app/methods/GameWorld.h>
+#include <Modloader/app/methods/SeinLevel.h>
 #include <Modloader/app/methods/MenuScreenManager.h>
 #include "Talents.h"
 #include <Modloader/app/methods/PlayerSpiritShards.h>
@@ -610,6 +613,25 @@ namespace {
             hit->fields.m_force.x*=bonus.force;hit->fields.m_force.y*=bonus.force;
             hit->fields.m_stunDuration+=bonus.stun+((linger && element==Affinity::Wind)?.2f:0.f);
         }
+        auto since=now-lastLaunch;
+        bool routing=followUp && since>=0 && since<=2 && talent_bound(6);
+        if(routing){
+            auto has=[](int n){return talents.has(6,n);};
+            if((verticalLaunch<0&&has(4))||(verticalLaunch>0&&has(5)))hit->fields.m_amount*=1.2f;
+            if(has(6))bonus.energy+=.2f;
+            float push=1;
+            if(element!=Affinity::Original){
+                if(has(8))hit->fields.m_amount*=1.12f;
+                if(has(9))hit->fields.m_stunDuration+=.15f;
+                if(has(10))bonus.energy+=.15f;
+                if(has(11))push+=.5f;
+            }
+            if(has(12))hit->fields.m_amount*=.8f;
+            if(has(13))hit->fields.m_amount*=since<=.7f?1.5f:.85f;
+            if(has(14)){push*=2;hit->fields.m_amount*=.85f;}
+            hit->fields.m_force.x*=push;hit->fields.m_force.y*=push;
+            if(!player)player=regen_player();
+        }
         if(review::running && review::index>=31 && kind==Type::Sword)
             hit->fields.m_amount=std::min(hit->fields.m_amount,1.f); // Keep the visual test target alive.
         resolving = enemy;
@@ -618,6 +640,7 @@ namespace {
         hit->fields.m_force=force;
         hit->fields.m_stunDuration=stun;
         if(result.AmountReceived>0){
+            if(routing)followUp=false;
             auto beforeGain=regen.gain;
             regen.hit();
             if(regen.gain>beforeGain && talent_bound(5) && talents.has(5,10))regen.gain+=.1;
@@ -672,6 +695,13 @@ namespace {
         if(owner && owner->fields.m_Entity) hit->fields.m_amount*=float(effects.multiplier(owner->fields.m_Entity,true));
         if(talents.enabled){
             float factor=1;
+            auto since=Unity::Time::get_time()-lastLaunch;
+            if(since>=0 && since<=2 && talent_bound(6)){
+                if(since<=1 && talents.has(6,1))factor-=.15f;
+                if(talents.has(6,12))factor-=.35f;
+            }
+            using D=app::DamageType__Enum;
+            if(talents.has(7,1) && (hit->fields.m_damageType==D::Spikes || hit->fields.m_damageType==D::Lava))factor-=.15f;
             for(int i=0;i<6;i++)if(talent_bound(i)){
                 if(talents.has(i,1))factor-=.04f;
                 if(i==5 && talents.has(i,5)&&regen.phase==Regen::Aura)factor-=.15f;

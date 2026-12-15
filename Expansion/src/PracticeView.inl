@@ -13,32 +13,47 @@
             rect(-width/scale,-height/scale,3*width/scale,3*height/scale,{.009f,.023f,.057f,.99f});
             glow(515,235,1180,795,{.04f,.25f,.37f,1},.56f);
             label(57,27,"G E N E S I S      /      T A L E N T S",cyan);
-            label(687,27,std::format("{} points free     /     {} of 5 chosen",talents.unspent(),talents.spent(talentTree)),gold);
-            for(int i=0;i<6;i++){
-                float x=57+154*i;
-                label(x,73,genesis::treeNames[i],i==talentTree?white:dim);
-                rect(x,101,140,i==talentTree?3:1,i==talentTree?cyan:dim);
+            bool seeker=talentTree==7;
+            int group=genesis::group(talentTree);
+            label(554,27,seeker?std::format("{} Seeker points free    /    {} ore finds",talents.seekerFree(),talents.discoveries.size()):
+                std::format("{} shared points free    /    {} of 5 in this branch",talents.unspent(),talents.spent(talentTree)),gold);
+            for(int i=0;i<4;i++){
+                float x=57+232*i;
+                label(x,62,genesis::groups[i],i==group?white:dim);
+                rect(x,89,214,i==group?3:1,i==group?cyan:dim);
             }
+            if(group==0){
+                for(int i=0;i<5;i++){
+                    float x=57+186*i;
+                    if(i==talentTree) rect(x-6,104,161,29,branchFocus?Color{.04f,.4f,.55f,1}:Color{.03f,.19f,.29f,1});
+                    label(x,106,genesis::treeNames[i],i==talentTree?white:dim);
+                }
+            }else label(57,106,seeker?"Exploration    /    1 point per 3 unique ore finds":genesis::treeNames[talentTree],cyan);
             auto selected=genesis::node(talentTree,talentNode);
             const char* tiers[]={"I    RELIABILITY","II   SKILL IDENTITY","III  AFFINITY","IV  CAPSTONE"};
-            for(int i=0;i<15;i++){
+            for(int i=0;i<(seeker?4:15);i++){
                 int row=i/4;
-                float x=202+194*(i%4)+(row==3?97:0),y=141+87*row;
-                if(i%4==0)label(57,y+15,tiers[row],dim);
-                bool focus=i==talentNode,bought=talents.has(talentTree,i);
+                float x=202+194*(i%4)+(row==3?97:0),y=156+82*row;
+                if(i%4==0)label(57,y+15,seeker?"DISCOVERIES":tiers[row],dim);
+                bool focus=!branchFocus && i==talentNode,bought=talents.has(talentTree,i);
                 rect(x,y,180,54,focus?cyan:bought?gold:Color{.09f,.25f,.34f,1});
                 rect(x+2,y+2,176,50,focus?Color{.03f,.29f,.42f,1}:Color{.01f,.06f,.12f,1});
                 label(x+12,y+14,std::string(bought?"*  ":"")+genesis::node(talentTree,i).name,bought?gold:focus?white:dim);
+            }
+            if(seeker){
+                label(202,269,"Seeker points stay separate from combat.",cyan);
+                label(202,311,"Explore new routes to find Gorlek Ore.",white);
+                label(202,350,std::format("{} / 12 discoveries toward 4 points",std::min(size_t(12),talents.discoveries.size())),gold);
             }
             rect(58,488,916,1,dim);
             U::GUIStyle::set_fontSize(style,18);
             label(59,507,selected.name,white);
             U::GUIStyle::set_fontSize(style,14);
             label(59,544,selected.tip,cyan);
-            label(555,510,talent_bound(talentTree)?"On hotbar    /    Active":"Bind this skill to activate talents",gold);
+            label(555,510,seeker?"Permanent exploration bonuses":talent_bound(talentTree)?"On hotbar    /    Active":"Bind this skill to activate talents",gold);
             label(555,544,feedback,dim);
             label(59,612,"D-pad   Move       A   Choose or refund",white);
-            label(555,612,"LB / RB   Skill       B   Close       RS   Debug",white);
+            label(555,612,"LB / RB   Tree     Up   Branch     B   Close",white);
             if(!tabShot){screenshot();tabShot=true;}
         } else if(!open){
             rect(781,50,222,31,{.012f,.06f,.11f,.88f});

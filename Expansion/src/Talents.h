@@ -7,7 +7,7 @@
 #include <cstdint>
 namespace genesis {
 struct Talent { const char* name; const char* tip; };
-inline constexpr const char* treeNames[]={"Spirit Edge","Spike","Sentry","Spirit Smash","Spirit Arc","Regenerate"};
+inline constexpr const char* treeNames[]={"Spirit Edge","Spike","Sentry","Spirit Smash","Spirit Arc","Regenerate","Launch","Seeker"};
 // Each weapon has its own four triggers. The response is defined alongside
 // the description so the controller UI and combat use the same thresholds.
 struct Contact {float gap=100,range=0; bool air=false,charged=false,marked=false,elemental=false;};
@@ -44,7 +44,25 @@ inline constexpr Talent recovery[]={
     {"Second Wind","Release restores 1 energy but halves healing."},{"Sanctuary","Trade half of energy gain for 25% more healing."},
     {"Afterglow","A completed aura restores 5% of maximum life."}
 };
+inline constexpr const char* groups[]={"Weapons","Utility","Movement","Seeker"};
+inline constexpr int group(int tree){return tree<5?0:tree-4;}
+inline constexpr Talent launch[]={
+    {"Quick Start","Reduce Launch cooldown by 10%."},{"Soft Landing","Reduce incoming damage for 1s by 15%."},
+    {"Updraft","Gain 0.1 energy when launching up."},{"Breeze","Recover 0.3 life per launch."},
+    {"Dive","Downward launch empowers your next hit."},{"High Ground","Upward launch empowers your next hit."},
+    {"Slipstream","Next hit within 2s restores 0.2 energy."},{"Tailwind","Launch adds 0.6s to active Storm Tempo."},
+    {"Charged Wake","Next elemental hit gains 12% damage."},{"Momentum","Next elemental hit adds 0.15s stun."},
+    {"Flow","Next elemental hit grants 0.15 energy."},{"Air Current","Next elemental hit adds 50% knockback."},
+    {"Escape","Take 35% less for 2s. Next hit loses 20%."},{"Re-entry","Hit within 0.7s for +50%, then -15%."},
+    {"Gale","Next hit doubles knockback but loses 15%."}
+};
+inline constexpr Talent seeker[]={
+    {"Map Sense","Reveal map terrain a little farther away."},{"Hazard Sense","Reduce spikes and lava damage by 15%."},
+    {"Prospector","New ore finds restore one energy."},{"Treasure Chain","Find two ores in 90s for 50 Spirit Light."}
+};
 inline Talent node(int tree,int i){
+    if(tree==7)return seeker[i];
+    if(tree==6)return launch[i];
     if(tree==5)return recovery[i];
     if(i<4)return comfort[i];
     if(i<8)return identity[tree][i-4];
@@ -52,14 +70,16 @@ inline Talent node(int tree,int i){
     return patterns[tree][i-12];
 }
 struct Talents {
-    static constexpr int trees=6, choices=15, limit=5;
+    static constexpr int trees=7, choices=15, limit=5;
     bool enabled=false;
-    std::array<unsigned,trees> selected{};
+    std::array<unsigned,trees+1> selected{};
+    std::set<std::string> shrines,discoveries;
     std::set<int> pickups;
     int shop=0;
     int spent(int tree) const {return std::popcount(selected[tree]);}
-    int budget()const{return std::min(22,int(pickups.size()))+shop;}
-    int unspent()const{int n=budget();for(auto v:selected)n-=std::popcount(v);return n;}
+    int budget()const{return std::min(22,int(pickups.size()))+shop+int(shrines.size());}
+    int unspent()const{int n=budget();for(int i=0;i<trees;i++)n-=spent(i);return n;}
+    int seekerFree()const{return std::min(4,int(discoveries.size())/3)-spent(7);}
     bool has(int tree,int i)const{return enabled && (selected[tree] & (1u<<i));}
     static bool valid_tree(unsigned v){
         if(v>0x7fff || std::popcount(v)>limit || std::popcount(v>>12)>1)return false;
@@ -67,11 +87,11 @@ struct Talents {
         return true;
     }
     bool valid()const{
-        return shop>=0 && shop<=8 && pickups.size()<=22 && unspent()>=0 &&
+        return shop>=0 && shop<=8 && pickups.size()<=22 && shrines.size()<=5 && selected[7]<16 && seekerFree()>=0 && unspent()>=0 &&
             std::all_of(selected.begin(),selected.end(),valid_tree);
     }
     bool toggle(int tree,int i){
-        if(!enabled || tree<0 || tree>=trees || i<0 || i>=choices)return false;
+        if(!enabled || tree<0 || tree>trees || i<0 || i>=(tree==7?4:choices))return false;
         auto& v=selected[tree];
         v^=1u<<i;
         if(valid())return true;
@@ -139,5 +159,5 @@ struct Talents {
         return r;
     }
 };
-static_assert(Talents::choices==Talents::limit*3 && Talents::trees*Talents::limit==22+8);
+static_assert(Talents::choices==Talents::limit*3 && Talents::trees*Talents::limit==22+8+5);
 }

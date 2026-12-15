@@ -176,7 +176,7 @@
         }
         bool onShards=talents.enabled && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Shards;
         if(!open && onShards && !toggle){
-            enter_debug(0);talentPage=true;feedback="Select a talent to spend or refund one point.";return;
+            enter_debug(0);talentPage=true;branchFocus=false;feedback="Select a talent to spend or refund one point.";return;
         }
         if(!open){if(toggle) enter_debug(0);return;}
         if(talentPage){
@@ -189,10 +189,23 @@
                 app::classes::MenuScreenManager::HideMenuScreen(menu,false,true);
                 return;
             }
-            if(keys&(Prev|Next)){talentTree=(talentTree+((keys&Prev)?5:1))%6;talentNode=0;}
+            if(keys&(Prev|Next)){
+                int group=(genesis::group(talentTree)+((keys&Prev)?3:1))%4;
+                talentTree=group==0?0:group+4;
+                talentNode=0;branchFocus=false;feedback=group==0?"Up from row 1 to switch weapons.":"Select a talent to spend or refund.";
+                return;
+            }
+            if(branchFocus){
+                if(keys&(Left|Right))talentTree=(talentTree+((keys&Left)?4:1))%5;
+                if(keys&(Accept|Down)){branchFocus=false;talentNode=0;}
+                return;
+            }
             int y=talentNode/4,x=talentNode%4;
-            if(keys&Up)y=(y+3)%4;
-            if(keys&Down)y=(y+1)%4;
+            if((keys&Up) && y==0 && talentTree<5){branchFocus=true;return;}
+            if(talentTree!=7){
+                if(keys&Up)y=(y+3)%4;
+                if(keys&Down)y=(y+1)%4;
+            }
             int cols=y==3?3:4;
             if(keys&Left)x=(x+cols-1)%cols;
             if(keys&Right)x=(x+1)%cols;
