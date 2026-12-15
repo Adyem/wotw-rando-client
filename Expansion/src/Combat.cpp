@@ -286,24 +286,27 @@ namespace {
     }
     // Only change RGB on live Regenerate instances. Preserve the timeline's
     // animated transparency and restore pooled objects when their effect ends.
+    bool track_regen_tint(){
+        return regen.kind==Regen::Lightning || regen.kind==Regen::Frost;
+    }
     app::Color regen_color(){
-        constexpr app::Color hues[]={{1.38f,.21f,.052f,1},{1.68f,.63f,.055f,1},{.12f,.78f,1.f,1},
-                                    {.72f,.22f,1.f,1},{.18f,1.f,.46f,1},{.13f,.83f,1.f,1}};
+        constexpr app::Color hues[]={{1.38f,.21f,.052f,1},{1.68f,.63f,.055f,1},{.46f,.92f,1.32f,1},
+                                    {.055f,.38f,1.95f,1},{.18f,1.f,.46f,1},{.13f,.83f,1.f,1}};
         return hues[regen.kind];
     }
     using SpellState=app::SeinMeditateSpell_State__Enum;
     namespace Native=app::classes::SeinMeditateSpell;
     namespace Unity=app::classes::UnityEngine;
-    struct ColorRestore {GCHandleId handle;app::Color saved,tinted;float expires;};
-    template<class T> struct NativeColors {
+    struct ColorRestore {GCHandleId handle;app::Color saved,tinted;float expires;bool trackGreen;};
+    template<class T,auto property=mainColor> struct NativeColors {
         std::unordered_map<T*,ColorRestore> live;
         static app::Color read(T* p){
             if constexpr(std::is_same_v<T,app::Light>) return Unity::Light::get_color(p);
-            else return Shader::GetColor_1(p,mainColor);
+            else return Shader::GetColor_1(p,property);
         }
         static void write(T* p,app::Color color){
             if constexpr(std::is_same_v<T,app::Light>) Unity::Light::set_color(p,color);
-            else Shader::SetColor_1(p,mainColor,color);
+            else Shader::SetColor_1(p,property,color);
         }
         int apply(app::GameObject* root,void* klass,float expiry){
             auto list=il2cpp::unity::get_components_in_children<T>(root,klass);
@@ -317,7 +320,7 @@ namespace {
                 if(brightness<=0) continue;
                 hue.r*=brightness;hue.g*=brightness;hue.b*=brightness;hue.a=c.a;
                 write(p,hue);
-                live.emplace(p,ColorRestore{il2cpp::gchandle_new(p),c,read(p),expiry});
+                live.emplace(p,ColorRestore{il2cpp::gchandle_new(p),c,read(p),expiry,track_regen_tint()});
                 ++count;
             }
             return count;
@@ -328,7 +331,19 @@ namespace {
                 auto* p=reinterpret_cast<T*>(il2cpp::gchandle_target(item.handle));
                 if(p && il2cpp::unity::is_valid(p)){
                     auto* go=Unity::Component::get_gameObject(reinterpret_cast<app::Component_1*>(p));
-                    if(!reset && now<item.expires && go && Unity::GameObject::get_activeInHierarchy(go)){++it;continue;}
+                    if(!reset && now<item.expires && go && Unity::GameObject::get_activeInHierarchy(go)){
+                        // Some timeline keys restore green during the burst. Follow their luminance and alpha.
+                        if(item.trackGreen && track_regen_tint()){
+                            auto c=read(p);
+                            if(c.g>c.b && c.g>c.r){
+                                item.saved=c;
+                                auto blue=regen_color();
+                                write(p,{blue.r*c.g,blue.g*c.g,blue.b*c.g,c.a});
+                                item.tinted=read(p);
+                            }
+                        }
+                        ++it;continue;
+                    }
                     auto c=read(p);
                     if(c.r==item.tinted.r && c.g==item.tinted.g && c.b==item.tinted.b){
                         item.saved.a=c.a;
@@ -342,16 +357,25 @@ namespace {
     };
     NativeColors<app::Renderer> regenRenderers;
     NativeColors<app::Light> regenLights;
+    using LayerColor=app::UberShaderProperty_Color__Enum;
+    NativeColors<app::Renderer,LayerColor::TintColor> regenTint;
+    NativeColors<app::Renderer,LayerColor::AdditiveTintColor> regenGlow;
     void clean_regen_colors(bool reset){
         float now=Unity::Time::get_time();
         regenRenderers.sweep(now,reset);
         regenLights.sweep(now,reset);
+        regenTint.sweep(now,reset);
+        regenGlow.sweep(now,reset);
     }
     void tint_regenerate(app::GameObject* go,float duration,const char* stage){
         namespace types=app::classes::types;
         if(!go || !il2cpp::unity::is_valid(go) || !Unity::GameObject::get_activeInHierarchy(go) || regen.kind==Regen::Base) return;
         float expiry=Unity::Time::get_time()+duration;
         int n=regenRenderers.apply(go,types::Renderer::get_class(),expiry);
+        if(track_regen_tint()){
+            regenTint.apply(go,types::Renderer::get_class(),expiry);
+            regenGlow.apply(go,types::Renderer::get_class(),expiry);
+        }
         int lights=regenLights.apply(go,types::Light::get_class(),expiry);
         if(n+lights) modloader::info("Genesis",std::format("Native {} {} tint: {} renderers {} lights",regen.name(),stage,n,lights));
     }
