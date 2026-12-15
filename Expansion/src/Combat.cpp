@@ -1,5 +1,7 @@
 #include "Genesis.h"
 #include "Regen.h"
+#include <Modloader/app/methods/SeinMeditateSpell.h>
+#include <Modloader/app/methods/Core/Input.h>
 #include <Modloader/app/methods/PlayerInput.h>
 #include <Modloader/app/methods/MenuTabManager.h>
 #include <Modloader/app/methods/SmartInput/CompoundButtonInput.h>
@@ -276,12 +278,55 @@ namespace {
 
     using Regen=genesis::Regen;
     Regen regen;
-    bool regenHeld=false;
+    bool regenHeld=false,wheelHeld=false;
+    std::string lastCast="Last cast    /    None";
+    using Slot=app::SpellInventory_Binding__Enum;
+    Slot regen_binding(app::SeinCharacter* p){
+        if(!p || !p->fields.PlayerSpells) return Slot::None;
+        auto* spells=p->fields.PlayerSpells;
+        constexpr auto item=app::EquipmentType__Enum::Spell_Meditate;
+        if(!app::classes::SpellInventory::IsItemBound(spells,item)) return Slot::None;
+        return app::classes::SpellInventory::GetItemBinding_1(spells,item);
+    }
+    std::string regen_binding_hint(app::SeinCharacter* p){
+        Slot slot=regen_binding(p);
+        if(slot==Slot::None) return "Bind Regenerate on the wheel or press H";
+        return std::format("Cast    /    Regenerate on {} or H",slot==Slot::ButtonX?"X":slot==Slot::ButtonY?"Y":"B");
+    }
+    void begin_regen(const char* source,bool queued=false){
+        if(regen.phase!=Regen::Idle) return;
+        regen.start(queued);
+        lastCast=std::format("Last cast    /    {}    /    {}",regen.name(),source);
+        modloader::info("Genesis",lastCast);
+    }
     app::SeinCharacter* regen_player(){
         auto* chars=app::classes::types::Characters::get_class()->static_fields;
         auto* p=chars->HasSein?chars->m_sein:nullptr;
         if(!p || !il2cpp::unity::is_valid(p) || !p->fields.Mortality || !p->fields.Mortality->fields.Health || !p->fields.Energy) return nullptr;
         return p;
+    }
+    // The wheel and keyboard feed one cast. Do not start a parallel vanilla heal.
+    IL2CPP_INTERCEPT(void, SeinMeditateSpell, UpdateCharacterState,app::SeinMeditateSpell* self){
+        if(enabled && active.equipped("regen") && self->fields.CurrentState==app::SeinMeditateSpell_State__Enum::Idle){
+            auto* p=regen_player();
+            if(regen_binding(p)!=Slot::None) return;
+        }
+        next::SeinMeditateSpell::UpdateCharacterState(self);
+    }
+    void wheel_cast(app::GameController* game){
+        using namespace app::classes;
+        auto* p=regen_player();
+        Slot slot=regen_binding(p);
+        auto* menu=Game::UI::get_Menu();
+        if(slot==Slot::None || (menu && menu->fields.m_equipmentWhellVisible) ||
+           GameController::get_InputLocked(game) || SeinCharacter::get_IsSuspended(p)){
+            wheelHeld=false;
+            return;
+        }
+        auto* button=Core::Input::GetCommand(SpellInventory::BindingToButton(slot));
+        bool held=button && button->fields.IsPressed;
+        if(held && !wheelHeld && !button->fields.WasPressed && !button->fields.Used) begin_regen("Ability wheel");
+        wheelHeld=held;
     }
     void tick_regen(float dt){
         using namespace app::classes;
@@ -295,7 +340,7 @@ namespace {
         if(life<=0){regen.reset();return;}
         float cap=SeinHealthController::get_MaxHealth(hp);
         auto prev=regen.phase;
-        regen.advance(dt,regenHeld,cap);
+        regen.advance(dt,regenHeld || wheelHeld,cap);
         float heal=std::min(float(regen.heal),cap-life);
         float mana=std::min(float(regen.gain),SeinEnergy::get_MaxEnergy(mp)-SeinEnergy::get_Current(mp));
         regen.heal=regen.gain=0;
@@ -308,7 +353,10 @@ namespace {
         if (!enabled) return;
         auto* menu = app::classes::Game::UI::get_Menu();
         if(!(menu && menu->fields.m_isPaused) && !app::classes::GameController::get_IsSuspended(self))
+        {
+            if(active.equipped("regen")) wheel_cast(self);
             tick_regen(app::classes::UnityEngine::Time::get_fixedDeltaTime());
+        }
         effects.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime(), menu && menu->fields.m_isPaused);
     }
 
@@ -477,36 +525,78 @@ namespace {
         float s=height/1080.f,x=pos.x,y=height-pos.y-12*s,t=float(regen.age);
         bool release=regen.phase==Regen::Release,casting=regen.phase==Regen::Casting;
         float power=casting?float(regen.kind==Regen::Radiant?regen.charge():std::min(1.,regen.age/regen.castTime())):1.f;
-        float alpha=release?std::max(0.f,1-t/.48f):.32f+.68f*power;
-        float radius=s*(38+25*power+4*std::sin(t*5)+(release?t*148:0));
+        float alpha=release?std::max(0.f,1-t/.48f):.62f+.38f*power;
+        float radius=s*(55+31*power+4*std::sin(t*5)+(release?t*148:0));
         auto hue=regen_color();
-        glow(x,y,radius*3,radius*3,hue,alpha*.29f);
-        // Two moving streams curve in front of and behind the player.
-        for(int i=0;i<48;i++){
-            float phase=i*.1309f;
-            float a=phase+t*(regen.kind==Regen::Wind?5.f:2.2f);
-            float py=std::sin(a),px=std::cos(a);
-            float depth=.65f+.35f*py;
-            float size=s*(9+9*depth);
-            float yy=y+radius*(.29f*py+.31f*std::sin(phase*2+t*3));
-            float xx=x+radius*px;
-            glow(xx,yy,size*1.6f,size*1.3f,hue,alpha*depth*.68f);
-            if(i%3==0) glow(xx,yy,size*.47f,size*.47f,white,alpha*depth);
-        }
-        for(int i=0;i<18;i++){
-            float a=i*2.39996f+t*.9f,u=std::fmod(t*.88f+i*.618f,1.f);
-            float dx=std::cos(a)*(.65f+.35f*u),dy=.7f-1.95f*u;
-            float w=12,h=17;
-            if(regen.kind==Regen::Frost && regen.shield>0){dx=std::cos(a);dy=std::sin(a);w=14;h=32;}
-            if(regen.kind==Regen::Lightning){dx+=.19f*std::sin(t*40+i);h=34;}
-            if(regen.kind==Regen::Fire) h=32*(1-u);
-            float fade=alpha*std::sin(u*3.14159f);
-            glow(x+dx*radius,y+dy*radius,w*s,h*s,hue,fade);
-            glow(x+dx*radius,y+dy*radius,w*s*.37f,h*s*.48f,white,fade*.9f);
-        }
-        if(regen.kind==Regen::Radiant){
-            glow(x,y,15*s,4*radius,hue,alpha);
-            glow(x,y,3*radius,12*s,hue,alpha);
+        glow(x,y,radius*3,radius*3,hue,alpha*.42f);
+        // Each aura has its own moving silhouette, including during wind-up.
+        auto bead=[&](float dx,float dy,float size,float strength,Color core){
+            float px=x+radius*dx,py=y+radius*dy,w=size*s;
+            glow(px,py,w*2.7f,w*2.7f,hue,alpha*strength*.62f);
+            glow(px,py,w,w,core,alpha*strength);
+        };
+        auto line=[&](float ax,float ay,float bx,float by,int n,float size,Color core){
+            for(int j=0;j<n;j++){
+                float f=float(j)/n;
+                bead(ax+(bx-ax)*f,ay+(by-ay)*f,size,.89f,core);
+            }
+        };
+        constexpr float tau=6.2831853f;
+        switch(regen.kind){
+            case Regen::Fire:
+                for(int i=0;i<14;i++){
+                    float a=tau*i/14.f+t*.85f;
+                    float h=.45f+.55f*(.5f+.5f*std::sin(11*t+i*3.7f));
+                    for(int j=0;j<8;j++){
+                        float f=j/8.f;
+                        bead(.88f*std::cos(a)+.11f*f*std::sin(8*t+i+4*f),.46f+.22f*std::sin(a)-h*f,
+                            24-17*f,1-.42f*f,j<3?Color{1,.72f,.08f,1}:Color{1,.14f,.02f,1});
+                    }
+                }
+                break;
+            case Regen::Frost:
+                for(int i=0;i<6;i++){
+                    float a=i*tau/6+t*.35f,b=a+tau/6;
+                    float dx=std::cos(a),dy=std::sin(a);
+                    line(dx,dy,std::cos(b),std::sin(b),12,10,Color{.55f,.96f,1,1});
+                    line(.76f*dx,.76f*dy,1.14f*dx,1.14f*dy,6,13,white);
+                    bead(dx,dy,27,1,hue);
+                }
+                break;
+            case Regen::Lightning:
+                for(int i=0;i<3;i++){
+                    float a=i*tau/3+2*t,px=.55f*std::cos(a),py=.55f*std::sin(a);
+                    for(int j=1;j<=6;j++){
+                        float b=a+j*.24f,r=.87f+.23f*std::sin(j*12.23f+i+std::floor(t*12));
+                        float dx=r*std::cos(b),dy=r*std::sin(b);
+                        line(px,py,dx,dy,6,12,j%2?white:Color{.84f,.57f,1,1});
+                        px=dx;py=dy;
+                    }
+                }
+                break;
+            case Regen::Wind:
+                for(int i=0;i<3;i++) for(int j=0;j<38;j++){
+                    float f=j/38.f,a=t*5+i*tau/3-3.8f*f;
+                    bead((1.1f-.28f*f)*std::cos(a),.28f*std::sin(a)+f*.48f+i*.41f-.75f,
+                         19-13*f,1-f*.78f,Color{.73f,1,.69f,1});
+                }
+                break;
+            case Regen::Radiant:
+                for(int i=0;i<12;i++){
+                    float a=t*.45f+i*tau/12;
+                    float r=(i%3==0?1.32f:.89f)*(.66f+.34f*power);
+                    line(.43f*std::cos(a),.43f*std::sin(a),r*std::cos(a),r*std::sin(a),9,12,Color{1,.91f,.38f,1});
+                }
+                glow(x,y,17*s,4*radius,hue,alpha);
+                glow(x,y,3*radius,15*s,hue,alpha);
+                break;
+            case Regen::Base:
+                for(int i=0;i<2;i++) for(int j=0;j<42;j++){
+                    float a=j*tau/42+i*3.14f+t*2;
+                    bead(.9f*std::cos(a),.33f*std::sin(a)+.55f*std::sin(t*3+i*3.14f),13,.87f,hue);
+                }
+                break;
+            default:break;
         }
         static std::set<int> shots;
         if(((regen.phase==Regen::Aura && t>.48f) || (casting && regen.kind==Regen::Radiant && t>2.5f)) && shots.insert(int(regen.kind)).second){
@@ -892,9 +982,9 @@ namespace {
             app::classes::GameController::get_IsSuspended(self) || !regen_player()) return;
         if(grantOnResume){grantOnResume=false;grant_practice_skills(self);}
         if(active.equipped("regen")){
-            regenHeld=U::Input::GetKey(Key::H)||U::Input::GetKey(Key::JoystickButton9);
-            if((queuedCast || U::Input::GetKeyDown_1(Key::H) || U::Input::GetKeyDown_1(Key::JoystickButton9)) && regen.phase==Regen::Idle){
-                regen.start();queuedCast=false;
+            regenHeld=U::Input::GetKey(Key::H);
+            if((queuedCast || U::Input::GetKeyDown_1(Key::H)) && regen.phase==Regen::Idle){
+                begin_regen(queuedCast?"On resume":"Keyboard",queuedCast);queuedCast=false;
             }
         }
     }
@@ -930,7 +1020,7 @@ void draw_genesis(bool title) {
     const float width=static_cast<float>(U::Screen::get_width());
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
-    if(title){placed=false;regen.reset();}
+    if(title){placed=false;regen.reset();wheelHeld=regenHeld=false;}
     if(tints.empty()) touched=false;
     if(stock || tints.empty() || title) head=0;
     if(!title && (regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {

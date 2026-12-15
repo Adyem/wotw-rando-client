@@ -35,7 +35,7 @@
                 limit=app::classes::SeinEnergy::get_MaxEnergy(p->fields.Energy);
             }
             const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Sword affinity","Regeneration","Cast on resume","Grant all skills","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot"};
-            std::string values[Rows]={"25% HP / 0 energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",name(),regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save"};
+            std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",name(),regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save"};
             for(int i=0;i<Rows;i++){
                 float y=108+29*i+7*(i>=6)+7*(i>=10);
                 bool focus=cursor==i;
@@ -60,7 +60,7 @@
             sparks(911,247,elapsed,35,34);
             burst(911,247,elapsed-contact,tone(),.48f);
             label(597,281,std::format("{} regeneration    /    {}",regen.name(),regen.phase==Regen::Idle?"Ready":regen.phase==Regen::Casting?"Charging":regen.phase==Regen::Aura?"Active":"Releasing"),regen_color());
-            const char* tips[]={"Heal 8% per second for five seconds.","Hold RS for 1 to 4 seconds, then release.","Absorb up to 10% of maximum health.","Keep hitting enemies to recover energy.","Cast 30% faster.","Restore one energy over five seconds."};
+            const char* tips[]={"Heal 8% per second for five seconds.","Hold Regenerate for 1 to 4 seconds.","Absorb up to 10% of maximum health.","Keep hitting enemies to recover energy.","Cast 30% faster.","Restore one energy over five seconds."};
             label(597,306,tips[regen.kind],dim);
             label(597,330,std::format("Time  {:.1f} s      Barrier  {:.1f}",regen.age,regen.shield),dim);
             label(597,368,"TRAINING TARGETS",cyan);
@@ -73,7 +73,8 @@
             }
             label(597,469,active.recovery&&!stock?"LOADOUT    /    Quick recovery":"LOADOUT    /    Base recovery",cyan);
             label(597,496,std::format("{}    /    {}    /    {}    /    {}",active.slots[0],active.slots[1],active.slots[2],active.slots[3]));
-            label(597,545,"In play    /    RS or H to cast",gold);
+            label(597,535,regen_binding_hint(p),gold);
+            label(597,562,lastCast,dim);
             rect(58,601,913,1,{.26f,.58f,.71f,.55f});
             label(58,611,feedback,gold);
             label(58,642,"D-pad   Move / change       A   Apply       B   Back",white);

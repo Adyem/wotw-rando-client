@@ -24,13 +24,13 @@ The debugger is a full-page overlay in the paused Map, Shards and Inventory menu
 | Left / right | Adjust a value, cycle an affinity or switch targets |
 | A / Enter | Activate a row or increase its value |
 | B / Esc | Return to the game menu |
-| Click RS / H in play | Cast the selected elemental regeneration. Hold for Radiant and release after 1–4 seconds. |
+| Regenerate binding / H in play | Cast the selected elemental regeneration. Hold for Radiant and release after 1–4 seconds. |
 
 ### Recovery testing
 
-Select Regeneration test to cancel recovery and set 25% health and zero energy. Adjust current HP in steps of five with a minimum of one. Energy steps are half a unit. Maximum health changes by ten and maximum energy by one. The practice limits are 200 and 20. Refill both restores full resources. Changes affect the disposable save. Set the sword and regeneration variants separately. Cast on resume queues a cast after the main menu closes. Hold RS as gameplay resumes for Radiant.
+Select Regeneration test to cancel recovery and set 25% health and full energy. Adjust current HP in steps of five with a minimum of one. Energy steps are half a unit. Maximum health changes by ten and maximum energy by one. The practice limits are 200 and 20. Refill both restores full resources. Changes affect the disposable save. Set the sword and regeneration variants separately. Cast on resume queues a cast after the main menu closes. Queued Radiant automatically charges fully. The right stick only opens the debugger from the big menu.
 
-Grant all skills queues the grant until player control returns. The two Ancestral Light upgrades affect damage. Retain a pre-grant save for baseline measurements. Original sword mode resets only the affinity and its effects. Native Regenerate remains available from the ability wheel.
+Grant all skills queues the grant until player control returns. The two Ancestral Light upgrades affect damage. Retain a pre-grant save for baseline measurements. Original sword mode resets only the affinity and its effects. In practice, assigning Regenerate on the ability wheel routes its button to the selected elemental cast. The debugger shows the assigned slot and last cast. The elemental prototype does not charge the original healing cost. Only Fire and Radiant restore health. Lower Current energy separately to measure energy gain.
 
 The debugger includes two simulated targets, a timer toggle, the training orb, a next-swing capture and screenshots. Training time can advance independently while gameplay is paused. The first debugger view is captured automatically. Screenshots, SwingSamples.csv and SandboxSaves are under Expansion/build/phase1/runtime/Practice. The debugger's 10 damage test value is independent of Spirit Edge's measured base damage. The four equipment names are a profile readout. The full editor, Seeker tree and talent allocation are still browser prototypes.
 

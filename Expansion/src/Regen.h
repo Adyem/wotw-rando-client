@@ -6,7 +6,9 @@ struct Regen {
     Element kind=Fire;
     enum Phase {Idle, Casting, Aura, Release};
     Phase phase=Idle;
-    bool chained=false;
+    bool chained=false,autoCharge=false;
+    static float presetLife(float maxHealth){return std::max(1.f,.25f*maxHealth);}
+    static float presetEnergy(float maxEnergy){return maxEnergy;}
     double age=0, gap=0, shield=0, gain=0, heal=0;
     const char* name() const {
         constexpr const char* names[]={"Fire","Radiant","Frost","Lightning","Wind","Base"};
@@ -14,7 +16,7 @@ struct Regen {
     }
     void reset(){*this=Regen{kind};}
     void cycle(){if(phase==Idle) kind=Element((kind+1)%Count);}
-    void start(){if(phase==Idle){reset();phase=Casting;}}
+    void start(bool queued=false){if(phase==Idle){reset();phase=Casting;autoCharge=queued;}}
     double castTime() const {return kind==Wind?.7:1.;}
     double charge() const {return std::clamp((age-1.)/3.,0.,1.);}
     void interrupt(){if(phase==Casting) reset();}
@@ -37,7 +39,7 @@ struct Regen {
         if(phase==Release){if(age>=.48) reset();return;}
         if(phase==Casting){
             if(kind==Radiant){
-                if(held && age+1e-6<4) return;
+                if((held || autoCharge) && age+1e-6<4) return;
                 if(age+1e-6<1){reset();return;}
                 heal=maxHealth*(.1+.15*charge());
                 phase=Release;
@@ -62,4 +64,3 @@ struct Regen {
     }
 };
 }
-

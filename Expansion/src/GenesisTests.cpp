@@ -86,6 +86,22 @@ int main(int argc, char** argv) {
         CHECK(e.empty());
         CHECK(e.multiplier(1)==1);
     }
+    CHECK(Regen::presetLife(90)==22.5f && Regen::presetEnergy(9)==9);
+    CHECK(Regen::presetLife(1)==1 && Regen::presetEnergy(3)==3);
+    for(int i=0;i<Regen::Count;i++){
+        Regen queued;
+        queued.kind=Regen::Element(i);
+        queued.start(true);
+        queued.advance(1.1,false,100);
+        CHECK(queued.kind==i);
+        if(i==Regen::Radiant){
+            CHECK(queued.phase==Regen::Casting && !queued.heal);
+            queued.advance(2.91,false,100);
+            CHECK(queued.heal==25 && queued.phase==Regen::Release);
+        } else CHECK(queued.phase==Regen::Aura);
+        queued.reset();
+        CHECK(!queued.autoCharge && queued.kind==i);
+    }
     Regen r;
     r.start();
     for(int i=0;i<360;i++) r.advance(1./60,false,100);

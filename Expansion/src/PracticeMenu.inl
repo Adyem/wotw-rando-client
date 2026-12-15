@@ -91,10 +91,9 @@
         switch(row){
             case Preset: case Restore:{
                 regen.reset();queuedCast=false;
-                float fraction=row==Preset?.25f:1.f;
-                SeinHealthController::set_Amount(hp,std::max(1.f,maxHp*fraction));
-                SeinEnergy::set_Current(mp,row==Preset?0.f:maxMp);
-                feedback=row==Preset?"25% health and empty energy. Ready to test.":"Health and energy refilled.";
+                SeinHealthController::set_Amount(hp,row==Preset?Regen::presetLife(maxHp):maxHp);
+                SeinEnergy::set_Current(mp,row==Preset?Regen::presetEnergy(maxMp):maxMp);
+                feedback=row==Preset?"25% health and full energy. Ready to test.":"Health and energy refilled.";
                 break;
             }
             case Life: SeinHealthController::set_Amount(hp,std::clamp(life+dir*5.f,1.f,maxHp));break;
@@ -121,11 +120,12 @@
                 if(!active.equipped("regen")){feedback="Regeneration is not equipped.";break;}
                 regen.reset();queuedCast=false;
                 regen.kind=Regen::Element((int(regen.kind)+dir+Regen::Count)%Regen::Count);
-                feedback=std::string(regen.name())+" selected. Click RS in play to cast.";break;
+                modloader::info("Genesis",std::string("Selected regeneration ")+regen.name());
+                feedback=std::string(regen.name())+" selected. Use Regenerate or H.";break;
             case Cast:
                 if(active.equipped("regen")){
                     regen.reset();queuedCast=!queuedCast;
-                    feedback=queuedCast?"Cast queued for gameplay. Hold RS for Radiant.":"Cast cancelled.";
+                    feedback=queuedCast?"Cast queued. Radiant will fully charge.":"Cast cancelled.";
                 }break;
             case Unlock: grantOnResume=!grantOnResume;feedback=grantOnResume?"All skills will unlock on resume.":"Unlock cancelled.";break;
             case Choose:target=1-target;break;
