@@ -82,6 +82,7 @@
     }
     IL2CPP_INTERCEPT(void,BowArrow,Release,app::BowArrow* self,app::DamageOwner* owner,bool charged){
         next::BowArrow::Release(self,owner,charged);
+        arrow_release(self,charged);
         color_component(Weapon::Arc,self,"arrow",1.5f);
         color_object(Weapon::Arc,self->fields.m_trail,"arrow trail",1.5f);
     }
@@ -90,6 +91,8 @@
             auto target=review::home;target.x+=12.f;target.y+=.8f;
             app::classes::SeinSpiritSpearSpell::set_AttackTargetPosition(self,target);
         }
+        combat_action();
+        arsenal.spikeLanded=false;
         next::SeinSpiritSpearSpell::EnterShootSpear(self);
         if(!enabled)return;
         auto* flying=self->fields.m_spears;
@@ -101,6 +104,7 @@
         color_component(Weapon::Spike,self->fields.m_chargeEffect,"charge",.45f);
     }
     IL2CPP_INTERCEPT(void,SpiritTurret,OnEnable,app::SpiritTurret* self){
+        combat_action();
         next::SpiritTurret::OnEnable(self);
         if(review::running && review::sentryCheck)review::armedShot=true;
         color_component(Weapon::Sentry,self,"SpiritTurret",10.f);
@@ -113,7 +117,7 @@
     IL2CPP_INTERCEPT(void,SeinBowAttack,ReleaseArrow,app::SeinBowAttack* self){
         if(review::arsenalCheck && review::running && review::testWeapon==Weapon::Arc){
             review::note(std::format("aim,{:.2f}",self->fields.m_currentAimAngle));
-            self->fields.m_currentAimAngle=self->fields.m_targetAimAngle=14.f;
+            self->fields.m_currentAimAngle=self->fields.m_targetAimAngle=review::index==13?2.f:14.f;
         }
         next::SeinBowAttack::ReleaseArrow(self);
     }
@@ -131,6 +135,12 @@
     IL2CPP_INTERCEPT(void,SpiritFlameProjectile,Detonate,app::SpiritFlameProjectile* self){
         auto prior=sentryImpact;
         sentryImpact=turret_shot(self);
+        if(sentryImpact){
+            auto& data=self->fields;
+            if(review::running && review::sentryCheck)
+                review::note(std::format("detonate,{},{} at {:.1f} {:.1f}",int(data.DamageType),int(data.AbilityType),data.m_finalPosition.x,data.m_finalPosition.y));
+
+        }
         next::SpiritFlameProjectile::Detonate(self);
         sentryImpact=prior;
     }
@@ -145,6 +155,7 @@
         next::InstantiateUtility::HandleInstantiationHooks(prefab,instance,pooled,cost,fresh);
         if(!enabled || !instance || instance==prefab || !il2cpp::unity::is_valid(instance))return;
         if(firingProjectile && prefab==firingProjectile){
+            arsenal.shot();
             if(review::arsenalCheck && review::running){if(review::armedShot)++review::shots;review::note("shot,"+il2cpp::unity::get_object_name(instance));}
             color_object(Weapon::Sentry,instance,"sentry shot",2.f);
             return;
@@ -154,6 +165,17 @@
         auto name=il2cpp::unity::get_object_name(instance);
         if(tracing)review::note("spawn,"+name);
         // Some animation tracks spawn detached objects after the weapon has been released.
+        if(name.starts_with("spiritSpearImpactEffect") || name.starts_with("hammerHitEffect")){
+            auto pos=U::Transform::get_position(U::GameObject::get_transform(instance));
+            auto* p=app::classes::types::Characters::get_class()->static_fields->m_sein;
+            if(p && il2cpp::unity::is_valid(p)){
+                auto here=app::classes::SeinCharacter::get_Position(p);
+                if(std::hypot(here.x-pos.x,here.y-pos.y)<40){
+                    if(name.starts_with("hammer"))hammer_contact(pos);
+                    else spear_contact(pos);
+                }
+            }
+        }
         if(name.starts_with("hammerAttack") || name.starts_with("hammerHitEffect"))
             color_object(Weapon::Hammer,instance,"slam",.72f);
         else if(name.starts_with("spiritSpearImpactEffect") || name.starts_with("spiritSpearTrail"))

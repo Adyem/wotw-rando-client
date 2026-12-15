@@ -33,7 +33,7 @@
     std::string campaignHint;
     bool resumeWorld=false;
     bool pickupCheck=false,standardCheck=false;
-    bool legacyRewards=false;
+    bool legacyRewards=false,fangReward=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1;
     float worldOpened=-1,transitionEnd=-1;
@@ -50,6 +50,7 @@
         using namespace genesis::review;
         bool talentCheck=false,arsenalCheck=false,sentryCheck=false;
         Weapon testWeapon=Weapon::Edge;
+        int fieldsSeen=0;
         int layers=0,visuals=0,shots=0;
         bool requested=false,stopped=false,running=false,stockHeal=false,loaded=false;
         bool playing(){return requested && !stopped;}
@@ -86,6 +87,7 @@
             if(worldClient && std::filesystem::exists(modloader::base_path()/"campaign.json")){
                 try{
                     auto data=genesis::Json::parse(std::ifstream(modloader::base_path()/"campaign.json"));
+                    fangReward=data.value("rewardVersion",1)>=3;
                     legacyRewards=data.value("rewardVersion",1)==1;
                     campaign.shuffle=true;
                     data.at("slot").get_to(worldSlot);

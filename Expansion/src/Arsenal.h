@@ -12,38 +12,51 @@ struct Variant {
     const char* detail;
 };
 using enum Affinity;
-inline constexpr Variant weapons[][5]{
-    {{Original,"Spirit Edge","Original sword"},{Ember,"Ember Edge","Frenzy increases damage both ways."},{Radiant,"Radiant Edge","Wait 3s for a fourfold follow-up."},{Umbral,"Umbral Edge","Veil reduces damage both ways."},{Storm,"Storm Edge","Chain strikes within 1.2s for extra power."}},
-    {{Original,"Spike","Original thrown spear"},{Ember,"Inferno Spike","Frenzy increases damage both ways."},{Frost,"Glacier Spike","Wait 2s, then hit to shatter for +80%."},{Storm,"Storm Spike","Chain throws within 2.4s for extra power."},{Umbral,"Umbral Spike","Veil reduces damage both ways."}},
-    {{Original,"Sentry","Original sentry"},{Wind,"Tempest Sentry","Shots push enemies away."},{Ember,"Ember Sentry","Two hits in 2s apply Frenzy."},{Frost,"Frost Sentry","Build a crystal. Hit after 2s to shatter."},{Storm,"Storm Sentry","Shots sustain existing Storm Tempo."}},
-    {{Original,"Spirit Smash","Original hammer"},{Ember,"Ember Maul","Slams apply Frenzy."},{Frost,"Frost Hammer","Wait 2s, then hit to shatter for +60%."},{Storm,"Thunder Hammer","Chain slams within 1.8s for extra power."},{Radiant,"Radiant Hammer","Wait 3s for a fourfold follow-up."}},
-    {{Original,"Spirit Arc","Original bow"},{Wind,"Tempest Arc","Arrows push enemies away."},{Ember,"Ember Arc","Arrows apply Frenzy."},{Frost,"Frost Arc","Wait 2s, then hit to shatter for +40%."},{Radiant,"Radiant Arc","Wait 3s for a fourfold follow-up."}}
+inline constexpr Variant weapons[][6]{
+    {{Original,"Spirit Edge","Original sword"},{Ember,"Ember Edge","Frenzy increases damage both ways."},{Radiant,"Radiant Edge","Wait 3s for a fourfold follow-up."},{Umbral,"Umbral Edge","Veil reduces damage both ways."},{Storm,"Storm Edge","Chain strikes within 1.2s for extra power."},{Wind,"Tempest Fang","Each swing sends out a slicing gust."}},
+    {{Original,"Spike","Original thrown spear"},{Ember,"Inferno Spike","Frenzy spreads in a narrow burst."},{Frost,"Glacier Spike","Plants a large exploding frost crystal."},{Storm,"Storm Spike","Chain throws to shorten recovery."},{Umbral,"Umbral Spike","Veil reduces damage both ways."}},
+    {{Original,"Sentry","Original sentry"},{Wind,"Tempest Sentry","Wind shots reach 20% farther."},{Ember,"Ember Sentry","Two hits in 2s apply Frenzy."},{Frost,"Frost Sentry","Periodically plants slowing ice crystals."},{Storm,"Storm Sentry","Firing slows Storm Tempo decay."}},
+    {{Original,"Spirit Smash","Original hammer"},{Ember,"Ember Maul","Slams apply Frenzy."},{Frost,"Frost Hammer","Slow wind-up. Ice explodes after 2s."},{Storm,"Thunder Hammer","Faster slams. High tempo adds shock."},{Radiant,"Radiant Hammer","Wait 3s for a 2.5x hit and light burst."}},
+    {{Original,"Spirit Arc","Original bow"},{Wind,"Tempest Arc","Charged hits send a gust past the target."},{Ember,"Ember Arc","Charged arrows ignite the first foe."},{Frost,"Frost Arc","Charged arrows plant slowing crystals."},{Radiant,"Radiant Arc","Charge to seal. Wait 3s before hitting."}}
 };
+inline constexpr int variants(int w){return w==int(Weapon::Edge)?5:4;}
+inline constexpr int variantCount=21;
+inline constexpr int rewardWeapon(int i){return i==20?0:i/4;}
+inline constexpr int rewardVariant(int i){return i==20?5:i%4+1;}
 static_assert(std::size(weapons)==int(Weapon::Count));
 struct Arsenal {
     std::array<int,int(Weapon::Count)> slot{};
-    int tempo=0;
-    double remaining=0;
+    float tempo=0;
+    bool spikeLanded=false;
+    double remaining=0,firing=0;
     const Variant& get(Weapon w) const {return weapons[int(w)][slot[int(w)]];}
     void select(Weapon w,int index){
-        if(w==Weapon::Count || index<0 || index>4) return;
+        if(w==Weapon::Count || index<0 || index>variants(int(w))) return;
         slot[int(w)]=index;
-        tempo=0;remaining=0;
+        tempo=0;remaining=firing=0;spikeLanded=false;
     }
+    void shot(){if(get(Weapon::Sentry).element==Storm)firing=.42;}
     void advance(double dt){
-        if(dt>0 && (remaining-=dt)<=0){tempo=0;remaining=0;}
+        if(dt<=0)return;
+        double supported=std::min(dt,firing);
+        firing-=supported;
+        remaining=std::max(0.,remaining-dt+.55*supported);
+        if(remaining==0)tempo=0;
     }
     double damage(Weapon w) const {
-        if(get(w).element!=Storm) return 1.;
-        return 1.+tempo*(w==Weapon::Spike?.12:w==Weapon::Hammer?.1:w==Weapon::Sentry?.04:.075);
+        return w==Weapon::Edge && get(w).element==Storm?1.+tempo*.075:1.;
+    }
+    float rate(Weapon w)const{
+        if(get(w).element!=Storm)return 1.f;
+        return 1.f+tempo*(w==Weapon::Spike?.135f:w==Weapon::Hammer?.075f:0.f);
     }
     void landed(Weapon w){
-        if(get(w).element!=Storm) return;
-        if(w==Weapon::Sentry){
-            if(tempo) remaining=std::max(remaining,.85);
-            return;
+        if(get(w).element!=Storm || w==Weapon::Sentry)return;
+        if(w==Weapon::Spike){
+            if(spikeLanded)return;
+            spikeLanded=true;
         }
-        tempo=std::min(4,tempo+1);
+        tempo=std::min(4.f,tempo+(w==Weapon::Spike?2.f/3.f:1.f));
         remaining=w==Weapon::Spike?2.4:w==Weapon::Hammer?1.8:1.2;
     }
 };

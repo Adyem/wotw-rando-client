@@ -23,8 +23,8 @@
                 label(543,404,std::format("{} of 22 map points found",talents.budget()),dim);
             }else{
                 int w=shopTab-1;
-                for(int i=0;i<5;i++){
-                    float y=155+64*i;
+                for(int i=0;i<=genesis::variants(w);i++){
+                    float y=132+61*i;
                     bool focus=shopRow==i,owned=forge.unlocked(w,i);
                     if(focus)selection(57,y,442,56);
                     label(75,y+15,genesis::weapons[w][i].name,focus?white:dim);

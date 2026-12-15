@@ -31,6 +31,14 @@ struct Regen {
         shield-=used;
         return damage-used;
     }
+    double intensity()const{
+        return kind==Radiant && phase==Casting?.65+charge()*.85:1.;
+    }
+    void action(){
+        if(phase==Aura && kind==Lightning && (gap>=.35 || !chained)){
+            chained=true;gain+=.08;gap=0;
+        }
+    }
     void hit(){
         if(phase==Aura && kind==Lightning && (gap>=.12 || !chained)){
             chained=true;

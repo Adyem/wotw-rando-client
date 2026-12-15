@@ -97,7 +97,7 @@
             shopRow=0;shopConfirm=false;feedback="";return;
         }
         if(keys&(Up|Down)){
-            int rows=shopTab?5:8;
+            int rows=shopTab?1+genesis::variants(shopTab-1):8;
             shopRow=(shopRow+((keys&Down)?1:rows-1))%rows;
             shopConfirm=false;feedback="";return;
         }

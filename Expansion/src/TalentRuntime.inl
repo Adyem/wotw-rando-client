@@ -213,5 +213,8 @@
         if(forge.enabled)for(int i=0;i<20;i++)if(!forge.unlocked(i/4,i%4+1) && world_flag(genesis::weaponStart+i)){
             forge.grant(i/4,i%4+1);dirty=true;
         }
+        if(forge.enabled && fangReward && !forge.unlocked(0,5) && world_flag(genesis::weaponStart+20)){
+            forge.grant(0,5);dirty=true;
+        }
         if(dirty && !save_talents())announce("Unable to save world rewards");
     }

@@ -11,16 +11,16 @@
 namespace genesis {
 // Shard ids from loc_data.csv (Resource and Quest rows excluded), in map order.
 inline constexpr std::array<int,22> mapShards={18,27,13,44,8,39,14,9,47,4,33,23,35,32,25,34,46,36,43,41,28,38};
-// Custom integer states 50..96 are unused by the installed header set.
+// Custom integer states 50..97 are unused by the installed header set.
 // Version 1 worlds used booleans 100..146, which overlap several headers.
 inline constexpr int rewardBase=50;
 inline constexpr int pointCount=22, buildCount=5, weaponStart=pointCount+buildCount;
-inline constexpr int rewardCount=weaponStart+20;
+inline constexpr int rewardCount=weaponStart+variantCount;
 inline std::string rewardName(int index){
     if(index<pointCount)return "Talent Point";
     if(index<weaponStart)return "Talent Build Slot";
     int item=index-weaponStart;
-    return weapons[item/4][1+item%4].name;
+    return weapons[rewardWeapon(item)][rewardVariant(item)].name;
 }
 inline bool rewardEnabled(const Campaign& c,int index){
     return index<weaponStart?c.talents:c.elements;
@@ -104,7 +104,7 @@ inline SeedResult adaptSeed(const Campaign& c,const std::string& raw){
             throw std::runtime_error("Conflicting expansion reward");
         result.rewards.push_back({{"trigger",trigger},{"state",id},{"name",rewardName(i)}});
     }
-    if(seen.size()!=size_t((c.talents?weaponStart:0)+(c.elements?20:0)))
+    if(seen.size()!=size_t((c.talents?weaponStart:0)+(c.elements?variantCount:0)))
         throw std::runtime_error("Incomplete expansion reward pool");
     return result;
 }

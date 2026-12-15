@@ -144,7 +144,12 @@
                 static bool framed=false;
                 static unsigned stage=0;
                 constexpr app::Vector2 spots[]={{1509.f,-3987.f},{-490.f,-4245.f},{-959.f,-4406.f},{-799.f,-4310.f}};
-                constexpr app::Vector2 hunting[]={{-744.f,-4173.f},{267.f,-4208.f},{21.f,-4220.f},{-322.f,-4276.f},{1715.f,-3935.f},{-155.f,-4298.f},{1509.f,-3987.f}};
+                constexpr app::Vector2 hunting[]={
+                    {21,-4220},{-155,-4298},{-389,-4503},{-100,-4407},{1642,-3944},
+                    {-586,-4090},{-745,-3942},{-940,-4145},{1765,-3921},{-282,-4012},
+                    {-667,-4329},{-1236,-3739},{-1316,-3663},{1361,-4064},{567,-4443},
+                    {798,-4513},{-439,-4461},{-328,-4565}
+                };
                 if(sentryCheck && stage>=std::size(hunting)){finish("no live target");return;}
                 if(!sentryCheck && stage>=std::size(spots)){finish("no attack site");return;}
                 auto site=sentryCheck?hunting[stage]:spots[stage];
@@ -177,8 +182,8 @@
                 constexpr A skills[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow};
                 constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow};
                 static int passed=0;
-                if(index>=(sentryCheck?30:25)){
-                    int count=sentryCheck?5:25;
+                if(index>=(sentryCheck?30:26)){
+                    int count=sentryCheck?5:26;
                     note(std::format("observed {} of {}",passed,count));
                     finish(passed==count?"arsenal ready":"incomplete arsenal");return;
                 }
@@ -186,7 +191,7 @@
                 if(now<start)return;
                 float t=now-start;
                 if(issued==0){
-                    testWeapon=sequence[std::min(index/5,4)];
+                    testWeapon=(!sentryCheck && index==25)?Weapon::Edge:sequence[std::min(index/5,4)];
                     int w=int(testWeapon);
                     auto* spells=p->fields.PlayerSpells;
                     auto* abilities=p->fields.PlayerAbilities;
@@ -194,11 +199,14 @@
                         PlayerAbilities::SetAbility(abilities,skills[w],true);
                         SpellInventory::AddNewSpellToInventory(spells,items[w],true);
                     }
+                    if(testWeapon==Weapon::Arc && !PlayerAbilities::HasAbility(abilities,A::BowCharge))
+                        PlayerAbilities::SetAbility(abilities,A::BowCharge,true);
                     SpellInventory::UpdateBinding_2(spells,Slot::ButtonX,items[w]);
-                    if(w==0)change(index%5);else arsenal.select(testWeapon,index%5);
-                    if(index>=25){
+                    if(w==0)change(index==25?5:index%5);else arsenal.select(testWeapon,sentryCheck && index==26?3:sentryCheck && index==28?1:index%5);
+                    if(sentryCheck){
                         auto* live=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::DamageReceiver::get_class()));
                         float nearest=70.f;
+                        bool mobile=false;
                         if(live)for(size_t n=0;n<live->max_length;n++){
                             auto* r=reinterpret_cast<app::DamageReceiver*>(live->vector[n]);
                             if(!r || !il2cpp::unity::is_valid(r) || !r->fields.m_enemyEntity)continue;
@@ -207,7 +215,11 @@
                             auto bounds=U::Collider::get_bounds(col);
                             auto b=bounds.m_Center;
                             float d=std::hypot(b.x-checkpoint.x,b.y-checkpoint.y);
-                            if(d>=nearest || bounds.m_Extents.x<=0 || bounds.m_Extents.x>3 || bounds.m_Extents.y<=0)continue;
+                            app::CharacterPlatformMovement* mover=nullptr;
+                            bool walks=Moon::EnemyEntity::TryGetPlatformMovement(r->fields.m_enemyEntity,&mover) && mover;
+                            if(d>45 || (mobile && !walks) || (walks==mobile && d>=nearest) || bounds.m_Extents.x<=0 || bounds.m_Extents.x>3 || bounds.m_Extents.y<=0)continue;
+                            mobile=walks;
+                            note(std::format("candidate,{},{}",il2cpp::unity::get_object_name(r->fields.m_enemyEntity),walks));
                             nearest=d;
                             home={b.x-3.5f,b.y+.4f,checkpoint.z};
                         }
@@ -223,7 +235,7 @@
                                 home={b.x-3.5f,b.y+.4f,checkpoint.z};
                             }
                         }
-                        if(nearest==70.f || nearest>30.f){
+                        if(nearest==70.f || nearest>45.f){
                             note(std::format("skip site,receivers {},nearest {:.1f}",live?live->max_length:0,nearest));
                             arrival=-1;stage++;return;
                         }
@@ -232,24 +244,26 @@
                     SeinCharacter::set_Position(p,home);
                     SeinCharacter::set_Speed(p,{0,0,0});
                     SeinEnergy::set_Current(mp,SeinEnergy::get_MaxEnergy(mp));
-                    visuals=layers=shots=0;armedShot=false;
+                    hits=fieldsSeen=visuals=layers=shots=0;armedShot=false;
                     note(std::format("prepare,{}",arsenal.get(testWeapon).name));
                     issued=1;
                 }
                 if(issued==1 && t>.48f){
-                    attackUntil=now+(testWeapon==Weapon::Spike?.72f:testWeapon==Weapon::Arc?.26f:.11f);
+                    attackUntil=now+(testWeapon==Weapon::Spike?.72f:testWeapon==Weapon::Arc && index!=10?1.32f:testWeapon==Weapon::Arc?.26f:.11f);
                     note(std::format("press,{}",arsenal.get(testWeapon).name));
                     issued=2;
                 }
-                if(t>(testWeapon==Weapon::Sentry?4.f:2.5f)){
-                    bool seen=index%5?layers>0:visuals>0 || (testWeapon==Weapon::Edge && ground>0);
-                    if(index>=25){
-                        seen=seen && shots>0;
+                if(t>(testWeapon==Weapon::Sentry?4.f:testWeapon==Weapon::Arc?4.7f:testWeapon==Weapon::Spike || testWeapon==Weapon::Hammer?3.6f:2.5f)){
+                    bool seen=(index%5 || (!sentryCheck && index==25))?layers>0:visuals>0 || (testWeapon==Weapon::Edge && ground>0);
+                    if(sentryCheck){
+                        seen=seen && shots>0 && hits>0 && (index!=26 || fieldsSeen>0);
                         if(!seen && stage+1<std::size(hunting)){
-                            note("no projectile,trying next site");
+                            note("no confirmed shot damage,trying next site");
                             stage++;arrival=-1;issued=0;return;
                         }
                     }
+                    if(!sentryCheck && (index==6 || index==7 || index==13 || index==16 || index==17 || index==25))
+                        seen=seen && fieldsSeen>0;
                     if(!index && !seen){
                         note("no baseline swing,relocating");
                         stage++;arrival=-1;issued=0;framed=false;return;

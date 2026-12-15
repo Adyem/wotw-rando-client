@@ -1,4 +1,5 @@
 #include "Generator.h"
+#include "Elemental.h"
 #include "Seed.h"
 #include <thread>
 #include "Campaign.h"
@@ -56,7 +57,7 @@ int main(int argc, char** argv) {
             if(i==13)CHECK(c.spawn==1 && c.header[0]);
             auto result=adaptSeed(c,raw);
             CHECK(result.text==raw);
-            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?20:0)));
+            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?variantCount:0)));
             if(c.talents){
                 CHECK(raw.find("!!remove 3|2")!=std::string::npos);
                 bool rejected=false;
@@ -107,7 +108,7 @@ int main(int argc, char** argv) {
     CHECK(forge.valid() && Forge::lesson(8)==0 && Forge::lesson(7)==450);
     for(int w=0;w<5;w++){
         CHECK(forge.quote(w,0,false,0,0,false)==Forge::Equip);
-        for(int i=1;i<=4;i++){
+        for(int i=1;i<=variants(w);i++){
             int ore=Forge::discoveries(i),cost=Forge::price(i);
             CHECK(!forge.unlocked(w,i));
             CHECK(forge.quote(w,i,false,ore,cost,true)==Forge::NeedsWeapon);
@@ -122,8 +123,10 @@ int main(int argc, char** argv) {
             CHECK(forge.valid() && forge.quote(w,i,true,0,0,false)==Forge::Equip);
         }
     }
-    CHECK(forge.owned==0xfffff);
-    forge.equipped[0]=5;CHECK(!forge.valid());
+    CHECK(forge.owned==0x1fffff);
+    forge.equipped[0]=6;CHECK(!forge.valid());
+    CHECK(Forge::bit(0,5)==(1u<<20) && !Forge::bit(1,5));
+    CHECK(rewardName(47)=="Tempest Fang" && rewardName(30)=="Storm Edge");
     Talents points;
     points.enabled=true;
     CHECK(!points.toggle(0,0));
@@ -163,11 +166,34 @@ int main(int argc, char** argv) {
     linger.advance(.51,false);CHECK(linger.empty());
     points.enabled=false;
     CHECK(points.contact(0,{},true).power==1);
+    ArrowRule plain{},charged{true};
+    CHECK(plain.contact(Ember)==Original && charged.contact(Ember)==Ember && charged.contact(Ember)==Original);
+    for(auto w:{Weapon::Arc,Weapon::Hammer,Weapon::Sentry,Weapon::Spike}){
+        auto crystal=Field::make(w,Frost,5,7,0);
+        CHECK(!crystal.advance(0) && !crystal.advance(crystal.delay-.1f));
+        CHECK(crystal.advance(.1f) && !crystal.advance(.01f));
+        CHECK(crystal.touches(5+crystal.radius+.2f,7,.25f,.2f) && !crystal.touches(5,15,0,0));
+    }
+    CHECK(Field::make(Weapon::Spike,Frost,0,0,0).radius>Field::make(Weapon::Arc,Frost,0,0,0).radius);
+    auto gust=Field::make(Weapon::Edge,Wind,0,0,0,-1,0);
+    CHECK(!gust.advance(.2f) && gust.x<-4 && gust.advance(.2f) && gust.x<-9);
+    Effects<int> hammer;
+    hammer.hit(1,Weapon::Hammer,Radiant);hammer.advance(2,false);hammer.hit(1,Weapon::Edge,Original);
+    hammer.advance(2,false);CHECK(!hammer.ready(1));hammer.advance(1,false);CHECK(hammer.multiplier(1)==2.5);
+    hammer.hit(1,Weapon::Edge,Original);CHECK(hammer.empty());
     Arsenal gear;
+    gear.select(Weapon::Sentry,4);gear.select(Weapon::Spike,3);
+    gear.shot();gear.advance(.1);CHECK(!gear.tempo);
+    gear.landed(Weapon::Spike);gear.shot();gear.advance(.4);CHECK(gear.remaining>2.2 && gear.tempo>0 && gear.tempo<1);
+    auto firstThrow=gear.tempo;
+    gear.landed(Weapon::Spike);CHECK(gear.tempo==firstThrow);
+    for(int i=1;i<6;++i){gear.spikeLanded=false;gear.landed(Weapon::Spike);}
+    CHECK(gear.rate(Weapon::Spike)>1.53f);
+    gear.advance(3);CHECK(!gear.tempo);
     for(int w=0;w<int(Weapon::Count);++w){
         auto weapon=Weapon(w);
         std::set<Affinity> seen;
-        for(int i=1;i<=4;i++){
+        for(int i=1;i<=variants(w);i++){
             gear.select(weapon,i);
             const auto a=gear.get(weapon).element;
             CHECK(a!=Original && seen.insert(a).second);
@@ -178,20 +204,16 @@ int main(int argc, char** argv) {
             }
             if(a==Ember) CHECK(target.multiplier(4,true)==1.25);
             if(a==Umbral) CHECK(target.multiplier(4)==.75);
-            if(a==Frost){
-                CHECK(target.multiplier(4)==1);
-                target.advance(2,false);
-                CHECK(target.multiplier(4)>1 && target.multiplier(4,true)==1);
-                target.hit(4,weapon,a);CHECK(target.empty());
-            }
-            if(a==Radiant){target.advance(3,false);CHECK(target.multiplier(4)==4);}
+            if(a==Frost)CHECK(target.empty());
+            if(a==Radiant){target.advance(3,false);CHECK(target.multiplier(4)==(weapon==Weapon::Hammer?2.5:4.));}
             if(a==Storm){
                 gear.landed(weapon);
-                CHECK((gear.damage(weapon)>1)==(weapon!=Weapon::Sentry));
-                gear.advance(3);CHECK(gear.damage(weapon)==1);
+                CHECK((gear.damage(weapon)>1)==(weapon==Weapon::Edge));
+                CHECK((gear.rate(weapon)>1)==(weapon==Weapon::Spike || weapon==Weapon::Hammer));
+                gear.advance(3);CHECK(gear.damage(weapon)==1 && gear.rate(weapon)==1);
             }
         }
-        CHECK(seen.size()==4);
+        CHECK(seen.size()==size_t(variants(w)));
     }
     auto catalog = Json::parse(std::ifstream("skills.json"));
     Access a{Place::well, false, {"edge","arc","launch","blink","shield","regen","smash","radiant","ember","umbral","edge.recovery"}};
@@ -296,6 +318,12 @@ int main(int argc, char** argv) {
         queued.reset();
         CHECK(!queued.autoCharge && queued.kind==i);
     }
+    Regen channel;channel.kind=Regen::Radiant;channel.start();channel.advance(1,true,100);
+    double faint=channel.intensity();channel.advance(2,true,100);CHECK(channel.intensity()>faint);
+    channel.interrupt();CHECK(!channel.heal);
+    Regen chargedAction;chargedAction.kind=Regen::Lightning;chargedAction.start();chargedAction.advance(1.1,false,100);
+    chargedAction.action();chargedAction.action();CHECK(chargedAction.gain==.08);
+    chargedAction.advance(1.5,false,100);chargedAction.action();CHECK(chargedAction.gain==.08);
     Regen r;
     r.start();
     for(int i=0;i<360;i++) r.advance(1./60,false,100);

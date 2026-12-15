@@ -55,7 +55,7 @@
     }
     IL2CPP_INTERCEPT(void, PlayerInput, FixedUpdate, app::PlayerInput* self){
         if(!enabled || (!inWorld && !campaignOpen && U::Time::get_unscaledTime()>=suppressUntil)) return next::PlayerInput::FixedUpdate(self);
-        if(review::running){
+        if(review::running || (worldCheck && review::playing() && review::attackUntil>0)){
             using namespace app::classes;
             using Cmd=app::Input_Command__Enum;
             float t=U::Time::get_time();
@@ -154,7 +154,8 @@
             case Edge: case SpikeRow: case SentryRow: case HammerRow: case ArcRow:{
                 if(!forge.enabled){feedback="Elemental weapons are off for this save.";return;}
                 auto w=Weapon(row-Edge);
-                int nextIndex=(arsenal.slot[int(w)]+5+dir)%5;
+                int count=genesis::variants(int(w))+1;
+                int nextIndex=(arsenal.slot[int(w)]+count+dir)%count;
                 if(w==Weapon::Edge) change(nextIndex);
                 else arsenal.select(w,nextIndex);
                 feedback=arsenal.get(w).detail;
