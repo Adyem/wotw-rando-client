@@ -6,6 +6,9 @@
 #include <Modloader/app/methods/UnityEngine/GUI.h>
 #include <Modloader/modloader.h>
 #include <fstream>
+#include <chrono>
+#include <cstdlib>
+#include <Modloader/app/methods/UnityEngine/Application.h>
 
 namespace {
     // The development profile uses its own local slot directory for every slot and backup.
@@ -61,6 +64,15 @@ namespace {
         if (!title) return;
         app::classes::UnityEngine::GUI::Label_1(
             app::Rect{24.f, 85.f, 310.f, 32.f}, il2cpp::string_new("Genesis 0.1.0  |  Expansion active  |  Dev build"));
+        // Only the explicit startup check requests a normal Unity quit, never a forced exit.
+        static const bool check = std::getenv("GENESIS_CHECK_STARTUP") != nullptr;
+        static const auto started = std::chrono::steady_clock::now();
+        static bool requested = false;
+        if (check && !requested && std::chrono::steady_clock::now() - started > std::chrono::seconds(8)) {
+            requested = true;
+            modloader::info("Genesis", "Requesting normal Unity quit after title check");
+            app::classes::UnityEngine::Application::Quit_2();
+        }
         if (!reported) {
             std::ofstream(modloader::base_path() / "Expansion.log", std::ios::app) << "Title screen label submitted\n";
             reported = true;

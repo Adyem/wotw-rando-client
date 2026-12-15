@@ -33,3 +33,9 @@ Windows Application Error 1000 reported 0xc0000374 for the original Steam execut
 The debugger stopped on the main thread at the heap error. Windows RtlFreeHeap had been called from UnityPlayer.dll, with UnityPlayer frames below it. The stack shows where corruption was detected. It does not identify which code caused it. No matching public symbol file was found for this Unity build. A separate run without a debugger using -force-gfx-direct and -job-worker-count 4 still exited with 0xC0000374 after the loader detached. Neither option is enabled in the normal development script.
 
 Use the optional -WaitForExit switch on Play.ps1 to record process ID, UTC end time, startup, title submission, loader shutdown and the actual Windows exit code in build/phase1/runtime/last-session.json. A missing milestone or nonzero exit is reported as a failure. The original executable and its Steam launch options remain separate.
+
+### Repeatable title check
+
+From the repository root with Steam running and Ori closed, use `.\Expansion\Play.ps1 -CheckStartup`. Keep the staged window in focus and stay on the title screen. After eight seconds the module requests a normal Unity quit on the next title GUI update. If rendering pauses in the background, bring the window back to the foreground. An ordinary launch leaves the game open for play.
+
+On December 15 the check reached the title, requested quit, and completed loader detach. Windows still returned 0xC0000374. Passing -systemallocator in this trial did not prevent the error. The launch script omits that option. Keep the clean exit milestone open until the process exits normally after a disposable campaign and the original Steam game has been checked again.

@@ -1,4 +1,4 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit)
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup)
 $ErrorActionPreference='Stop'
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
 $runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
@@ -32,12 +32,20 @@ foreach ($file in 'oriwotw.exe','GameAssembly.dll','UnityPlayer.dll','UnityCrash
 }
 Copy-Item -LiteralPath "$runtime\winhttp.dll" -Destination $stage
 if (Test-Path "$runtime\Expansion.log") {Rename-Item -LiteralPath "$runtime\Expansion.log" -NewName ("Expansion-"+[guid]::NewGuid()+".log")}
-$process = Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru
+
+$previous = $env:GENESIS_CHECK_STARTUP
+try {
+    if ($CheckStartup) { $env:GENESIS_CHECK_STARTUP='1' } else { $env:GENESIS_CHECK_STARTUP=$null }
+    $process = Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru
+} finally {
+    $env:GENESIS_CHECK_STARTUP=$previous
+}
 $process | Select-Object Id,ProcessName
-if ($WaitForExit) {
+if ($WaitForExit -or $CheckStartup) {
     $process.WaitForExit()
     $events = @(Get-Content -LiteralPath "$runtime\Expansion.log" -ErrorAction SilentlyContinue)
     $result = [ordered]@{
+        startupCheck = [bool]$CheckStartup
         processId = $process.Id
         endedUtc = [DateTime]::UtcNow.ToString('o')
         gameReady = $events -contains 'Genesis 0.1.0 GameReady'
