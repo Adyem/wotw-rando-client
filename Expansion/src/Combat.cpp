@@ -1,3 +1,8 @@
+#include <Modloader/app/methods/MenuScreenManager.h>
+#include "Talents.h"
+#include <Modloader/app/methods/PlayerSpiritShards.h>
+#include <Modloader/app/methods/SeinPickupProcessor.h>
+#include <Modloader/app/methods/SaveSlotsManager.h>
 #include <Modloader/app/methods/Moon/Timeline/MoonTimeline.h>
 #include <Modloader/app/types/EnemyEntity.h>
 #include "Genesis.h"
@@ -59,6 +64,29 @@ namespace {
     struct SealBounds {float dx,dy,rx,ry;};
     std::unordered_map<const void*,SealBounds> seals;
     genesis::Build active;
+    using Weapon=genesis::Weapon;
+    using Affinity=genesis::Affinity;
+    genesis::Arsenal arsenal;
+    Weapon attack_source(app::Damage* hit){
+        using D=app::DamageType__Enum;
+        using A=app::AbilityType__Enum;
+        switch(hit->fields.m_damageType){
+            case D::Sword:return Weapon::Edge;
+            case D::Hammer:return Weapon::Hammer;
+            case D::ChargeShot:case D::Bow:return Weapon::Arc;
+            case D::LightSpear:case D::SpiritSpear:return Weapon::Spike;
+            case D::SpiritSentry:return Weapon::Sentry;
+            case D::Projectile:case D::Explosion:
+                switch(hit->fields.m_abilityType){
+                    case A::SpiritSentrySpell:case A::TurretSpell:return Weapon::Sentry;
+                    case A::SpiritSpearSpell:case A::LightSpearSpell:return Weapon::Spike;
+                    case A::Bow:case A::BowCharge:return Weapon::Arc;
+                    default:break;
+                }
+            default:break;
+        }
+        return Weapon::Count;
+    }
     bool enabled = false;
     bool stock = true;
     #include "ReviewStart.inl"
@@ -160,7 +188,7 @@ namespace {
             if(auto it=slashes.find(r);it!=slashes.end()) {it->second.until=until;continue;}
             auto c=Shader::GetColor_1(r,mainColor);
             auto hue=active.affinity=="ember"?app::Color{1.7f,.13f,.016f,c.a}:
-                active.affinity=="radiant"?app::Color{2.f,.76f,.032f,c.a}:app::Color{1.15f,.17f,1.65f,c.a};
+                active.affinity=="storm"?app::Color{.04f,.4f,1.9f,c.a}:active.affinity=="radiant"?app::Color{2.f,.76f,.032f,c.a}:app::Color{1.15f,.17f,1.65f,c.a};
             Shader::SetColor_1(r,mainColor,hue);
             slashes.emplace(r,SlashTint{il2cpp::gchandle_new(r),c,hue,until});
             ++n;
@@ -212,6 +240,7 @@ namespace {
             return;
         }
         const auto color = active.affinity == "ember" ? app::Color{1.65f, .94f, .51f, original.a}
+                         : active.affinity == "storm" ? app::Color{.12f,.58f,1.8f,original.a}
                          : active.affinity == "umbral" ? app::Color{.64f, .26f, 1.f, original.a}
                          : app::Color{1.95f, .92f, .065f, original.a};
         Shader::SetColor_1(renderer, mainColor, color);
@@ -272,10 +301,10 @@ namespace {
         if(slot==Slot::None) return "Bind Regenerate on the wheel or press H";
         return std::format("Cast    /    Regenerate on {} or H",slot==Slot::ButtonX?"X":slot==Slot::ButtonY?"Y":"B");
     }
+    bool playingRegen=false;
     void begin_regen(const char* source,bool queued=false){
-        if(regen.phase!=Regen::Idle) return;
+        if(playingRegen || !regen.start(queued)) return;
         if(review::running){review::cast=true;review::note("cast");}
-        regen.start(queued);
         lastCast=std::format("Last cast    /    {}    /    {}",regen.name(),source);
         modloader::info("Genesis",lastCast);
     }
@@ -285,6 +314,7 @@ namespace {
         if(!p || !il2cpp::unity::is_valid(p) || !p->fields.Mortality || !p->fields.Mortality->fields.Health || !p->fields.Energy) return nullptr;
         return p;
     }
+    #include "TalentRuntime.inl"
     // Only change RGB on live Regenerate instances. Preserve the timeline's
     // animated transparency and restore pooled objects when their effect ends.
     bool track_regen_tint(){
@@ -420,7 +450,6 @@ namespace {
     }
     // Use Ori's animation states and their existing effects. Recovery amounts
     // and timing still come from Regen, so vanilla healing cannot stack.
-    bool playingRegen=false;
     IL2CPP_INTERCEPT(void, SeinMeditateSpell, UpdateCharacterState,app::SeinMeditateSpell* self){
         if(pacedCharge && (!playingRegen || self->fields.CurrentState!=SpellState::Loop || !self->fields.m_currentChargeEffect))
             restore_charge();
@@ -501,6 +530,26 @@ namespace {
         float cap=SeinHealthController::get_MaxHealth(hp);
         auto prev=regen.phase;
         regen.advance(dt,regenHeld || wheelHeld,cap);
+        if(talent_bound(5)){
+            auto on=[](int n){return talents.has(5,n);};
+            if(prev==Regen::Casting && (regen.phase==Regen::Aura || regen.phase==Regen::Release)){
+                if(on(0)) regen.heal+=1;
+                if(on(2)) regen.gain+=.15;
+                if(on(6) && SeinEnergy::get_Current(mp)>=.25f){
+                    SeinEnergy::set_Current(mp,SeinEnergy::get_Current(mp)-.25f);regen.heal+=3;
+                }
+                if(on(7) && life>=cap) regen.gain+=.5;
+                if(on(9) && regen.kind==Regen::Frost) regen.shield+=cap*.05;
+                if(on(11) && regen.kind==Regen::Radiant && regen.heal>=cap*.25) regen.heal+=cap*.05;
+                if(on(12)) regen.gain+=1;
+            }
+            if(on(14) && prev==Regen::Aura && regen.phase==Regen::Release) regen.heal+=cap*.05;
+            if(on(8) && regen.kind==Regen::Fire) regen.heal*=1.2;
+            if(on(3)) regen.heal*=1.1;
+            if(on(4) && life<cap*.3f) regen.heal*=1.4;
+            if(on(12)) regen.heal*=.5;
+            if(on(13)){regen.heal*=1.25;regen.gain*=.5;}
+        }
         float heal=std::min(float(regen.heal),cap-life);
         float mana=std::min(float(regen.gain),SeinEnergy::get_MaxEnergy(mp)-SeinEnergy::get_Current(mp));
         regen.heal=regen.gain=0;
@@ -517,6 +566,7 @@ namespace {
             if(active.equipped("regen") && !review::stockHeal) wheel_cast(self);
             tick_regen(app::classes::UnityEngine::Time::get_fixedDeltaTime());
         }
+        if(!menu || !menu->fields.m_isPaused) arsenal.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime());
         effects.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime(), menu && menu->fields.m_isPaused);
     }
 
@@ -528,16 +578,64 @@ namespace {
         const auto kind = hit->fields.m_damageType;
         // Limit the initial experiment to direct hits. Leave companion and periodic damage alone.
         using Type = app::DamageType__Enum;
-        if (kind != Type::Sword && kind != Type::Bow && kind != Type::Hammer)
+        const auto weapon=attack_source(hit);
+        if(weapon==Weapon::Count)
             return next::Moon::DamageReceiver::ResolveDamage(self, hit);
         auto amount = hit->fields.m_amount;
-        hit->fields.m_amount *= static_cast<float>(effects.multiplier(enemy));
+        auto element=arsenal.get(weapon).element;
+        auto force=hit->fields.m_force;
+        if(element==Affinity::Wind){
+            hit->fields.m_force.x*=weapon==Weapon::Arc?1.8f:1.45f;
+            hit->fields.m_force.y+=2.f;
+        }
+        hit->fields.m_amount *= static_cast<float>(effects.multiplier(enemy)*arsenal.damage(weapon));
+        int tree=int(weapon);
+        auto* player=talent_bound(tree)?regen_player():nullptr;
+        static float lastContact[5]={-100,-100,-100,-100,-100};
+        auto now=Unity::Time::get_time();
+        auto stun=hit->fields.m_stunDuration;
+        bool linger=player && talents.has(tree,8);
+        genesis::Response bonus;
+        if(player){
+            using namespace app::classes;
+            auto* mp=player->fields.Energy;
+            bool full=SeinEnergy::get_Current(mp)>=SeinEnergy::get_MaxEnergy(mp);
+            auto pos=SeinCharacter::get_Position(player);
+            auto target=Unity::Transform::get_position(Unity::Component::get_transform(reinterpret_cast<app::Component_1*>(enemy)));
+            auto gap=now-lastContact[tree];
+            bonus=talents.contact(tree,{gap<0?100:gap,std::hypot(target.x-pos.x,target.y-pos.y),
+                !SeinCharacter::get_IsOnGround(player),hit->fields._Charged_k__BackingField || kind==Type::ChargeShot,
+                effects.marked(enemy),element!=Affinity::Original},full);
+            hit->fields.m_amount*=bonus.power;
+            hit->fields.m_force.x*=bonus.force;hit->fields.m_force.y*=bonus.force;
+            hit->fields.m_stunDuration+=bonus.stun+((linger && element==Affinity::Wind)?.2f:0.f);
+        }
         if(review::running && review::index>=31 && kind==Type::Sword)
             hit->fields.m_amount=std::min(hit->fields.m_amount,1.f); // Keep the visual test target alive.
         resolving = enemy;
         auto result = next::Moon::DamageReceiver::ResolveDamage(self, hit);
         hit->fields.m_amount = amount;
-        if(result.AmountReceived>0) regen.hit();
+        hit->fields.m_force=force;
+        hit->fields.m_stunDuration=stun;
+        if(result.AmountReceived>0){
+            auto beforeGain=regen.gain;
+            regen.hit();
+            if(regen.gain>beforeGain && talent_bound(5) && talents.has(5,10))regen.gain+=.1;
+            if(player && player==regen_player()){
+                using namespace app::classes;
+                auto* hp=player->fields.Mortality->fields.Health;
+                auto* mp=player->fields.Energy;
+                float life=SeinHealthController::get_Amount(hp);
+                lastContact[tree]=now;
+                float reward=bonus.life;
+                if(life>0 && reward>0)SeinHealthController::set_Amount(hp,std::min(life+reward,SeinHealthController::get_MaxHealth(hp)));
+                float energy=bonus.energy;
+                if(energy>0)SeinEnergy::Gain(mp,energy);
+            }
+            arsenal.landed(weapon);
+            if(linger && element==Affinity::Storm && arsenal.tempo)arsenal.remaining+=.4;
+            if(element!=Affinity::Original) modloader::info("Genesis",std::format("{} hit {:.2f} tempo {}",arsenal.get(weapon).name,result.AmountReceived,arsenal.tempo));
+        }
         if (result.AmountReceived > 0 && kind==Type::Sword) {
             if (sample.move) {
                 if(review::running){++review::hits;review::note("enemy-hit");}
@@ -547,9 +645,9 @@ namespace {
             if(!stock && result.DamageReceiver)
                 impact(app::classes::Damage::GetDamageEffectPosition(result.DamageReceiver,hit));
         }
-        if (!stock && resolving && result.AmountReceived > 0) {
+        if (resolving && result.AmountReceived > 0) {
             if(effects.multiplier(enemy)==4) seals.erase(enemy);
-            else if(kind==Type::Sword && active.affinity=="radiant"){
+            else if(element==Affinity::Radiant){
                 auto* collider=self->fields.m_collider;
                 if(collider && il2cpp::unity::is_valid(collider)){
                     auto b=Unity::Collider::get_bounds(collider);
@@ -559,7 +657,7 @@ namespace {
                         seals[enemy]={b.m_Center.x-p.x,b.m_Center.y-p.y,b.m_Extents.x,b.m_Extents.y};
                 }
             }
-            effects.landed(enemy,active,kind==Type::Sword);
+            effects.hit(enemy,weapon,element,linger);
         }
         resolving = nullptr;
         return result;
@@ -572,6 +670,14 @@ namespace {
         auto* hp=app::classes::SeinDamageReciever::get_HealthController(self);
         float before=hp?app::classes::SeinHealthController::get_Amount(hp):0;
         if(owner && owner->fields.m_Entity) hit->fields.m_amount*=float(effects.multiplier(owner->fields.m_Entity,true));
+        if(talents.enabled){
+            float factor=1;
+            for(int i=0;i<6;i++)if(talent_bound(i)){
+                if(talents.has(i,1))factor-=.04f;
+                if(i==5 && talents.has(i,5)&&regen.phase==Regen::Aura)factor-=.15f;
+            }
+            hit->fields.m_amount*=factor;
+        }
         double shield=regen.shield;
         hit->fields.m_amount=float(regen.absorb(hit->fields.m_amount));
         bool partial=hit->fields.m_amount>0;
@@ -595,6 +701,7 @@ namespace {
     IL2CPP_INTERCEPT(void, SeinDamageReciever, OnKill, app::SeinDamageReciever* self, app::Damage* hit) {
         resolving = nullptr;
         effects.clear();
+        arsenal.advance(10);
         seals.clear();
         regen.reset();
         next::SeinDamageReciever::OnKill(self, hit);
@@ -626,18 +733,20 @@ namespace {
     std::string feedback = "Strike a target to test this affinity.";
     const char* name() {
         if(stock) return "Spirit Edge   /   Original";
-        return active.affinity == "radiant" ? "Radiant Edge" : active.affinity == "ember" ? "Ember Edge" : "Umbral Edge";
+        return arsenal.get(Weapon::Edge).name;
     }
     Color tone() {
         if(stock) return {.54f,.91f,1,1};
+        if(active.affinity=="storm") return {.09f,.48f,1,1};
         return active.affinity == "radiant" ? Color{1,.72f,.14f,1} :
                active.affinity == "ember" ? Color{1,.45f,.13f,1} : Color{.79f,.54f,1,1};
     }
     void clear_bursts();
     void change(int index) {
         if(!tints.empty() || sample.move) {feedback="Finish the swing first."; return;}
+        arsenal.select(Weapon::Edge,index);
         bool base=index==0;
-        if(!base) active.affinity=index==1?"ember":index==2?"radiant":"umbral";
+        if(!base) active.affinity=index==1?"ember":index==2?"radiant":index==3?"umbral":"storm";
         release_effects(0,true);
         clear_bursts();
         stock=base;
@@ -653,7 +762,7 @@ namespace {
     void strike() {
         if (frozen || elapsed-contact < (stock ? .5 : active.recoverySeconds(.5))) return;
         auto& d = targets[target];
-        auto factor = practice.multiplier(target);
+        auto factor = practice.multiplier(target)*arsenal.damage(Weapon::Edge);
         if(!stock) practice.landed(target, active, true);
         d.damage = 10*factor;
         ++d.hits;
@@ -856,7 +965,7 @@ namespace {
             if(review::running && !review::marks){++review::marks;review::note("mark,"+kind);}
             if(review::running && ready && !review::sealReady){review::sealReady=true;review::note("seal-ready");}
             bool seal=kind=="radiant",fire=kind=="ember";
-            Color hue=fire?Color{1,.19f,.025f,1}:seal?Color{1,.72f,.04f,1}:Color{.69f,.24f,1,1};
+            Color hue=kind=="frost"?Color{.45f,.92f,1,1}:fire?Color{1,.19f,.025f,1}:seal?Color{1,.72f,.04f,1}:Color{.69f,.24f,1,1};
             float fade=seal?1.f:std::clamp((4-t)*3,0.f,1.f);
             if(seal){
                 float rx=36*s,ry=32*s;
@@ -888,7 +997,7 @@ namespace {
                 float px=x+s*dx,py=y+s*dy;
                 float alpha=fade*std::sin(phase*3.14159f);
                 glow(px,py,s*19,s*(fire?30:19),hue,.83f*alpha);
-                glow(px,py,s*7,s*(fire?13:7),fire?Color{1,.7f,.09f,1}:Color{.93f,.68f,1,1},alpha);
+                glow(px,py,s*7,s*(fire?13:7),kind=="frost"?Color{.82f,.97f,1,1}:fire?Color{1,.7f,.09f,1}:Color{.93f,.68f,1,1},alpha);
             }
             static std::set<std::string> recorded;
             auto tag=kind+(ready?"-ready":"");
@@ -1059,6 +1168,14 @@ namespace {
             review::run(self);
             return;
         }
+        load_talents(inWorld);
+        if(review::talentCheck && inWorld && !talents.enabled){
+            talents.enabled=true;
+            for(int i=1;i<=5;i++)talents.pickups.insert(i);
+            talents.toggle(0,0);talents.toggle(0,4);
+            talentNode=8;
+            save_talents();
+        }
         menu_update();
         if(!inWorld){grantOnResume=queuedCast=false;return;}
         auto* menu=app::classes::Game::UI::get_Menu();
@@ -1067,7 +1184,7 @@ namespace {
         if(grantOnResume){grantOnResume=false;grant_practice_skills(self);}
         if(active.equipped("regen")){
             regenHeld=U::Input::GetKey(Key::H);
-            if((queuedCast || U::Input::GetKeyDown_1(Key::H)) && regen.phase==Regen::Idle){
+            if((queuedCast || U::Input::GetKeyDown_1(Key::H)) && !playingRegen && regen.phase!=Regen::Casting){
                 begin_regen(queuedCast?"On resume":"Keyboard",queuedCast);queuedCast=false;
             }
         }
@@ -1111,7 +1228,7 @@ void draw_genesis(bool title) {
         auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
         auto* camera=current && il2cpp::unity::is_valid(current) ? app::classes::GameplayCamera::get_Camera(current) : U::Camera::get_main();
         if(regen.phase!=Regen::Idle) capture_regen();
-        if(camera && !stock && !effects.empty()) draw_marks(camera,width,height);
+        if(camera && !effects.empty()) draw_marks(camera,width,height);
         if(camera && placed) {
             auto p=U::Camera::WorldToScreenPoint_2(camera,orb);
             if(p.z>0) {

@@ -16,7 +16,12 @@ struct Regen {
     }
     void reset(){*this=Regen{kind};}
     void cycle(){if(phase==Idle) kind=Element((kind+1)%Count);}
-    void start(bool queued=false){if(phase==Idle){reset();phase=Casting;autoCharge=queued;}}
+    // A fresh press replaces a lingering benefit. Never stack two auras.
+    bool start(bool queued=false){
+        if(phase==Casting) return false;
+        reset();phase=Casting;autoCharge=queued;
+        return true;
+    }
     double castTime() const {return kind==Wind?.7:1.;}
     double charge() const {return std::clamp((age-1.)/3.,0.,1.);}
     void interrupt(){if(phase==Casting) reset();}

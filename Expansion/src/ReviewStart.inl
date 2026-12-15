@@ -2,6 +2,7 @@
     namespace U=app::classes::UnityEngine;
     namespace review {
         using namespace genesis::review;
+        bool talentCheck=false;
         bool requested=false,stopped=false,running=false,stockHeal=false,loaded=false;
         bool playing(){return requested && !stopped;}
         float jumpUntil=-1,attackUntil=-1,healUntil=-1;

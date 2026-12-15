@@ -1,4 +1,5 @@
 #pragma once
+#include "Arsenal.h"
 #include <algorithm>
 #include <array>
 #include <unordered_map>
@@ -58,42 +59,64 @@ inline std::string apply(Build& active, const Build& draft, const Access& now, c
 // One record per enemy, including enemies with multiple damage receivers.
 template<class Enemy>
 class Effects {
-    struct Mark { std::string kind; double time; };
+    struct Mark { std::string kind; double time; double shatter=0; double duration=4; };
     std::unordered_map<Enemy, Mark> marks;
+    std::unordered_map<Enemy,double> sentry;
     double clock = 0;
 public:
     void advance(double dt, bool paused) {
         if (paused || dt<=0) return;
         clock += dt;
+        std::erase_if(sentry,[this](const auto& entry){return clock-entry.second>=2;});
         std::erase_if(marks,[this](const auto& entry) {
-            return entry.second.kind!="radiant" && clock-entry.second.time+0.000001>=4;
+            return entry.second.kind!="radiant" && clock-entry.second.time+0.000001>=entry.second.duration;
         });
     }
+    bool marked(Enemy id)const{return marks.contains(id);}
     bool empty() const { return marks.empty(); }
     template<class Visitor> void visit(Visitor visitor) const {
         for(const auto& [id,mark]:marks)
             visitor(id,mark.kind,clock-mark.time,multiplier(id)==4);
     }
-    void clear() { marks.clear(); }
-    void forget(Enemy id) { marks.erase(id); }
+    void clear() { marks.clear();sentry.clear(); }
+    void forget(Enemy id) { marks.erase(id);sentry.erase(id); }
     double multiplier(Enemy id, bool outgoing = false) const {
         auto it = marks.find(id);
         if (it == marks.end()) return 1;
         // Accommodate roundoff from Unity's single-precision fixed step.
         const double age = clock - it->second.time + 0.000001;
         if (it->second.kind == "radiant") return !outgoing && age >= 3 ? 4 : 1;
-        if (age >= 4) return 1;
+        if(it->second.kind=="frost") return !outgoing && age>=2 && age<it->second.duration ? it->second.shatter : 1;
+        if (age >= it->second.duration) return 1;
         return it->second.kind == "ember" ? 1.25 : .75;
+    }
+    void hit(Enemy id,Weapon w,Affinity element,bool linger=false){
+        if(multiplier(id)==4){forget(id);return;}
+        auto current=marks.find(id);
+        if(current!=marks.end() && current->second.kind=="frost"){
+            if(multiplier(id)>1){forget(id);return;}
+            if(element==Frost) return;
+        }
+        if(current!=marks.end() && current->second.kind=="radiant") current->second.time=clock;
+        if(w==Weapon::Sentry && element==Ember && !sentry.erase(id)){sentry[id]=clock;return;}
+        switch(element){
+            case Ember: marks[id]={"ember",clock};break;
+            case Radiant: marks[id]={"radiant",clock};break;
+            case Umbral: marks[id]={"umbral",clock};break;
+            case Frost: marks[id]={"frost",clock,w==Weapon::Spike?1.8:w==Weapon::Hammer?1.6:w==Weapon::Sentry?1.25:1.4};break;
+            default: return;
+        }
+        if(linger){
+            if(element==Radiant)marks[id].time-=.35;
+            else marks[id].duration=5;
+        }
     }
     // Call only after a successful hit. A miss cannot consume the seal.
     void landed(Enemy id, const Build& build, bool sword) {
-        if (multiplier(id) == 4) {
-            forget(id);
-        } else if (sword && build.equipped("edge")) {
-            marks[id] = {build.affinity, clock};
-        } else if (auto it = marks.find(id); it != marks.end() && it->second.kind == "radiant") {
-            it->second.time = clock;
-        }
+        Affinity a=Original;
+        if(sword && build.equipped("edge"))
+            a=build.affinity=="ember"?Ember:build.affinity=="radiant"?Radiant:build.affinity=="umbral"?Umbral:Storm;
+        hit(id,Weapon::Edge,a);
     }
 };
 }

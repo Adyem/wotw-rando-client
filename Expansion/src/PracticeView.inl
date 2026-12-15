@@ -9,7 +9,38 @@
         int oldSize=U::GUIStyle::get_fontSize(style);
         U::GUIStyle::set_fontSize(style,14);
         constexpr Color cyan{.31f,.91f,1,1},dim{.58f,.78f,.89f,1},jade{.53f,1,.65f,1},gold{1,.8f,.39f,1};
-        if(!open){
+        if(talentPage && open){
+            rect(-width/scale,-height/scale,3*width/scale,3*height/scale,{.009f,.023f,.057f,.99f});
+            glow(515,235,1180,795,{.04f,.25f,.37f,1},.56f);
+            label(57,27,"G E N E S I S      /      T A L E N T S",cyan);
+            label(687,27,std::format("{} points free     /     {} of 5 chosen",talents.unspent(),talents.spent(talentTree)),gold);
+            for(int i=0;i<6;i++){
+                float x=57+154*i;
+                label(x,73,genesis::treeNames[i],i==talentTree?white:dim);
+                rect(x,101,140,i==talentTree?3:1,i==talentTree?cyan:dim);
+            }
+            auto selected=genesis::node(talentTree,talentNode);
+            const char* tiers[]={"I    RELIABILITY","II   SKILL IDENTITY","III  AFFINITY","IV  CAPSTONE"};
+            for(int i=0;i<15;i++){
+                int row=i/4;
+                float x=202+194*(i%4)+(row==3?97:0),y=141+87*row;
+                if(i%4==0)label(57,y+15,tiers[row],dim);
+                bool focus=i==talentNode,bought=talents.has(talentTree,i);
+                rect(x,y,180,54,focus?cyan:bought?gold:Color{.09f,.25f,.34f,1});
+                rect(x+2,y+2,176,50,focus?Color{.03f,.29f,.42f,1}:Color{.01f,.06f,.12f,1});
+                label(x+12,y+14,std::string(bought?"*  ":"")+genesis::node(talentTree,i).name,bought?gold:focus?white:dim);
+            }
+            rect(58,488,916,1,dim);
+            U::GUIStyle::set_fontSize(style,18);
+            label(59,507,selected.name,white);
+            U::GUIStyle::set_fontSize(style,14);
+            label(59,544,selected.tip,cyan);
+            label(555,510,talent_bound(talentTree)?"On hotbar    /    Active":"Bind this skill to activate talents",gold);
+            label(555,544,feedback,dim);
+            label(59,612,"D-pad   Move       A   Choose or refund",white);
+            label(555,612,"LB / RB   Skill       B   Close       RS   Debug",white);
+            if(!tabShot){screenshot();tabShot=true;}
+        } else if(!open){
             rect(781,50,222,31,{.012f,.06f,.11f,.88f});
             rect(781,50,2,31,cyan);
             label(795,54,"RS   /   F6      D E B U G G E R",cyan);
@@ -34,17 +65,17 @@
                 mp=app::classes::SeinEnergy::get_Current(p->fields.Energy);
                 limit=app::classes::SeinEnergy::get_MaxEnergy(p->fields.Energy);
             }
-            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Sword affinity","Regeneration","Cast on resume","Grant all skills","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot"};
-            std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",name(),regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save"};
+            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Regeneration","Cast on resume","Grant all skills","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode"};
+            std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",name(),arsenal.get(Weapon::Spike).name,arsenal.get(Weapon::Sentry).name,arsenal.get(Weapon::Hammer).name,arsenal.get(Weapon::Arc).name,regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save",talents.enabled?"On":"Off"};
             for(int i=0;i<Rows;i++){
-                float y=108+29*i+7*(i>=6)+7*(i>=10);
+                float y=99+23*i+6*(i>=6)+6*(i>=14);
                 bool focus=cursor==i;
-                rect(58,y,495,28,focus?Color{.065f,.32f,.42f,1}:Color{.025f,.096f,.16f,.66f});
-                if(focus) rect(58,y,3,28,cyan);
+                rect(58,y,495,22,focus?Color{.065f,.32f,.42f,1}:Color{.025f,.096f,.16f,.66f});
+                if(focus) rect(58,y,3,22,cyan);
                 label(75,y+2,names[i],focus?white:dim);
                 auto col=i==Edge?tone():i==Element?regen_color():focus?white:cyan;
                 label(355,y+2,values[i],col);
-                if(focus && ((i>=Life&&i<=MaxEnergy)||i==Edge||i==Element||i==Choose)){
+                if(focus && ((i>=Life&&i<=MaxEnergy)||(i>=Edge&&i<=Element)||i==Choose)){
                     label(333,y+2,"<",white); label(531,y+2,">",white);
                 }
             }
@@ -55,8 +86,10 @@
                 if(max>0 && value>0) rect(599,y+27,353*std::clamp(value/max,0.f,1.f),6,c);
             };
             bar(109,"HEALTH",life,cap,jade);bar(160,"ENERGY",mp,limit,cyan);
-            label(597,218,name(),tone());
-            label(597,244,stock?"Original Spirit Edge":active.affinity=="ember"?"Frenzy    +25% dealt and taken":active.affinity=="radiant"?"Seal    x4 after three seconds":"Veil    -25% dealt and taken",dim);
+            auto focusWeapon=cursor>=Edge&&cursor<=ArcRow?Weapon(cursor-Edge):Weapon::Edge;
+            const auto& variant=arsenal.get(focusWeapon);
+            label(597,218,std::format("{}     /     Tempo {} of 4",variant.name,arsenal.tempo),cyan);
+            label(597,244,variant.detail,dim);
             sparks(911,247,elapsed,35,34);
             burst(911,247,elapsed-contact,tone(),.48f);
             label(597,281,std::format("{} regeneration    /    {}",regen.name(),regen.phase==Regen::Idle?"Ready":regen.phase==Regen::Casting?"Charging":regen.phase==Regen::Aura?"Active":"Releasing"),regen_color());

@@ -1,16 +1,19 @@
-param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry)
+param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck)
 $ErrorActionPreference='Stop'
 $root=Join-Path $PSScriptRoot 'build\phase1\runtime'
 $id='review-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')
 $run=Join-Path $root $id
 $source=Join-Path $root "Practice\SandboxSaves\saveFile$Slot.uberstate"
 if($Slot -lt 0 -or $Slot -gt 9 -or !(Test-Path -LiteralPath $source -PathType Leaf)){throw 'Choose an existing practice slot.'}
+if(!$TalentCheck){
 if(!(Test-Path -LiteralPath $Videos -PathType Container)){throw 'Set -Videos to the existing ShadowPlay game folder.'}
-if(Get-Process oriwotw -ErrorAction SilentlyContinue){throw 'Close the previous game first.'}
+
 if(!(Get-Process 'NVIDIA Overlay' -ErrorAction SilentlyContinue)){throw 'Enable the NVIDIA overlay first.'}
 $settings=Get-Content -Raw -LiteralPath "$env:LOCALAPPDATA\NVIDIA Corporation\NVIDIA Overlay\ShareSettings.json"
 if($settings -notmatch '"RecordToggle"\s*:\s*\[\s*18,\s*120\s*\]'){throw 'Expected ShadowPlay manual recording shortcut Alt+F9.'}
 if(!(Get-Command ffprobe -ErrorAction SilentlyContinue)){throw 'Install ffprobe or add it to PATH before recording.'}
+}
+if(Get-Process oriwotw -ErrorAction SilentlyContinue){throw 'Close the previous game first.'}
 Add-Type -Path "$PSScriptRoot\ReviewWindow.cs"
 function Find-ReviewVideos { Get-ChildItem -LiteralPath $Videos -File -Filter '*.mp4' | Sort-Object LastWriteTime -Descending }
 $profile=Join-Path $PSScriptRoot 'Ember.json'
@@ -21,6 +24,7 @@ Copy-Item -LiteralPath $source -Destination "$run\SandboxSaves\saveFile0.ubersta
 $hash=(Get-FileHash -LiteralPath $source).Hash
 $hash | Set-Content "$run\source.sha256"
 Set-Content "$run\review.flag" $id
+if($TalentCheck){Set-Content "$run\talent.flag" 'recast and menu'}
 if($Retry){Set-Content "$run\retry.flag" 'air5 and enemies'}
 Write-Output "Run $run"
 $old=$env:GENESIS_REVIEW
@@ -44,6 +48,19 @@ while(!(Test-Path "$run\ready.flag")){
         }
     }
     Start-Sleep -Milliseconds 250
+}
+if($TalentCheck){
+    Set-Content "$run\record.flag" 'check'
+    while(!(Test-Path "$run\done.txt")){
+        if($proc.HasExited -or $timer.Elapsed.TotalSeconds -gt 180){Set-Content "$run\stop.flag" 'stopped';throw "Test stopped. See $run"}
+        Start-Sleep -Milliseconds 250
+    }
+    Start-Sleep -Seconds 2
+    if((Get-FileHash -LiteralPath $source).Hash -ne $hash){throw 'Practice source changed'}
+    Get-Content "$run\timeline.csv"
+    if(@(Import-Csv "$run\timeline.csv" | Where-Object event -eq 'heal-complete').Count -ne 2){throw 'Recast failed'}
+    if(!(Get-ChildItem "$run\Genesis-*.png")){throw 'No menu screenshot'}
+    return
 }
 $existing=@(Find-ReviewVideos)
 $before=@($existing | ForEach-Object FullName)

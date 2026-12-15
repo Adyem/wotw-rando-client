@@ -1,3 +1,4 @@
+#include "Talents.h"
 #include "Genesis.h"
 #include "ReviewPlan.h"
 #include "Regen.h"
@@ -16,6 +17,60 @@ int main(int argc, char** argv) {
             CHECK(review::press(take,take.strikes-1,review::duration(take)-1));
         }else if(i<31) CHECK(take.recovery==i-25);
         else CHECK(take.enemy && take.affinity==i-31);
+    }
+    Talents points;
+    points.enabled=true;
+    CHECK(!points.toggle(0,0));
+    for(int id=0;id<22;++id)points.pickups.insert(id);
+    points.shop=8;
+    CHECK(points.unspent()==30 && !points.toggle(0,4));
+    for(int i=0;i<6;i++){
+        for(int node:{0,4,8,12})CHECK(points.toggle(i,node));
+        CHECK(!points.toggle(i,13) && !points.toggle(i,4));
+        CHECK(points.toggle(i,1) && !points.toggle(i,2));
+    }
+    CHECK(points.unspent()==0 && points.valid());
+    CHECK(points.contact(0,{.3f},false).stun>.25f);
+    CHECK(points.contact(1,{},false).stun>.4f);
+    CHECK(points.contact(2,{},false).force==2);
+    CHECK(points.contact(3,{},false).life==1.5f);
+    CHECK(points.contact(4,{},false).energy==.2f);
+    for(int i=0;i<6;i++)for(int n=0;n<15;n++)CHECK(*node(i,n).name && *node(i,n).tip);
+    Effects<int> linger;
+    linger.hit(7,Weapon::Edge,Ember,true);
+    linger.advance(4.5,false);CHECK(linger.multiplier(7)>1);
+    linger.advance(.51,false);CHECK(linger.empty());
+    points.enabled=false;
+    CHECK(points.contact(0,{},true).power==1);
+    Arsenal gear;
+    for(int w=0;w<int(Weapon::Count);++w){
+        auto weapon=Weapon(w);
+        std::set<Affinity> seen;
+        for(int i=1;i<=4;i++){
+            gear.select(weapon,i);
+            const auto a=gear.get(weapon).element;
+            CHECK(a!=Original && seen.insert(a).second);
+            Effects<int> target;
+            target.hit(4,weapon,a);
+            if(a==Ember && weapon==Weapon::Sentry){
+                CHECK(target.empty());target.hit(4,weapon,a);
+            }
+            if(a==Ember) CHECK(target.multiplier(4,true)==1.25);
+            if(a==Umbral) CHECK(target.multiplier(4)==.75);
+            if(a==Frost){
+                CHECK(target.multiplier(4)==1);
+                target.advance(2,false);
+                CHECK(target.multiplier(4)>1 && target.multiplier(4,true)==1);
+                target.hit(4,weapon,a);CHECK(target.empty());
+            }
+            if(a==Radiant){target.advance(3,false);CHECK(target.multiplier(4)==4);}
+            if(a==Storm){
+                gear.landed(weapon);
+                CHECK((gear.damage(weapon)>1)==(weapon!=Weapon::Sentry));
+                gear.advance(3);CHECK(gear.damage(weapon)==1);
+            }
+        }
+        CHECK(seen.size()==4);
     }
     auto catalog = Json::parse(std::ifstream("skills.json"));
     Access a{Place::well, false, {"edge","arc","launch","blink","shield","regen","smash","radiant","ember","umbral","edge.recovery"}};
@@ -112,6 +167,11 @@ int main(int argc, char** argv) {
             queued.advance(2.91,false,100);
             CHECK(queued.heal==25 && queued.phase==Regen::Release);
         } else CHECK(queued.phase==Regen::Aura);
+        // A second press restarts every variant while its previous benefit is active.
+        CHECK(queued.start() && queued.phase==Regen::Casting && !queued.autoCharge);
+        CHECK(!queued.heal && !queued.gain && !queued.shield && queued.age==0);
+        queued.advance(.25,true,100);
+        CHECK(!queued.start() && queued.age==.25);
         queued.reset();
         CHECK(!queued.autoCharge && queued.kind==i);
     }

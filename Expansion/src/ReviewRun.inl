@@ -40,12 +40,31 @@
                 }
                 if(!std::filesystem::exists(modloader::base_path()/"record.flag")) return;
                 if(std::filesystem::exists(modloader::base_path()/"retry.flag")) index=20;
+                talentCheck=std::filesystem::exists(modloader::base_path()/"talent.flag");
                 running=true;
                 origin=U::Time::get_unscaledTime();
                 log.open(modloader::base_path()/"timeline.csv");
                 log<<"seconds,take,event,mode,context,expected,ground,air,hits,marks,ready,cast"<<std::endl;
                 note("recording");
                 start=now+1.f;
+            }
+            if(talentCheck){
+                float t=now-start;
+                if(t<0)return;
+                if(index==0){
+                    regen.reset();regen.kind=Regen::Fire;
+                    SeinHealthController::set_Amount(hp,Regen::presetLife(SeinHealthController::get_MaxHealth(hp)));
+                    index=1;
+                }
+                if(index==1 && t>.2f){healUntil=now+.25f;index=2;}
+                if(index==2 && t>2.2f){healUntil=now+.25f;index=3;}
+                if(index==3 && t>4.5f){
+                    auto* menu=Game::UI::get_Menu();
+                    if(!menu){finish("menu unavailable");return;}
+                    finish("opening-talents");
+                    MenuScreenManager::ShowMenuScreen(menu,app::MenuScreenManager_Screens__Enum::Shards,true,false,true);
+                }
+                return;
             }
             if(index>=int(takes.size())){
                 SeinCharacter::set_Position(p,home);

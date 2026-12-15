@@ -6,7 +6,7 @@
         auto s=m->fields.CurrentScreen;
         return s==ScreenId::Inventory || s==ScreenId::WorldMap || s==ScreenId::Shards || s==ScreenId::Spells;
     }
-    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,Edge,Element,Cast,Unlock,Choose,Strike,Freeze,Orb,Capture,Photo,Rows};
+    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,Element,Cast,Unlock,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,Rows};
     int cursor=0;
     bool tabShot=false, queuedCast=false,grantOnResume=false;
     float suppressUntil=0,repeatAt=0;
@@ -16,13 +16,13 @@
     app::MenuTabManager* tabs=nullptr;
     int enteredFrom=0;
     void enter_debug(int from){
-        open=true; enteredFrom=from; pending=0; previous=~0u;
+        talentPage=false;open=true; enteredFrom=from; pending=0; previous=~0u;
         repeatAt=U::Time::get_unscaledTime()+.32f;
         feedback="Select a value or run a test.";
         modloader::info("Genesis","Debugger tab opened");
     }
     void leave_debug(){
-        open=false;pending=0;
+        talentPage=false;open=false;pending=0;
         suppressUntil=U::Time::get_unscaledTime()+.16f;
     }
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenNextTab, app::MenuTabManager* self){
@@ -133,9 +133,13 @@
                 SeinEnergy::set_Current(mp,std::min(energy,SeinEnergy::get_MaxEnergy(mp)));
                 break;
             }
-            case Edge:{
-                int i=stock?0:active.affinity=="ember"?1:active.affinity=="radiant"?2:3;
-                change((i+4+dir)%4);break;
+            case Edge: case SpikeRow: case SentryRow: case HammerRow: case ArcRow:{
+                auto w=Weapon(row-Edge);
+                int nextIndex=(arsenal.slot[int(w)]+5+dir)%5;
+                if(w==Weapon::Edge) change(nextIndex);
+                else arsenal.select(w,nextIndex);
+                feedback=arsenal.get(w).detail;
+                break;
             }
             case Element:
                 if(!active.equipped("regen")){feedback="Regeneration is not equipped.";break;}
@@ -154,6 +158,12 @@
             case Freeze:frozen=!frozen;break;
             case Orb:toggle_orb();break;
             case Capture:toggle_capture();break;
+            case TalentMode:{
+                talents.enabled=!talents.enabled;
+                if(!save_talents()){talents.enabled=!talents.enabled;feedback="Save the local game first.";break;}
+                feedback=talents.enabled?"Open Shards to spend talent points.":"Classic shards restored.";
+                break;
+            }
             case Photo:screenshot();feedback="Menu screenshot requested.";break;
         }
         modloader::info("Genesis",std::format("Debug row {} HP {:.1f}/{:.1f} energy {:.1f}/{:.1f}",row,SeinHealthController::get_Amount(hp),SeinHealthController::get_MaxHealth(hp),SeinEnergy::get_Current(mp),SeinEnergy::get_MaxEnergy(mp)));
@@ -164,7 +174,37 @@
             if(open) leave_debug();
             return;
         }
+        bool onShards=talents.enabled && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Shards;
+        if(!open && onShards && !toggle){
+            enter_debug(0);talentPage=true;feedback="Select a talent to spend or refund one point.";return;
+        }
         if(!open){if(toggle) enter_debug(0);return;}
+        if(talentPage){
+            if(!onShards){leave_debug();return;}
+            if(toggle){enter_debug(0);return;}
+            unsigned keys=pending;pending=0;
+            if(keys&Back){
+                leave_debug();
+                auto* menu=app::classes::Game::UI::get_Menu();
+                app::classes::MenuScreenManager::HideMenuScreen(menu,false,true);
+                return;
+            }
+            if(keys&(Prev|Next)){talentTree=(talentTree+((keys&Prev)?5:1))%6;talentNode=0;}
+            int y=talentNode/4,x=talentNode%4;
+            if(keys&Up)y=(y+3)%4;
+            if(keys&Down)y=(y+1)%4;
+            int cols=y==3?3:4;
+            if(keys&Left)x=(x+cols-1)%cols;
+            if(keys&Right)x=(x+1)%cols;
+            talentNode=y*4+std::min(x,cols-1);
+            if(keys&Accept){
+                auto old=talents;
+                if(!talents.toggle(talentTree,talentNode))feedback="Check points, previous tiers and capstone limit.";
+                else if(!save_talents()){talents=old;feedback="Could not save this allocation.";}
+                else feedback="Allocation saved.";
+            }
+            return;
+        }
         unsigned k=pending;pending=0;
         if(toggle || (k&(Back|Prev|Next))){
             leave_debug();
@@ -176,6 +216,6 @@
         }
         if(k&Up) cursor=(cursor+Rows-1)%Rows;
         else if(k&Down) cursor=(cursor+1)%Rows;
-        else if((k&Accept)||((k&(Left|Right)) && ((cursor>=Life&&cursor<=MaxEnergy)||cursor==Edge||cursor==Element||cursor==Choose)))
+        else if((k&Accept)||((k&(Left|Right)) && ((cursor>=Life&&cursor<=MaxEnergy)||(cursor>=Edge&&cursor<=Element)||cursor==Choose)))
             debug_action(cursor,(k&Left)?-1:1);
     }
