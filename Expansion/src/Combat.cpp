@@ -1,3 +1,4 @@
+#include <Modloader/app/methods/Moon/Timeline/MoonTimeline.h>
 #include <Modloader/app/types/EnemyEntity.h>
 #include "Genesis.h"
 #include "ReviewPlan.h"
@@ -379,7 +380,32 @@ namespace {
         int lights=regenLights.apply(go,types::Light::get_class(),expiry);
         if(n+lights) modloader::info("Genesis",std::format("Native {} {} tint: {} renderers {} lights",regen.name(),stage,n,lights));
     }
+    // Keep the native build-up visible until the heal. Only the live charge
+    // timeline changes speed. Pooled effects must get their original speed back.
+    namespace ChargeTimeline=app::classes::Moon::Timeline::MoonTimeline;
+    app::MoonTimeline* pacedCharge=nullptr;
+    float originalRate=1.f;
+    void restore_charge(){
+        if(pacedCharge && il2cpp::unity::is_valid(pacedCharge))
+            ChargeTimeline::SetTimeScale(pacedCharge,originalRate);
+        pacedCharge=nullptr;
+    }
+    void pace_charge(app::GlowChargeEffect* effect,float elapsed){
+        auto* timeline=effect->fields.ChargeTimeline;
+        if(!timeline || !il2cpp::unity::is_valid(timeline) || pacedCharge==timeline) return;
+        bool radiant=regen.kind==Regen::Radiant;
+        if(elapsed<(radiant?.30f:.12f)) return;
+        restore_charge();
+        pacedCharge=timeline;
+        originalRate=timeline->fields._.m_timeScale;
+        if(originalRate<=0) originalRate=1.f;
+        float rate=radiant?.15f:.80f;
+        ChargeTimeline::SetTimeScale(timeline,originalRate*rate);
+        if(review::running) review::note(std::format("charge-rate,{:.2f},{:.2f},{:.2f}",rate,
+            ChargeTimeline::get_CurrentTime(timeline),ChargeTimeline::get_Duration(timeline)));
+    }
     void spell_state(app::SeinMeditateSpell* self,SpellState target){
+        if(target!=SpellState::Loop) restore_charge();
         Native::ChangeState(self,target);
         // Vanilla plays the end effect in its healing logic. Our custom recovery
         // bypasses that logic, so play the same visual once without a second heal.
@@ -396,6 +422,8 @@ namespace {
     // and timing still come from Regen, so vanilla healing cannot stack.
     bool playingRegen=false;
     IL2CPP_INTERCEPT(void, SeinMeditateSpell, UpdateCharacterState,app::SeinMeditateSpell* self){
+        if(pacedCharge && (!playingRegen || self->fields.CurrentState!=SpellState::Loop || !self->fields.m_currentChargeEffect))
+            restore_charge();
         if(review::stockHeal){
             next::SeinMeditateSpell::UpdateCharacterState(self);
             if(self->fields.CurrentState==SpellState::Heal && !review::cast){review::cast=true;review::note("cast");}
@@ -429,6 +457,7 @@ namespace {
         if(f.CurrentState==SpellState::Loop){
             auto* charge=f.m_currentChargeEffect;
             if(charge && il2cpp::unity::is_valid(charge)){
+                pace_charge(charge,f.m_currentStateTime);
                 Native::UpdateEffectPosition(self);
                 auto* go=Unity::Component::get_gameObject(reinterpret_cast<app::Component_1*>(charge));
                 tint_regenerate(go,.35f,"charge");
@@ -1017,6 +1046,7 @@ namespace {
     IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
         next::GameController::Update(self);
         release_effects(U::Time::get_unscaledTime(),stock);
+        if(!inWorld && pacedCharge) restore_charge();
         if(enabled) clean_regen_colors(!inWorld);
         if(!enabled) return;
         static float last=U::Time::get_unscaledTime();
