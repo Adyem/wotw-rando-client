@@ -1,4 +1,4 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup)
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly)
 $ErrorActionPreference='Stop'
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
 $runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
@@ -15,6 +15,16 @@ $profile=Get-Content -Raw -LiteralPath "$runtime\modloader_config.json" | Conver
 if ($profile.cpp.Count -ne 1 -or $profile.cpp[0] -cne 'Expansion.dll') {throw 'Expected expansion-only profile'}
 foreach ($file in 'Modloader.dll','Expansion.dll','winhttp.dll') {
  if (!(Test-Path -LiteralPath "$runtime\$file" -PathType Leaf)) { throw "Build missing $file" }
+}
+if ($PracticeBuild) {
+    $sourceRuntime = $runtime
+    $runtime = Join-Path $sourceRuntime 'Practice'
+    if (!(Test-Path -LiteralPath $runtime)) {New-Item -ItemType Directory -Path $runtime | Out-Null}
+    if ((Get-Item -LiteralPath $runtime).LinkType) {throw 'Expected local practice directory'}
+    foreach ($file in 'Modloader.dll','winhttp.dll','modloader_config.json','skills.json') {
+        Copy-Item -LiteralPath "$sourceRuntime\$file" -Destination $runtime
+    }
+    Copy-Item -LiteralPath "$sourceRuntime\GenesisPractice.dll" -Destination "$runtime\Expansion.dll"
 }
 $saves=Join-Path $runtime 'SandboxSaves'
 if (!(Test-Path -LiteralPath $saves)) {New-Item -ItemType Directory -Path $saves | Out-Null}
@@ -33,11 +43,24 @@ foreach ($file in 'oriwotw.exe','GameAssembly.dll','UnityPlayer.dll','UnityCrash
 Copy-Item -LiteralPath "$runtime\winhttp.dll" -Destination $stage
 if (Test-Path "$runtime\Expansion.log") {Rename-Item -LiteralPath "$runtime\Expansion.log" -NewName ("Expansion-"+[guid]::NewGuid()+".log")}
 
+if ($PracticeBuild) {
+    $item = Get-Item -LiteralPath $PracticeBuild
+    if ($item.Extension -ne '.json' -or $item.Length -gt 4096) {throw 'Expected a small Genesis JSON export'}
+    $selection = Get-Content -Raw -LiteralPath $item.FullName | ConvertFrom-Json
+    if ($selection.schema -ne 1 -or $selection.slots.Count -ne 4) {throw 'Invalid Genesis export'}
+    $selection | Select-Object schema,slots,affinity,recovery | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath "$runtime\practice.json"
+}
+if ($PrepareOnly) {
+    return [pscustomobject]@{ Runtime=$runtime; Saves=$saves; StagedGame=$stage }
+}
+$oldPractice = $env:GENESIS_PRACTICE
 $previous = $env:GENESIS_CHECK_STARTUP
 try {
+    $env:GENESIS_PRACTICE = if ($PracticeBuild) {'1'} else {$null}
     if ($CheckStartup) { $env:GENESIS_CHECK_STARTUP='1' } else { $env:GENESIS_CHECK_STARTUP=$null }
     $process = Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru
 } finally {
+    $env:GENESIS_PRACTICE=$oldPractice
     $env:GENESIS_CHECK_STARTUP=$previous
 }
 $process | Select-Object Id,ProcessName

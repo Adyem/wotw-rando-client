@@ -1,0 +1,77 @@
+# Genesis • Implementation ledger
+
+15 December 2026 · [Live design](https://docs.google.com/document/d/1cxn73kDT4AY99eUfBJTVo0aCNgqsDLEtkAsd6EKsGtc/edit) · Sections refer to the 699-line project snapshot. The live document's last modification preceded that snapshot. This is the first implementation pass. Every item below remains open for campaign release unless explicitly verified there.
+
+## What runs now
+
+| Area | Evidence and limits |
+|---|---|
+| Steam build 5845748 | Earlier game session displayed the Genesis title label, entered an isolated local save and detached. The original Steam launch lacked the label. Both sessions hit Windows heap error 0xC0000374. See Compatibility.md. |
+| Practice UI | Open Genesis.html in a desktop browser. Cycle a slot by selecting it again. Apply a valid draft, then open Practice. Choose A or B, strike, wait, pause or take a hit. Return to the well to edit. Practice is local and single-player. |
+| Loadout | Four typed slots, weapon or utility wildcard, duplicate rejection and separate affinity. Native tests exercise invalid locations, late combat and unlock changes. The test profile assumes a well and supplies a small unlock set. It never grants game abilities. |
+| Combat | A successful Edge strike applies a mark. Early hits restart Radiant. At three seconds the next eligible hit consumes it once for 4× base damage, interpreting 300% as additional damage. Native tests cover independent targets, paused time, unequip, expiry, reset and exact boundaries. Practice shows the charge, diamond, ready sound and burst. |
+| Practice progression | One refundable Quick Recovery point, a hidden spark above the blade on Seeker, and Traveler’s Bargain. Apply to remember the discovery and purchase in browser storage. The price is an example. The local profile keeps a previous copy and refuses to overwrite an incompatible save. |
+| Art | The offline practice blade is original placeholder artwork. Fire wisps, sparks, trail, gold countdown and purple veil are drawn on a browser canvas. The experimental game build instead targets the existing SwordRenderer on show, restores tint on hide or disable and skips unsupported shaders. No game assets exported. No live verification of color, particles or damage yet. |
+| Experimental DLL | Opt-in only. Reads the applied build, checks data, and uses the Edge affinity when the sword is slotted. Direct Sword, Bow and Hammer hits are candidates for target modifiers. Enemy damage attribution depends on the owner reference. Confirm both paths on the Steam build. Talent, shield, hotbar, Seeker and UI remain outside live gameplay. |
+
+### How to reproduce
+
+From the checkout root, build with `Expansion\build.cmd`. Run `GenesisTests.exe` from `Expansion\build\phase1\runtime`. Use **Export applied** in the HTML menu to save Genesis.json. In PowerShell, `.\Expansion\Play.ps1 -PrepareOnly -PracticeBuild "$HOME\Downloads\Genesis.json"` stages the experimental build without launching it. Adjust the export path if needed. Omit -PrepareOnly only to test in the staged game with a disposable local profile. Ordinary Play.ps1 retains its separate DLL. The practice build uses runtime\Practice\SandboxSaves. Do not sign into cloud profiles or use production saves. Leave the game's Steam launch options alone.
+
+### Provisional values
+
+The practice encounter starts with 100 health, two 200 HP targets, 10 outgoing and 12 incoming base damage. Ember and Umbral change both directions by +25% and −25% respectively for four seconds. The shield absorbs 20 for up to six seconds. Recovery changes from 500 to 450 ms. The shop preview discounts 100 to 90. These values support comparison and need tuning. Sentry and periodic hits are excluded until their seal rules are decided.
+
+## Next gates • §§8, 11
+
+- [ ] Resolve the shared shutdown defect. Recheck a normal exit, original Steam menus and progression, unmodified game fingerprints and save hashes. Verify the developer profile after failure, restart and removal.
+- [ ] Confirm sword shader properties, restore on combo interruption, death, unload, pooling, weapon swaps and cutscenes. Verify the damage resolver runs once per accepted hit, respects enemy identity, immunity, multi-hit attacks, menu pause, scene changes and owner attribution. Capture comparison frames on the same attack with and without affinity.
+- [ ] Move the menu into the game's Spirit Well and Glades flow. Query real location, unlocks and combat again at Apply. Implement atomic game bindings and recovery if a binding fails. Test remappable fourth action, keyboard, controller, focus, cancellation, aspect ratios, scaling and accessibility. Replace placeholder art with live previews of the original equipped models.
+- [ ] Finish launcher detection, folder picker, build and mod conflict checks, original/expansion choice, session handshake, stale launch recovery, diagnostics, package ownership, uninstall and offline testing. Add safe mode, per-system switches, structured logging, debug unlocks, encounter setups and status/resource visualization. Verify toolkit and dependency versions on updates.
+- [ ] Establish Steam user plus immutable campaign identity before game persistence. Handle empty slot reuse, copies, restores, corrupt files, rollback, migration, backup recovery and newer schemas. Store inventory, unlocks, loadouts, affinities, talent trees, Seeker, discoveries, quests, challenge tiers, clears, skull sets, claimed rewards and optional arena records. Validate temporary writes and replace atomically. Exclude active timers. Keep telemetry optional.
+- [ ] Unify browser and native catalogs and rules behind generated data or a shared implementation. The HTML embeds an initial catalog. Changes in skills.json currently affect native validation only. Add parity tests, durable IDs and end-to-end migration fixtures.
+
+## Build systems • §§1–4
+
+- [ ] Implement movement and energy consumption for Launch and momentum-preserving Blink. Cover all six affinities on each, including origin vs destination, delayed pulses, gusts, crystals, tempo extension, seals and Veil.
+- [ ] Implement six-second or capacity-limited Shield in game. Add Wind knockback, Fire ring, Frost crystals at two seconds and 35% slow, Lightning charge and decay, Radiant burst scaling 50–200%, Umbral retaliation. Implement mana regeneration aura and each elemental buff from §4.1.4.
+- [ ] Complete the following matrix. Only Ember, Radiant and Umbral Edge currently have experimental rules. All entries need final art, audio, live integration, acquisition, shared upgrades, interaction tests and balance.
+
+| Skill | Variants in §4.2.3 |
+|---|---|
+| Spirit Blade / Spirit Edge | Tempest Fang, Ember Edge, Umbral Edge, Radiant Edge |
+| Spirit Hammer / Spirit Smash | Ember Maul, Frost Hammer, Thunder Hammer, Radiant Hammer |
+| Spirit Arc | Tempest Arc, Ember Arc, Frost Arc, Radiant Arc |
+| Spike | Inferno Spike, Glacier Spike, Storm Spike, Umbral Spike |
+| Spirit Star | Tempest Star, Frost Star, Storm Star, Radiant Star |
+| Blaze | Wildfire Blaze, Frostburst Blaze, Stormburst Blaze, Umbral Blaze |
+| Sentry | Tempest Sentry, Ember Sentry, Frost Sentry, Storm Sentry |
+| Spirit Spear | Inferno Pike, Tempest Pike, Storm Pike, Radiant Pike |
+| Spirit Glaive | Frost Glaive, Blaze Glaive, Storm Glaive, Umbral Glaive |
+| Spirit Whip | Tempest Lash, Ember Lash, Frost Lash, Umbral Lash |
+
+- [ ] Implement per-skill trees for all weapons, utilities and movement. Add reliability, identity, affinity interactions and alternate capstones from §4.3. Test passive removal, both wildcard types, synergy windows, easier vs mastery patterns, shared vs per-skill points, progression sources and respec at the Talent Mirror.
+- [ ] Wire hidden rooms, lore, treasure, puzzles and discoveries to a distinct Seeker economy. Complete Echo Sense, Old Paths, Wisp Memory, Treasure Chain, Cartographer’s Patience, Map Sense, Treasure Instinct, Keystone Fortune, Traveler’s Bargain, Hazard Sense, Ancient Echoes. Validate discovery deduplication and lasting benefits across build swaps, death and reload.
+- [ ] Resolve §2’s ≤20% gain per patch against §4.4’s possible ~200% initial baseline. Measure clear times, incoming damage, energy, survival and resource use across builds before choosing targets.
+
+## World, encounters and delivery • §§5–7, 11.5
+
+- [ ] Genesis. Complete ten Glades side quests and NPC arcs. Implement Variant Forge recipes, costs and upgrades, Talent Mirror and rotating daily/weekly Quest Board. Prove one quest through forge unlock, guardian, first-clear reward, replay gate, clean retry and no duplicate reward. Build three guardians, two returning encounters, Remnant variants with new patterns and loot, and the first boss rush. Reconcile boss counts and patch placement with §§5–7.
+- [ ] Expand Luma Pools for Vorluk and water dash streams, Mouldwood for Silka and lantern arenas, and Windswept Wastes for Khati and the caravan escort. Give each a quest chain and readable phases.
+- [ ] Prove one original room with collision, camera, parallax, lighting, streaming, checkpoint restore, map, save and safe return before larger zones. Plan the environment authoring pipeline.
+- [ ] Echoes of Nibel. Return quest, Black Root Burrows puzzles and Gloom-Touched Spirit, Thornfelt gas and Great Hornback Beetle, cooled Mount Horu and Blazing Wolf. Add NPCs, lore routes, discoveries, variant wave 1 and boss remixes.
+- [ ] Crystalline Dawn. Crystal Caverns vertical traversal, prism puzzles, Shard-Titan Skora, talent extensions, variant wave 2, additional gauntlets, Skulls, remixes and crafting sinks.
+- [ ] Skybound. Skyreach Canopy traversal, aerial combat, Zephyrion the Stormroot, mobility trials, remixes, mastery records, leaderboard and final variants. Plan optional minor updates, cosmetics, quality-of-life changes and regression checks for older builds and rewards.
+- [ ] Design distinct Blazing Wolf, Frost Beetle, Storm Mora, Radiant Shriek Echo and Umbral Spider mastery fights. Add structured waves, pressure survival, boss interruptions and mobility trials. Tune Standard, Very Hard and optional Extreme runs without requiring a single build.
+- [ ] Hard Skulls include No Healing, Fragile Vessel, Withered Strikes, Swift Hunt, Relentless Tide, Glass Spirit, Shattered Focus, Forced Technique. Assist choices include Mending Light, Steady Pulse, Soften the Blow, Clear Mind, Mercy Window, Lighter Tide. Test combinations, separate assist and prestige records, scoring, tiered rewards, materials, cosmetics, badges, Seeker rewards and one-time claims.
+- [ ] Optional PvP requires a solo-scope decision. Prove movement sync, hit authority and disconnect recovery before 1v1, 3v3 and 6v6 capture the flag. Cover five-minute rounds, loadout lock, curated arenas, separate tuning, limited energy and healing, contested channelled pickups, guardians, persistent momentum, anti-stall rules, comeback routes, scoring, cosmetics and no PvE dependency.
+
+## Presentation and review • §§9–10
+
+- [ ] Keep original in-game weapon shapes, joints and timing. Attach trails, embers, impact bursts and readable target states. Cover Wind, Fire, Frost, Lightning, Radiant and Umbral across attacks, skills, hazards and encounters. Check foreground clarity, reduced motion and color-independent tells. Capture menus, equipment, impacts, states and motion for every visual review.
+- [ ] Build original encounter art, guardian and returning boss animations, arena kits and readable hazard telegraphs. Add icons, descriptions, respec confirmation, charge, tempo, seal and veil feedback, challenge and arena HUDs, wave pressure, modifiers, mastery and reward screens.
+- [ ] Produce elemental and combat sounds, boss themes, remix layers, gauntlet intensity and Skull cues. Finalize movesets, teach new combinations, playtest difficulty and synergy dominance, then organize closed alpha feedback and signup.
+
+## Verification record
+
+Native release build and GenesisTests passed. Browser checks exercised the 10 → 40 sequence, pause, profile reload, wildcard rejection, alternate utility, talent, Seeker claim and JSON export. The staged Umbral export passed native validation. DLL hashes and save paths differed across launch profiles. These checks do not prove live combat, controller behavior or a clean shutdown.

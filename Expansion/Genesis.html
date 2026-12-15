@@ -1,0 +1,1029 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Genesis • Spirit Well</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #e3f7ff;
+      background: #03101e;
+      font:
+        16px/1.5 "Segoe UI",
+        sans-serif;
+    }
+    main {
+      max-width: 1380px;
+      margin: auto;
+      padding: 3vh 5vw;
+    }
+    header,
+    nav,
+    footer,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header {
+      border-bottom: 1px solid #78dff548;
+      padding: 10px 0 22px;
+    }
+    h1,
+    h2,
+    h3 {
+      font-family: Georgia, serif;
+      font-weight: 400;
+      margin: 0;
+    }
+    h1 {
+      font-size: 29px;
+      letter-spacing: 8px;
+    }
+    h2 {
+      font-size: 40px;
+      line-height: 1.2;
+    }
+    h3 {
+      font-size: 24px;
+    }
+    small,
+    .tag {
+      font: bold 11px/1.5 "Segoe UI";
+      letter-spacing: 2.6px;
+      text-transform: uppercase;
+      color: #92cbd8;
+    }
+    button {
+      background: #08233588;
+      border: 1px solid #77c8dc50;
+      color: inherit;
+      padding: 12px 19px;
+      font: inherit;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    button:hover,
+    button:focus-visible,
+    button.on {
+      color: white;
+      border-color: #85fbff;
+      background: #17516a88;
+      box-shadow:
+        inset 0 0 30px #4cdfff26,
+        0 0 18px #3cebff13;
+    }
+    button:disabled {
+      opacity: 0.52;
+      cursor: default;
+    }
+    nav button {
+      background: none;
+      border-color: transparent;
+      padding: 9px 18px;
+    }
+    nav button.on {
+      box-shadow: none;
+      background: none;
+      border-color: transparent transparent #96fbff;
+      border-radius: 0;
+      color: #91f5ff;
+    }
+    #stage {
+      display: grid;
+      grid-template-columns: 27% 44% 29%;
+      align-items: center;
+      min-height: 570px;
+      padding: 4vh 0;
+    }
+    #space {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      width: 100%;
+      height: 100%;
+    }
+    #art {
+      width: 100%;
+      display: block;
+    }
+    #left,
+    #right {
+      display: grid;
+      gap: 13px;
+    }
+    #right {
+      padding-left: 12px;
+    }
+    #left button {
+      display: flex;
+      align-items: center;
+      text-align: left;
+      gap: 17px;
+      padding: 16px 12px;
+      width: 100%;
+    }
+    svg {
+      width: 40px;
+      height: 40px;
+      stroke: #9cefff;
+      fill: none;
+      stroke-width: 1.5;
+      filter: drop-shadow(0 0 5px #4edcfc);
+    }
+    #left b {
+      font: 21px Georgia;
+      display: block;
+      padding-top: 4px;
+    }
+    #left small {
+      font-size: 10px;
+    }
+    #left i {
+      margin-left: auto;
+      color: #8cd6e3;
+    }
+    #center {
+      text-align: center;
+    }
+    #center small {
+      color: #c6e8f6;
+    }
+    p {
+      margin: 0;
+      color: #bad1df;
+      line-height: 1.65;
+    }
+    #powers {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    #powers button {
+      padding: 9px 12px;
+      font-size: 14px;
+    }
+    #powers .on {
+      border-color: var(--tone);
+      color: var(--tone);
+      background: #091624;
+    }
+    #status {
+      color: #bfe8ec;
+      max-width: 44%;
+    }
+    .primary {
+      color: #06202b;
+      background: #94eded;
+      font-weight: 600;
+    }
+    .primary:hover {
+      color: white;
+    }
+    footer {
+      border-top: 1px solid #78dff548;
+      padding: 22px 0;
+      flex-wrap: wrap;
+    }
+    #actions {
+      display: flex;
+      gap: 10px;
+    }
+    #note {
+      color: #82aabd;
+      font-size: 13px;
+    }
+    hr {
+      width: 100%;
+      border: 0;
+      border-top: 1px solid #89c8e044;
+      margin: 4px 0;
+    }
+    .meter {
+      height: 5px;
+      width: 100%;
+      background: #28608366;
+    }
+    .meter div {
+      height: 100%;
+      background: #90e9f3;
+    }
+    .muted {
+      color: #9cbacb;
+      font-size: 14px;
+    }
+    @media (max-width: 940px) {
+      #stage {
+        grid-template-columns: 1fr 1fr;
+      }
+      #right {
+        grid-column: 1/-1;
+        padding: 20px 0;
+      }
+      header,
+      nav,
+      footer {
+        flex-wrap: wrap;
+      }
+      #status {
+        max-width: 100%;
+      }
+      nav button {
+        padding: 7px;
+      }
+      #actions {
+        flex-wrap: wrap;
+      }
+    }
+    @media (max-width: 600px) {
+      #stage {
+        display: block;
+      }
+      #left button {
+        padding: 8px;
+      }
+      #art {
+        max-width: 390px;
+        margin: auto;
+      }
+      h2 {
+        font-size: 31px;
+      }
+    }
+  </style>
+  <canvas id="space"></canvas>
+  <main>
+    <header>
+      <h1>GENESIS</h1>
+      <nav id="nav"></nav>
+      <small>Spirit Well &nbsp; / &nbsp; Practice</small>
+    </header>
+    <section id="stage">
+      <div id="left"></div>
+      <div id="center">
+        <canvas width="1040" height="960" id="art"></canvas
+        ><small id="caption"></small>
+      </div>
+      <div id="right"></div>
+    </section>
+    <footer>
+      <span id="status" role="status"
+        >Choose a slot to cycle skills. Apply to try your build.</span
+      >
+      <div id="actions"></div>
+    </footer>
+    <p id="note">
+      Local practice profile · The game experiment reads Edge affinity only. No
+      campaign saves are used.
+    </p>
+  </main>
+  <script>
+    const catalog = {
+      edge: {
+        name: "Spirit Edge",
+        type: "weapon",
+        available: true,
+      },
+      arc: {
+        name: "Spirit Arc",
+        type: "weapon",
+        available: true,
+      },
+      smash: {
+        name: "Spirit Smash",
+        type: "weapon",
+        available: true,
+      },
+      spike: {
+        name: "Spike",
+        type: "weapon",
+        available: false,
+      },
+      star: {
+        name: "Spirit Star",
+        type: "weapon",
+        available: false,
+      },
+      blaze: {
+        name: "Blaze",
+        type: "weapon",
+        available: false,
+      },
+      sentry: {
+        name: "Sentry",
+        type: "weapon",
+        available: false,
+      },
+      spear: {
+        name: "Spirit Spear",
+        type: "weapon",
+        available: false,
+      },
+      glaive: {
+        name: "Spirit Glaive",
+        type: "weapon",
+        available: false,
+      },
+      whip: {
+        name: "Spirit Whip",
+        type: "weapon",
+        available: false,
+      },
+      shield: {
+        name: "Elemental Shield",
+        type: "utility",
+        available: true,
+      },
+      regen: {
+        name: "Regeneration",
+        type: "utility",
+        available: true,
+      },
+      launch: {
+        name: "Launch",
+        type: "movement",
+        available: true,
+      },
+      blink: {
+        name: "Blink",
+        type: "movement",
+        available: true,
+      },
+    };
+    const $ = (id) => document.getElementById(id);
+    const tones = { ember: "#ffac60", radiant: "#ffe390", umbral: "#cc9aff" };
+    const names = {
+      ember: "Ember Edge",
+      radiant: "Radiant Edge",
+      umbral: "Umbral Edge",
+    };
+    const descriptions = {
+      ember:
+        "Ember Frenzy makes a foe more dangerous and more vulnerable. Keep attacking to refresh it.",
+      radiant:
+        "Leave the seal undisturbed for three seconds. The next hit breaks it for four times the damage. An early hit restarts the wait.",
+      umbral:
+        "Withering Veil weakens an enemy’s attacks but also softens your follow-up hits. Use it to buy time.",
+    };
+    const defaults = {
+      schema: 1,
+      slots: ["edge", "shield", "launch", "arc"],
+      affinity: "ember",
+      recovery: false,
+      claimed: [],
+      bargain: false,
+    };
+    const key = "genesis.practice.1";
+    function validate(b) {
+      if (
+        !b ||
+        b.schema !== 1 ||
+        !Array.isArray(b.slots) ||
+        b.slots.length !== 4 ||
+        !Object.hasOwn(tones, b.affinity) ||
+        typeof b.recovery !== "boolean" ||
+        typeof b.bargain !== "boolean" ||
+        !Array.isArray(b.claimed) ||
+        b.claimed.length > 1 ||
+        b.claimed.some((i) => i !== "well.spark") ||
+        (b.bargain && !b.claimed.length)
+      )
+        return "Unknown profile.";
+      for (let i = 0; i < 4; i++) {
+        let s = catalog[b.slots[i]];
+        if (!s?.available) return "This skill is locked.";
+        if (i === 3 && !["weapon", "utility"].includes(s.type))
+          return "Movement cannot occupy the wildcard. Choose a weapon or utility.";
+        if (i < 3 && s.type !== ["weapon", "utility", "movement"][i])
+          return "Wrong slot type.";
+      }
+      if (new Set(b.slots).size < 4) return "Choose four different skills.";
+      return "";
+    }
+    let audio;
+    function chime() {
+      if (!audio) return;
+      let o = audio.createOscillator(),
+        v = audio.createGain(),
+        t = audio.currentTime;
+      o.frequency.value = 880;
+      o.frequency.setValueAtTime(1320, t + 0.09);
+      v.gain.setValueAtTime(0.035, t);
+      v.gain.exponentialRampToValueAtTime(0.0001, t + 0.56);
+      o.connect(v).connect(audio.destination);
+      o.start();
+      o.stop(t + 0.6);
+    }
+    let active = structuredClone(defaults),
+      writable = true;
+    try {
+      let raw = localStorage.getItem(key);
+      if (raw) {
+        let b = JSON.parse(raw);
+        if (validate(b)) throw Error();
+        active = b;
+      }
+    } catch {
+      writable = false;
+    }
+    let draft = structuredClone(active),
+      tab = "Loadout",
+      slot = 0,
+      now = 0,
+      paused = false,
+      hitTime = -100,
+      cool = 0,
+      targets = [],
+      shield = 0,
+      barrier = 0,
+      health = 100,
+      flash = -100,
+      which = 0;
+    function reset() {
+      targets = [0, 1].map(() => ({ hp: 200, mark: null, notified: false }));
+      health = 100;
+      shield = 0;
+      barrier = 0;
+      cool = 0;
+      paused = false;
+      hitTime = -100;
+      flash = -100;
+    }
+    reset();
+    function say(s) {
+      $("status").textContent = s;
+    }
+    function apply() {
+      const error = validate(draft);
+      if (error || tab === "Practice") {
+        say(error || "Leave practice before switching.");
+        return;
+      }
+      if (writable)
+        try {
+          let json = JSON.stringify(draft);
+          localStorage.setItem(key + ".tmp", json);
+          let check = localStorage.getItem(key + ".tmp");
+          if (check !== json || validate(JSON.parse(check))) throw Error();
+          localStorage.setItem(key + ".backup", JSON.stringify(active));
+          localStorage.setItem(key, json);
+          localStorage.removeItem(key + ".tmp");
+        } catch {
+          writable = false;
+        }
+      active = structuredClone(draft);
+      reset();
+      drawUI();
+      say(
+        writable
+          ? "Build applied to this local practice profile."
+          : "Session only. Existing profile storage is unavailable or incompatible.",
+      );
+    }
+    function save() {
+      let { schema, slots, affinity, recovery } = active;
+      let a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify({ schema, slots, affinity, recovery })], {
+          type: "application/json",
+        }),
+      );
+      a.download = "Genesis.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      say(
+        "Exported the applied build. Only Edge effects are wired to the experimental game module.",
+      );
+    }
+    const icons = [
+      "M7 34L31 5L35 4L34 11L10 34M6 22Q13 24 18 34M4 36L12 28",
+      "M20 3Q27 10 35 9Q35 28 20 37Q5 28 5 9Q13 10 20 3ZM20 10L25 19L20 29L15 19Z",
+      "M6 34Q8 14 29 6L34 5L32 10Q25 30 6 34L25 14M13 18L6 19M23 27L22 34",
+      "M6 6Q29 5 34 34L6 6ZM6 34L32 8L24 9M32 8L31 16",
+    ];
+    const labels = ["Primary weapon", "Utility shard", "Movement", "Wildcard"];
+    function btn(el, title, action, on = false) {
+      let b = document.createElement("button");
+      b.innerHTML = title;
+      b.onclick = action;
+      if (on) b.className = "on";
+      el.append(b);
+      return b;
+    }
+    function navigate(t) {
+      tab = t;
+      reset();
+      drawUI();
+      say(
+        t === "Practice"
+          ? "Use the applied build. Change tabs to leave the encounter."
+          : "Changes take effect when you apply your build.",
+      );
+    }
+    function cycle(i) {
+      if (slot === i) {
+        let list = Object.keys(catalog).filter(
+          (id) =>
+            catalog[id].available &&
+            (i === 3 ||
+              catalog[id].type === ["weapon", "utility", "movement"][i]),
+        );
+        draft.slots[i] = list[(list.indexOf(draft.slots[i]) + 1) % list.length];
+      }
+      slot = i;
+      drawUI();
+      say(validate(draft) || "Select this slot again to cycle through skills.");
+    }
+    function drawUI() {
+      let l = $("left"),
+        r = $("right"),
+        a = $("actions"),
+        n = $("nav");
+      l.innerHTML = r.innerHTML = a.innerHTML = n.innerHTML = "";
+      let b = tab === "Practice" ? active : draft,
+        k = b.affinity;
+      document.body.style.setProperty("--tone", tones[k]);
+      for (let t of ["Loadout", "Talents", "Seeker", "Practice"])
+        btn(n, t, () => navigate(t), t === tab);
+      $("caption").textContent =
+        tab === "Practice"
+          ? "Target " + (which ? "B" : "A") + "   /   " + names[k]
+          : "Spirit Edge   /   affinity preview";
+      if (tab === "Loadout") {
+        l.innerHTML = "<small>Equipped skills &nbsp; / &nbsp; Draft</small>";
+        b.slots.forEach((id, i) =>
+          btn(
+            l,
+            '<svg viewBox="0 0 40 40"><path d="' +
+              icons[i] +
+              '"/></svg><span><small>' +
+              labels[i] +
+              "</small><b>" +
+              catalog[id].name +
+              "</b></span><i>›</i>",
+            () => cycle(i),
+            i === slot,
+          ),
+        );
+        r.innerHTML =
+          '<small style="color:var(--tone)">Blade affinity</small><h2>' +
+          names[k] +
+          '</h2><div id="powers"></div><p>' +
+          descriptions[k] +
+          "</p><hr><small>" +
+          {
+            ember: "Ember Frenzy",
+            radiant: "Luminous Seal",
+            umbral: "Withering Veil",
+          }[k] +
+          "</small><h3>" +
+          {
+            ember: "+25% dealt & taken",
+            radiant: "×4 on release",
+            umbral: "−25% dealt & taken",
+          }[k] +
+          '</h3><span class="muted">' +
+          (!b.slots.includes("edge")
+            ? "Inactive until Spirit Edge is equipped."
+            : k === "radiant"
+              ? "3 seconds uninterrupted"
+              : "4 seconds · provisional tuning") +
+          "</span>";
+        for (let x in names)
+          btn(
+            $("powers"),
+            names[x].split(" ")[0],
+            () => {
+              draft.affinity = x;
+              drawUI();
+              say("Previewing " + names[x] + ". Apply to equip.");
+            },
+            x === k,
+          );
+      } else if (tab === "Talents") {
+        l.innerHTML =
+          "<small>Spirit Edge &nbsp; / &nbsp; Tier 1</small><h2>Quick recovery</h2><p>Recover 10% faster between strikes while Spirit Edge occupies either weapon slot.</p>";
+        btn(
+          l,
+          b.recovery ? "Refund point" : "Spend 1 point",
+          () => {
+            b.recovery = !b.recovery;
+            drawUI();
+          },
+          b.recovery,
+        );
+        r.innerHTML =
+          "<small>Talent Mirror</small><h3>" +
+          (b.recovery ? 0 : 1) +
+          " combat point left</h3><p>Affinity choices are independent of talents. Removing the blade suspends its passive and keeps the allocation.</p><hr><small>Recovery time</small><h2>" +
+          (b.recovery && b.slots.includes("edge") ? "450" : "500") +
+          " ms</h2>";
+      } else if (tab === "Seeker") {
+        $("caption").textContent = "Look for a spark above the blade";
+        l.innerHTML =
+          "<small>Exploration</small><h2>Seeker</h2><h3>" +
+          (b.claimed.length - Number(b.bargain)) +
+          " unspent point</h3><p>" +
+          (b.claimed.length
+            ? "The hidden spark has been claimed."
+            : "Find the hidden spark in this well. Select it to earn a point.") +
+          "</p>";
+        r.innerHTML =
+          "<small>Permanent discovery</small><h2>Traveler’s Bargain</h2><p>Reduce practice vendor prices by 10% across every build.</p><hr><small>Example price</small><h3>" +
+          (b.bargain ? 90 : 100) +
+          " Spirit Light</h3>";
+        btn(
+          r,
+          b.bargain ? "Learned" : "Spend 1 Seeker point",
+          () => {
+            b.bargain = true;
+            drawUI();
+          },
+          b.bargain,
+        ).disabled = b.bargain || !b.claimed.length;
+      } else {
+        l.innerHTML = "<small>Training targets</small>";
+        targets.forEach((t, i) =>
+          btn(
+            l,
+            "<span><small>Target " +
+              (i ? "B" : "A") +
+              '</small><b id="hp' +
+              i +
+              '"></b></span>',
+            () => {
+              which = i;
+              drawUI();
+            },
+            i === which,
+          ),
+        );
+        btn(l, paused ? "Resume" : "Pause", () => {
+          paused = !paused;
+          drawUI();
+        });
+        r.innerHTML =
+          '<small>Practice encounter</small><h2 id="effect"></h2><div class="meter"><div id="bar"></div></div><p id="life"></p>';
+        btn(r, "Strike &nbsp; · &nbsp; 10 base", strike);
+        btn(r, "Take hit &nbsp; · &nbsp; 12 base", take);
+        if (active.slots.includes("shield"))
+          btn(r, "Raise shield", () => {
+            if (!paused && health > 0 && !barrier) {
+              shield = now + 6;
+              barrier = 20;
+            }
+          });
+        btn(a, "Reset encounter", () => {
+          reset();
+          drawUI();
+          say("Both targets restored.");
+        });
+        btn(a, "Return to well", () => navigate("Loadout"));
+        update();
+        return;
+      }
+      btn(a, "Revert", () => {
+        draft = structuredClone(active);
+        drawUI();
+        say("Restored the applied build.");
+      });
+      btn(a, "Export applied", save);
+      btn(a, "Apply build", apply).className = "primary";
+    }
+    function state(t) {
+      if (t.hp <= 0) return "Defeated";
+      if (t.mark === null) return "Unmarked";
+      let age = now - t.mark;
+      if (active.affinity === "radiant")
+        return age >= 3 ? "Seal ready" : (3 - age).toFixed(1) + "s to seal";
+      return active.affinity === "ember" ? "Frenzy" : "Veiled";
+    }
+    function factor(t) {
+      return t.mark === null
+        ? 1
+        : active.affinity === "ember"
+          ? 1.25
+          : active.affinity === "umbral"
+            ? 0.75
+            : 1;
+    }
+    function strike() {
+      if (!audio && window.AudioContext) audio = new AudioContext();
+      let t = targets[which];
+      if (!active.slots.includes("edge")) {
+        say(
+          "Equip Spirit Edge in the primary or wildcard slot to test this blade.",
+        );
+        return;
+      }
+      if (paused || now < cool || !health || !t.hp) return;
+      const edge = active.slots.includes("edge"),
+        burst = state(t) === "Seal ready";
+      let dmg = 10 * (burst ? 4 : factor(t));
+      t.hp = Math.max(0, t.hp - dmg);
+      hitTime = now;
+      cool = now + (edge && active.recovery ? 0.45 : 0.5);
+      t.notified = false;
+      t.mark = edge && !burst && t.hp ? now : null;
+      if (burst) flash = now;
+      say(
+        (burst ? "Seal released. " : "") +
+          dmg +
+          " damage to target " +
+          (which ? "B" : "A") +
+          ".",
+      );
+    }
+    function take() {
+      let t = targets[which];
+      if (paused || !t.hp || !health) return;
+      let dmg = 12 * factor(t),
+        block = Math.min(barrier, dmg);
+      barrier -= block;
+      health = Math.max(0, health - dmg + block);
+      if (!health) targets.forEach((x) => (x.mark = null));
+      say(
+        health
+          ? dmg - block + " damage taken."
+          : "Defeated. Reset to try again.",
+      );
+    }
+    function update() {
+      targets.forEach((t, i) => {
+        if (state(t) === "Seal ready" && !t.notified) {
+          t.notified = true;
+          chime();
+        }
+        if (
+          t.mark !== null &&
+          active.affinity !== "radiant" &&
+          now - t.mark >= 4
+        )
+          t.mark = null;
+        $("hp" + i).textContent = t.hp + " HP · " + state(t);
+      });
+      let t = targets[which];
+      if (now >= shield) barrier = 0;
+      $("life").textContent =
+        health +
+        " health · " +
+        barrier +
+        " barrier" +
+        (barrier ? " (" + (shield - now).toFixed(1) + "s)" : "");
+      $("effect").textContent = paused ? "Paused" : state(t);
+      $("bar").style.width =
+        (t.mark !== null
+          ? Math.min(
+              100,
+              ((now - t.mark) * 100) / (active.affinity === "radiant" ? 3 : 4),
+            )
+          : 0) + "%";
+    }
+    $("art").onclick = (e) => {
+      let r = e.target.getBoundingClientRect();
+      if (
+        tab === "Seeker" &&
+        !draft.claimed.length &&
+        Math.hypot(
+          ((e.clientX - r.left) * 520) / r.width - 165,
+          ((e.clientY - r.top) * 480) / r.height - 100,
+        ) < 25
+      ) {
+        draft.claimed.push("well.spark");
+        drawUI();
+        say("Hidden spark found. Apply to keep the discovery.");
+      }
+    };
+    const tau = Math.PI * 2,
+      S = Math.sin,
+      C = Math.cos;
+    let seed = 18;
+    function random() {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    }
+    function glow(c, x, y, r, col, alpha) {
+      let g = c.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, col);
+      g.addColorStop(1, col + "00");
+      c.globalAlpha = alpha;
+      c.fillStyle = g;
+      c.fillRect(x - r, y - r, r * 2, r * 2);
+      c.globalAlpha = 1;
+    }
+    function sky() {
+      let e = $("space"),
+        w = (e.width = innerWidth),
+        h = (e.height = innerHeight),
+        c = e.getContext("2d");
+      seed = 18;
+      let g = c.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#030f1f");
+      g.addColorStop(0.64, "#092a40");
+      g.addColorStop(1, "#030c18");
+      c.fillStyle = g;
+      c.fillRect(0, 0, w, h);
+      glow(c, w * 0.48, h * 0.49, h * 0.7, "#128aa5", 0.25);
+      for (let i = 0; i < 500; i++) {
+        let x = random() * w,
+          y = random() * h,
+          s = random();
+        glow(c, x, y, s * 2 + 0.6, "#a4faff", s * 0.55);
+      }
+      for (let j = 0; j < 4; j++) {
+        c.beginPath();
+        c.moveTo(0, h);
+        for (let x = 0; x < w + 10; x += 7) {
+          let y =
+            h *
+            (0.77 +
+              0.065 * j -
+              0.14 * Math.abs((2 * x) / w - 1) +
+              0.057 * S(x / 84 + j) +
+              0.024 * S(x / 24 + j) -
+              random() * 0.044);
+          c.lineTo(x, y);
+          if (random() < 0.18) {
+            c.lineTo(x + 2, y - random() * h * 0.12);
+            c.lineTo(x + 4, y);
+          }
+        }
+        c.lineTo(w, h);
+        c.fillStyle = ["#06223777", "#051b2b99", "#041424cc", "#020c19"][j];
+        c.fill();
+      }
+    }
+    const c = $("art").getContext("2d");
+    c.scale(2, 2);
+    function path(d, fill, stroke, width = 1) {
+      let p = new Path2D(d);
+      if (fill) {
+        c.fillStyle = fill;
+        c.fill(p);
+      }
+      if (stroke) {
+        c.strokeStyle = stroke;
+        c.lineWidth = width;
+        c.stroke(p);
+      }
+    }
+    function ring(r, col, a = 0, b = tau, w = 1) {
+      c.beginPath();
+      c.arc(0, 0, r, a, b);
+      c.strokeStyle = col;
+      c.lineWidth = w;
+      c.stroke();
+    }
+    function star(x, y, r, col) {
+      c.save();
+      c.translate(x, y);
+      c.scale(r, r);
+      path(
+        "M0 -1 Q.06 -.08 .7 0 Q.06 .08 0 1 Q-.06 .08 -.7 0 Q-.06 -.08 0 -1",
+        col,
+      );
+      c.restore();
+    }
+    function paint(t) {
+      let fight = tab === "Practice",
+        b = fight ? active : draft,
+        k = b.affinity,
+        col = tones[k],
+        fire = k === "ember",
+        light = k === "radiant",
+        deep = fire ? "#f33105" : light ? "#e4ad27" : "#8724fb";
+      c.clearRect(0, 0, 520, 480);
+      c.save();
+      c.translate(260, 240);
+      seed = 32;
+      glow(c, 0, 0, 236, deep, 0.17);
+      ring(197, "#95cdee30");
+      ring(183, "#b4e8ff20");
+      for (let i = 0; i < 12; i++) {
+        c.rotate(tau / 12);
+        ring(191, col + "70", 0.04, 0.47);
+        star(0, 191, i % 3 ? 5 : 12, col);
+      }
+      c.globalCompositeOperation = "lighter";
+      for (let i = 0; i < 90; i++) {
+        let a = random() * tau + t * 0.09,
+          r = 80 + random() * 132;
+        glow(c, r * S(a), r * C(a), random() * 3 + 1, col, random() * 0.6);
+      }
+      let age = t - hitTime,
+        swing = fight && age < 0.46 ? Math.sin((age / 0.46) * Math.PI) : 0;
+      c.rotate(0.68 + swing * 1.65);
+      c.translate(0, S(t * 1.8) * 4);
+      if (swing) {
+        for (let i = 0; i < 36; i++)
+          ring(131 + i, col + "25", -1.6 - swing * 1.55, -1.55, 2);
+      }
+      for (let y = -130; y < 86; y += 26) glow(c, 0, y, 76, deep, 0.35);
+      for (let i = 0; i < 44; i++) {
+        let x = (i % 2 ? 1 : -1) * (6 + random() * 9),
+          y = 85 - random() * 209,
+          a = t * (fire ? 6 : 3) + i,
+          l = (fire ? 36 : 20) + S(a) * 14 + random() * 22,
+          d = (x > 0 ? 1 : -1) * (9 + random() * 22);
+        c.save();
+        c.translate(x, y);
+        c.scale(1, 0.95);
+        c.globalAlpha = 0.38 + 0.21 * S(a);
+        c.beginPath();
+        c.moveTo(0, 15);
+        c.bezierCurveTo(d * 1.6, -7, d * 0.1, -l * 0.5, d + S(a) * 15, -l);
+        c.bezierCurveTo(d * 0.9, -l * 0.36, 0, -12, 0, 15);
+        c.fillStyle = deep;
+        c.fill();
+        c.restore();
+      }
+      for (let i = 0; i < 135; i++) {
+        let f = (random() + t * (0.24 + random() * 0.42)) % 1,
+          x = (random() - 0.5) * 72 * (0.4 + f * 2) + S(t * 4 + i) * 7,
+          y = 110 - random() * 210 - f * 104;
+        glow(c, x, y, 3 + random() * 6, deep, 0.74 * (1 - f));
+        star(x, y, (1 - f) * (random() * 6 + 1), col);
+      }
+      c.globalCompositeOperation = "source-over";
+      c.shadowColor = deep;
+      c.shadowBlur = 22;
+      path(
+        "M0 -181 Q-5 -149 -24 -111 L-14 -118 Q-32 -40 -11 72 L-21 94 L0 117 L22 94 L10 71 Q30 -42 12 -111 L19 -98 Z",
+        deep,
+        col,
+        2,
+      );
+      path(
+        "M0 -177 Q-19 -75 -9 63 L0 97 L9 59 Q21 -60 0 -177",
+        col,
+        "#fff7c0",
+        2,
+      );
+      path("M0 -160 L-4 40 L0 81 L5 16 Z", "#ffffef");
+      path("M-6 95 L-7 157 L0 180 L7 157 L6 95 Z", "#0b1c2a", col, 2);
+      for (let i = 0; i < 6; i++)
+        path("M-6 " + (115 + i * 7) + "l12 -6", null, col, 1.3);
+      path(
+        "M0 117 Q-31 94 -69 73 Q-48 79 -39 72 Q-24 93 -10 85 L0 60 L11 85 Q27 91 40 71 Q46 78 69 73 Q26 99 0 117Z",
+        "#152337",
+        col,
+        2,
+      );
+      path("M0 67L14 95L0 119L-14 95Z", deep, "#ffeebc", 2);
+      star(0, 94, 20, "#fffbea");
+      star(0, 166, 10, col);
+      c.shadowBlur = 0;
+      c.restore();
+      if (tab === "Seeker" && !draft.claimed.length) {
+        glow(c, 165, 100, 26, "#a3ffff", 0.8);
+        star(165, 100, 13 + 5 * S(t * 4), "white");
+      }
+      if (fight) {
+        c.save();
+        c.translate(260, 240);
+        if (barrier) ring(211, "#7ffbff", 0, (tau * (shield - t)) / 6, 3);
+        let m = targets[which].mark;
+        if (m !== null && light) {
+          let f = Math.min(1, (now - m) / 3);
+          glow(c, 0, 0, 104, "#0c1726", 1);
+          ring(72, "#ffec93", -tau / 4, -tau / 4 + tau * f, 4);
+          if (f === 1) {
+            for (let i = 0; i < 8; i++) {
+              c.rotate(tau / 8);
+              star(0, 72, 17 + S(t * 7) * 4, "#fff7ba");
+            }
+            path("M0 -56L42 0L0 56L-42 0Z", "#614e15bb", "#fffeac", 3);
+            star(0, 0, 45, "#ffffea");
+          }
+        }
+        let dt = now - flash;
+        if (dt < 0.55) {
+          c.globalAlpha = 1 - dt / 0.55;
+          for (let i = 0; i < 28; i++) {
+            c.rotate(tau / 28);
+            star(0, 60 + dt * 290, 20, "#fff8bd");
+          }
+        }
+        c.restore();
+      }
+    }
+    let last = performance.now();
+    function loop(ms) {
+      if (!paused) now += Math.min(0.1, (ms - last) / 1000);
+      last = ms;
+      if (tab === "Practice") update();
+      paint(now);
+      requestAnimationFrame(loop);
+    }
+    window.onresize = sky;
+    sky();
+    drawUI();
+    requestAnimationFrame(loop);
+  </script>
+</html>

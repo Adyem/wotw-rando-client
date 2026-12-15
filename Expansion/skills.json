@@ -1,0 +1,72 @@
+{
+  "edge": {
+    "name": "Spirit Edge",
+    "type": "weapon",
+    "available": true
+  },
+  "arc": {
+    "name": "Spirit Arc",
+    "type": "weapon",
+    "available": true
+  },
+  "smash": {
+    "name": "Spirit Smash",
+    "type": "weapon",
+    "available": true
+  },
+  "spike": {
+    "name": "Spike",
+    "type": "weapon",
+    "available": false
+  },
+  "star": {
+    "name": "Spirit Star",
+    "type": "weapon",
+    "available": false
+  },
+  "blaze": {
+    "name": "Blaze",
+    "type": "weapon",
+    "available": false
+  },
+  "sentry": {
+    "name": "Sentry",
+    "type": "weapon",
+    "available": false
+  },
+  "spear": {
+    "name": "Spirit Spear",
+    "type": "weapon",
+    "available": false
+  },
+  "glaive": {
+    "name": "Spirit Glaive",
+    "type": "weapon",
+    "available": false
+  },
+  "whip": {
+    "name": "Spirit Whip",
+    "type": "weapon",
+    "available": false
+  },
+  "shield": {
+    "name": "Elemental Shield",
+    "type": "utility",
+    "available": true
+  },
+  "regen": {
+    "name": "Regeneration",
+    "type": "utility",
+    "available": true
+  },
+  "launch": {
+    "name": "Launch",
+    "type": "movement",
+    "available": true
+  },
+  "blink": {
+    "name": "Blink",
+    "type": "movement",
+    "available": true
+  }
+}
