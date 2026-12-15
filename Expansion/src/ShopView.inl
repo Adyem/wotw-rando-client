@@ -10,21 +10,18 @@
             }
             int cost=0;
             if(shopTab==0){
-                cost=Forge::lesson(talents.shop);
-                U::GUIStyle::set_fontSize(style,22);
-                label(60,163,"Combat training",white);
-                U::GUIStyle::set_fontSize(style,15);
-                label(60,214,"Each lesson grants one shared point.",dim);
-                label(60,251,"Spend it on Weapons, Utility or Movement.",dim);
-                label(60,309,std::format("{} of 8 lessons learned",talents.shop),gold);
+                cost=Forge::lesson(shopRow);
                 for(int i=0;i<8;i++){
-                    float x=60+i*49;
-                    rect(x,353,42,5,i<talents.shop?jade:i==talents.shop?gold:dim);
+                    float y=133+i*45;
+                    if(i==shopRow)rect(57,y,444,40,{.04f,.28f,.38f,1});
+                    label(72,y+7,genesis::lessons[i].name,i==shopRow?white:dim);
+                    label(338,y+7,talents.trained(i)?"Learned":std::format("{} Light",Forge::lesson(i)),talents.trained(i)?jade:gold);
                 }
-                label(555,165,"NEXT LESSON",cyan);
-                label(555,210,cost?std::format("{} Spirit Light",cost):"All lessons learned",gold);
-                label(555,255,std::format("{} shared points available",talents.unspent()),white);
-                label(555,295,"Each skill branch allows five points.",dim);
+                label(543,158,genesis::treeNames[shopRow],cyan);
+                label(543,220,genesis::lessons[shopRow].tip,white);
+                label(543,275,"Active while its talent is selected.",dim);
+                label(543,333,talents.has(shopRow,talents.lessonNode(shopRow))?"Talent selected":"Talent currently unselected",gold);
+                label(543,404,std::format("{} of 22 map points found",talents.budget()),dim);
             }else{
                 int w=shopTab-1;
                 for(int i=0;i<5;i++){

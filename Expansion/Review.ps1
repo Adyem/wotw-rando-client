@@ -1,5 +1,6 @@
-param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck)
+param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck)
 if($ShopCheck){$TalentCheck=$true}
+if($SetupCheck -and ($TalentCheck -or $Retry)){throw 'Run the empty slot check separately.'}
 $ErrorActionPreference='Stop'
 $root=Join-Path $PSScriptRoot 'build\phase1\runtime'
 $id='review-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')
@@ -42,6 +43,7 @@ $hash | Set-Content "$run\source.sha256"
 Set-Content "$run\review.flag" $id
 if($TalentCheck){Set-Content "$run\talent.flag" 'recast and menu'}
 if($ShopCheck){Set-Content "$run\shop.flag" "shop"}
+if($SetupCheck){Set-Content "$run\setup.flag" 'empty slot'}
 if($Retry){Set-Content "$run\retry.flag" 'air5 and enemies'}
 Write-Output "Run $run"
 $old=$env:GENESIS_REVIEW
@@ -120,6 +122,11 @@ Copy-Item -LiteralPath $file.FullName -Destination "$run\review.mp4"
 if((Get-FileHash -LiteralPath $source).Hash -ne $hash){throw 'Practice source changed during this run.'}
 Write-Output "ShadowPlay original $($file.FullName)"
 Write-Output "Video $run\review.mp4  ($seconds seconds)"
+if($SetupCheck){
+    if((Get-Content "$run\done.txt") -ne 'setup passed' -or !(Test-Path "$run\Campaign.png") -or (Test-Path "$run\SandboxSaves\saveFile1.uberstate")){throw 'Campaign check failed'}
+    Write-Output 'Campaign settings opened and cancelled without creating a save.'
+    return
+}
 if($TalentCheck){
     Get-Content "$run\timeline.csv"
     if(@(Import-Csv "$run\timeline.csv" | Where-Object event -eq 'heal-complete').Count -ne 2){throw 'Recast failed'}

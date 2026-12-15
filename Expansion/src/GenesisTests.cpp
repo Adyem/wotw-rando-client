@@ -1,3 +1,4 @@
+#include "Campaign.h"
 #include "Forge.h"
 #include "Talents.h"
 #include "Genesis.h"
@@ -18,6 +19,31 @@ int main(int argc, char** argv) {
             CHECK(review::press(take,take.strikes-1,review::duration(take)-1));
         }else if(i<31) CHECK(take.recovery==i-25);
         else CHECK(take.enemy && take.affinity==i-31);
+    }
+    Campaign setup;
+    setup.row=3;setup.move(1);CHECK(setup.row==7);
+    setup.row=1;setup.adjust(1);CHECK(setup.shuffle);
+    setup.row=0;setup.adjust(-1);CHECK(setup.difficulty==0);
+    for(int page=1;page<=4;page++){
+        setup.page=page;
+        for(int i=0;i<setup.count();i++){setup.option=i;setup.configure(1);}
+    }
+    CHECK(setup.logic==1 && setup.doors && setup.trick.back() && setup.header.back() && setup.preset.back());
+    setup.editing=true;setup.seed=0;setup.adjust(-1);CHECK(setup.seed==900000000);
+    setup.digit=8;setup.adjust(1);CHECK(setup.seed==900000001);
+    CHECK(siteAt(0,0)==-1 && drops(42)!=drops(43));
+    for(unsigned seed:{0u,42u,999999999u}){
+        auto loot=drops(seed);
+        CHECK(loot==drops(seed));
+        unsigned found=0;
+        for(int i=0;i<int(loot.size());i++){
+            CHECK(siteAt(sites[i].x,sites[i].y)==i);
+            if(!loot[i])continue;
+            CHECK(loot[i]>0 && loot[i]<=20);
+            unsigned mask=1u<<(loot[i]-1);
+            CHECK(!(mask&found));found|=mask;
+        }
+        CHECK(found==0xfffff);
     }
     Forge forge;
     CHECK(forge.valid() && Forge::lesson(8)==0 && Forge::lesson(7)==450);
@@ -44,21 +70,29 @@ int main(int argc, char** argv) {
     points.enabled=true;
     CHECK(!points.toggle(0,0));
     for(int id=0;id<22;++id)points.pickups.insert(id);
-    points.shop=8;
-    CHECK(points.unspent()==30 && !points.toggle(0,4));
-    for(int i=0;i<6;i++){
+    points.upgrades=255;
+    CHECK(!points.nextBuild());
+    CHECK(points.unspent()==22 && !points.toggle(0,4));
+    for(int i=0;i<5;i++){
         for(int node:{0,4,8,12})CHECK(points.toggle(i,node));
         CHECK(!points.toggle(i,13) && !points.toggle(i,4));
-        CHECK(points.toggle(i,1) && !points.toggle(i,2));
+        if(i<2)CHECK(points.toggle(i,1) && !points.toggle(i,2));
     }
     CHECK(points.unspent()==0 && points.valid());
     CHECK(!points.toggle(7,0));
     points.discoveries={"a","b","c"};
     CHECK(points.toggle(7,0) && !points.toggle(7,1) && points.unspent()==0);
     points.shrines={"one","two","three","four","five"};
-    CHECK(points.unspent()==5 && points.seekerFree()==0);
-    for(int id:{0,1,4,8,12})CHECK(points.toggle(6,id));
-    CHECK(points.unspent()==0 && points.budget()==35 && points.valid());
+    CHECK(points.unspent()==0 && points.seekerFree()==0 && points.budget()==22);
+    CHECK(!points.toggle(6,0));
+    auto initial=points.selected;
+    for(int i=1;i<=5;i++){
+        CHECK(points.nextBuild() && points.profile==i && points.unspent()==22);
+        CHECK(points.toggle(6,0) && points.unspent()==21 && points.has(7,0) && points.valid());
+    }
+    CHECK(points.nextBuild() && points.profile==0 && points.selected==initial && points.valid());
+    CHECK(points.contact(0,{.3f},false).energy>=.1f);
+    points.upgrades=0;
     CHECK(points.contact(0,{.3f},false).stun>.25f);
     CHECK(points.contact(1,{},false).stun>.4f);
     CHECK(points.contact(2,{},false).force==2);

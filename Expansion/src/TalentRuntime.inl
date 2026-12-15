@@ -1,6 +1,12 @@
     genesis::Talents talents;
     using Forge=genesis::Forge;
     Forge forge;
+    std::string foundVariant;
+    float foundUntil=0,combatUntil=0;
+    void announce(const std::string& message){
+        foundVariant=message;foundUntil=U::Time::get_unscaledTime()+4;
+        modloader::info("Genesis",message);
+    }
     bool restoreGear=false;
     void change(int index);
     int talentTree=0,talentNode=0;
@@ -20,9 +26,9 @@
     bool save_talents(){
         if(talentFile.empty() || !talents.valid() || !forge.valid())return false;
         try{
-            genesis::Json data={{"schema",3},{"elements",forge.enabled},{"randomized",forge.randomized},
+            genesis::Json data={{"schema",5},{"profile",talents.profile},{"builds",talents.builds},{"seed",campaignSeed},{"elements",forge.enabled},{"randomized",forge.randomized},
                 {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
-                {"pickups",talents.pickups},{"shop",talents.shop}};
+                {"pickups",talents.pickups},{"upgrades",talents.upgrades}};
             auto temp=talentFile;temp+=".tmp";
             {std::ofstream stream(temp);stream<<data.dump(2);stream.close();if(!stream)return false;}
             if(genesis::Json::parse(std::ifstream(temp))!=data)return false;
@@ -35,7 +41,7 @@
         }catch(...){return false;}
     }
     void load_talents(bool inGame){
-        if(!inGame){forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
+        if(!inGame){campaignSeed=0;foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
         if(!talentFile.empty() || (review::requested && !review::talentCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
         auto* slot=app::classes::SaveSlotsManager::get_CurrentSaveSlot();
         if(!slot || !slot->fields.Identifier)return;
@@ -47,7 +53,7 @@
             if(std::filesystem::exists(path)){
                 auto data=genesis::Json::parse(std::ifstream(path));
                 int version=data.at("schema");
-                if(version<1 || version>3)return;
+                if(version<1 || version>5)return;
                 if(data.at("trees").size()!=(version==1?6:8))return;
                 genesis::Talents pending;
                 data.at("enabled").get_to(pending.enabled);
@@ -57,7 +63,17 @@
                     data.at("discoveries").get_to(pending.discoveries);
                 }
                 data.at("pickups").get_to(pending.pickups);
-                data.at("shop").get_to(pending.shop);
+                if(version>=5){
+                    data.at("upgrades").get_to(pending.upgrades);
+                    data.at("profile").get_to(pending.profile);
+                    data.at("builds").get_to(pending.builds);
+                }else{
+                    int count=data.at("shop").get<int>();
+                    if(count<0 || count>8)return;
+                    pending.upgrades=(1u<<count)-1;
+                    // Reallocate old builds that used retired merchant or shrine points.
+                    if(pending.unspent()<0)for(int i=0;i<7;i++)pending.selected[i]=0;
+                }
                 if(!pending.valid())return;
                 Forge stored;
                 if(version>=3){
@@ -68,14 +84,28 @@
                     data.at("equipped").get_to(stored.equipped);
                     if(!stored.valid())return;
                 }
+                if(version>=4){
+                    campaignSeed=data.at("seed").get<unsigned>();
+                    if(campaignSeed>=1000000000)return;
+                }
                 talents=pending;
                 forge=stored;
             }
+            else if(confirmed && campaignSlot==app::classes::SaveSlotsManager::get_CurrentSlotIndex()){
+                talents.enabled=campaign.talents;
+                forge.enabled=campaign.elements;
+                forge.randomized=campaign.shuffle;
+                campaignSeed=campaign.seed;
+                talentFile=path;
+                if(!save_talents()){talentFile.clear();return;}
+                modloader::info("Genesis",std::format("Campaign saved for slot {}",campaignSlot));
+            }
+            confirmed=false;campaignSlot=-1;
             talentFile=path;
             restoreGear=true;
         }catch(...){talents={};}
     }
-    // Preserve the actual pickup for a return to classic mode, but suppress its bonuses in talent mode.
+    // Classic saves retain the original inventory and rewards.
     IL2CPP_INTERCEPT(bool, PlayerSpiritShards, IsGlobalShardEquipped_1,app::PlayerSpiritShards* self,app::SpiritShardType__Enum type){
         return !talents.enabled && next::PlayerSpiritShards::IsGlobalShardEquipped_1(self,type);
     }
@@ -83,32 +113,61 @@
         return !talents.enabled && next::PlayerSpiritShards::IsGlobalShardEquipped_2(self,shard);
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectSpiritShardPickup, app::SeinPickupProcessor* self,app::SpiritShardPickup* pickup){
-        auto id=pickup?int(pickup->fields.SpiritShardType):-1;
-        next::SeinPickupProcessor::OnCollectSpiritShardPickup(self,pickup);
-        if(talents.enabled && id>=0 && talents.pickups.size()<22 && talents.pickups.insert(id).second){
-            if(!save_talents())modloader::info("Genesis","Talent pickup could not be saved");
-            else modloader::info("Genesis",std::format("Talent point from shard {}",id));
-        }
+        if(!talents.enabled || !pickup || talentFile.empty())
+            return next::SeinPickupProcessor::OnCollectSpiritShardPickup(self,pickup);
+        // The world pickup owns collection state. Replace just the processor's reward.
+        int id=int(pickup->fields.SpiritShardType);
+        if(id<0 || talents.pickups.contains(id) || talents.pickups.size()>=22)return;
+        talents.pickups.insert(id);
+        if(!save_talents()){talents.pickups.erase(id);announce("Could not save talent point");return;}
+        announce(std::format("Talent point found    /    {} of 22",talents.budget()));
     }
     std::string discovery_key(app::Component_1* pickup){
         auto pos=U::Transform::get_position(U::Component::get_transform(pickup));
         return std::format("{:.0f}/{:.0f}",pos.x,pos.y);
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectedShardSlotUpgrade,app::SeinPickupProcessor* self,app::ShardSlotUpgradePickup* item){
-        if(talents.enabled && item && talents.shrines.size()<5){
+        if(talents.enabled && item && !talentFile.empty()){
+            if(talents.shrines.size()>=5)return;
             auto key=discovery_key(reinterpret_cast<app::Component_1*>(item));
-            if(talents.shrines.insert(key).second)save_talents();
+            if(talents.shrines.insert(key).second){
+                if(save_talents())announce(std::format("New talent build unlocked    /    {} slots",1+talents.shrines.size()));
+                else{talents.shrines.erase(key);announce("Could not save shrine reward");}
+            }
+            return;
         }
         next::SeinPickupProcessor::OnCollectedShardSlotUpgrade(self,item);
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectOrePickup,app::SeinPickupProcessor* self,app::OrePickup* item){
         auto key=(talents.enabled || forge.enabled) && !talentFile.empty() && item?discovery_key(reinterpret_cast<app::Component_1*>(item)):std::string{};
+        int site=-1;
+        if(!key.empty() && forge.enabled && forge.randomized){
+            auto pos=U::Transform::get_position(U::Component::get_transform(reinterpret_cast<app::Component_1*>(item)));
+            site=genesis::siteAt(pos.x,pos.y);
+            if(site<0)modloader::info("Genesis","Unknown ore position "+key);
+        }
         next::SeinPickupProcessor::OnCollectOrePickup(self,item);
         if(key.empty() || !talents.discoveries.insert(key).second)return;
-        save_talents();
+        int drop=site<0?0:genesis::drops(campaignSeed)[site];
+        if(drop){
+            int w=(drop-1)/4,v=(drop-1)%4+1;
+            if(!forge.unlocked(w,v)){
+                forge.grant(w,v);
+                foundVariant=std::string("Discovered   /   ")+genesis::weapons[w][v].name;
+                foundUntil=U::Time::get_unscaledTime()+4;
+                modloader::info("Genesis",foundVariant+" at "+key);
+            }
+        }
+        if(!save_talents())modloader::info("Genesis","Failed to save discovery "+key);
         auto* p=regen_player();
         float now=U::Time::get_time();
         if(p && talents.has(7,2))app::classes::SeinEnergy::Gain(p->fields.Energy,1.f);
+        if(p && talents.has(7,2) && talents.trained(7) && p->fields.Mortality && p->fields.Mortality->fields.Health){
+            using namespace app::classes;
+            auto* hp=p->fields.Mortality->fields.Health;
+            auto amount=SeinHealthController::get_Amount(hp);
+            if(amount>0)SeinHealthController::set_Amount(hp,std::min(amount+2.f,SeinHealthController::get_MaxHealth(hp)));
+        }
         if(p && p->fields.Level && talents.has(7,3) && now>=lastOre && now-lastOre<=90)
             app::classes::SeinLevel::GainExperience(p->fields.Level,50);
         lastOre=now;

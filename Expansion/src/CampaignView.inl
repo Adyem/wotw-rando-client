@@ -1,0 +1,73 @@
+    void draw_campaign(float width,float height){
+        auto old=U::GUI::get_matrix();
+        float scale=std::min(width/1030.f,height/680.f);
+        auto m=old;m.m00=m.m11=scale;m.m03=(width-1030*scale)*.5f;m.m13=(height-680*scale)*.5f;
+        U::GUI::set_matrix(m);
+        auto* style=U::GUISkin::get_label(U::GUI::get_skin());
+        int size=U::GUIStyle::get_fontSize(style);
+        constexpr Color cyan{.31f,.91f,1,1},dim{.58f,.78f,.89f,1},gold{1,.8f,.39f,1};
+        rect(-width/scale,-height/scale,3*width/scale,3*height/scale,{.007f,.019f,.05f,.94f});
+        glow(410,244,1170,770,{.025f,.24f,.32f,1},.52f);
+        auto& c=campaign;
+        U::GUIStyle::set_fontSize(style,15);
+        label(65,49,"G E N E S I S     /     NEW GAME",cyan);
+        label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
+        rect(65,93,900,1,dim);
+        if(c.page){
+            const char* tabs[]={"World","Logic tricks","Headers","Presets"};
+            for(int i=0;i<4;i++){
+                label(65+230*i,107,tabs[i],i+1==c.page?white:dim);
+                rect(65+230*i,138,209,i+1==c.page?3:1,i+1==c.page?cyan:dim);
+            }
+            const char* world[]={"Logic difficulty","Spawn","Randomize doors","All wisps","All trees","All quests","Relic count"};
+            int first=c.option/8*8;
+            for(int i=first;i<std::min(first+8,c.count());i++){
+                float y=155+47*(i-first);
+                if(c.option==i)rect(65,y,900,42,{.04f,.28f,.38f,1});
+                label(83,y+8,c.page==1?world[i]:c.page==2?genesis::tricks[i]:c.page==3?genesis::headers[i]:genesis::presets[i],white);
+                auto toggle=[](bool on){return on?"On":"Off";};
+                std::string value;
+                if(c.page==1){
+                    switch(i){
+                        case 0:value=genesis::logicNames[c.logic];break;
+                        case 1:value=genesis::spawns[c.spawn];break;
+                        case 2:value=toggle(c.doors);break;
+                        case 3:value=toggle(c.wisps);break;
+                        case 4:value=toggle(c.trees);break;
+                        case 5:value=toggle(c.quests);break;
+                        case 6:value=c.relics?std::to_string(c.relics):"Off";break;
+                    }
+                }else value=toggle(c.page==2?c.trick[i]:c.page==3?c.header[i]:c.preset[i]);
+                label(589,y+8,value,cyan);
+            }
+            label(65,588,"LB / RB   Page      D-pad   Adjust      B   Return",cyan);
+            label(826,588,std::format("{} / {}",c.option+1,c.count()),gold);
+        }else{
+            const char* names[]={"Difficulty","Randomizer","Talent trees","Elemental weapons","Seed","Roll new seed","Randomizer options","Start game"};
+            for(int i=0;i<8;i++){
+                float y=115+i*54;
+                bool focus=c.row==i,off=i>=4 && i<=6 && !c.shuffle;
+                if(focus){rect(65,y,473,46,{.04f,.28f,.38f,1});rect(65,y,3,46,cyan);}
+                label(83,y+10,names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
+                if(off)continue;
+                if(i==4){
+                    auto digits=std::format("{:09}",c.seed);
+                    for(int d=0;d<9;d++){
+                        label(355+d*17,y+10,digits.substr(d,1),c.editing && d==c.digit?gold:white);
+                        if(c.editing && d==c.digit)rect(355+d*17,y+35,10,2,gold);
+                    }
+                }else label(355,y+10,i==0?genesis::difficulties[c.difficulty]:i==1?(c.shuffle?"On":"Off"):i==2?(c.talents?"On":"Off"):i==3?(c.elements?"On":"Off"):">",cyan);
+            }
+            label(600,129,"YOUR JOURNEY",gold);
+            label(600,184,c.talents?"22 shard pickups grant talent points.":"Classic Spirit Shards and slots.",white);
+            if(c.talents)label(600,219,"Seeker earns separate exploration points.",dim);
+            label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
+            label(600,353,c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
+            label(600,417,c.shuffle?"Randomizer setup preview":"Settings apply to this save.",gold);
+            label(600,467,campaignHint,dim);
+            label(65,591,c.editing?"Left / right   Digit       Up / down   Value":"D-pad   Choose        A   Select",cyan);
+            label(605,591,c.editing?"Number keys   Type       A   Done":"B   Back        Enter   Select",dim);
+        }
+        rect(65,561,900,1,dim);
+        U::GUIStyle::set_fontSize(style,size);U::GUI::set_matrix(old);
+    }

@@ -87,8 +87,6 @@ namespace {
         draw_genesis(title);
 #endif
         if (!title) return;
-        app::classes::UnityEngine::GUI::Label_1(
-            app::Rect{24.f, 85.f, 310.f, 32.f}, il2cpp::string_new("Genesis 0.1.0  |  Expansion active  |  Dev build"));
         // Only the explicit startup check requests a normal Unity quit, never a forced exit.
         static const bool check = std::getenv("GENESIS_CHECK_STARTUP") != nullptr;
         static const auto started = std::chrono::steady_clock::now();

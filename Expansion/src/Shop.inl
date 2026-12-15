@@ -42,14 +42,14 @@
     }
     void shop_action(){
         if(shopTab==0){
-            int price=Forge::lesson(talents.shop);
-            if(!talents.enabled || !merchant || !price){feedback="No more lessons available.";return;}
+            int price=Forge::lesson(shopRow);
+            if(!talents.enabled || !merchant || !price || talents.trained(shopRow)){feedback="Already learned.";return;}
             if(light_balance()<price){feedback="Not enough Spirit Light.";return;}
             if(!shopConfirm){shopConfirm=true;return;}
             shopConfirm=false;
-            ++talents.shop;
-            if(!buy(price)){--talents.shop;feedback="Purchase failed. No payment taken.";return;}
-            feedback="One shared talent point gained.";return;
+            talents.upgrades|=1u<<shopRow;
+            if(!buy(price)){talents.upgrades&=~(1u<<shopRow);feedback="Purchase failed. No payment taken.";return;}
+            feedback="Upgrade learned. Select its talent to activate.";return;
         }
         int w=shopTab-1;
         auto result=forge.quote(w,shopRow,owns_weapon(w),int(talents.discoveries.size()),light_balance(),merchant);
@@ -96,8 +96,9 @@
             shopTab=first+(shopTab-first+count+((keys&Next)?1:-1))%count;
             shopRow=0;shopConfirm=false;feedback="";return;
         }
-        if(shopTab && (keys&(Up|Down))){
-            shopRow=(shopRow+((keys&Down)?1:4))%5;
+        if(keys&(Up|Down)){
+            int rows=shopTab?5:8;
+            shopRow=(shopRow+((keys&Down)?1:rows-1))%rows;
             shopConfirm=false;feedback="";return;
         }
         if(keys&Accept)shop_action();

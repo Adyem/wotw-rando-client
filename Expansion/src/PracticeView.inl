@@ -47,6 +47,9 @@
                 label(202,311,"Explore new routes to find Gorlek Ore.",white);
                 label(202,350,std::format("{} / 12 discoveries toward 4 points",std::min(size_t(12),talents.discoveries.size())),gold);
             }
+            label(59,454,std::format("Y / Tab   Build {} of {}     |     {} / 22 points found",talents.profile+1,talents.shrines.size()+1,talents.budget()),gold);
+            if(talents.trained(talentTree) && talentNode==talents.lessonNode(talentTree))
+                label(555,454,genesis::lessons[talentTree].tip,jade);
             rect(58,488,916,1,dim);
             U::GUIStyle::set_fontSize(style,18);
             label(59,507,selected.name,white);

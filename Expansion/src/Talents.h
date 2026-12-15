@@ -69,15 +69,39 @@ inline Talent node(int tree,int i){
     if(i<12)return affinityNodes[i-8];
     return patterns[tree][i-12];
 }
+inline constexpr Talent lessons[]={
+    {"Follow Through","Rapid Edge strikes return 0.1 energy."},
+    {"Impale","Charged spikes gain 50% knockback."},
+    {"Crossfire","Nearby Sentry shots restore 0.2 life."},
+    {"Fracture","Hammer impacts return 0.12 energy."},
+    {"Quickshot","Rapid arrows stun for 0.08s longer."},
+    {"Last Light","Low-life casts also return 0.5 energy."},
+    {"Dive","Diving strikes also restore 1 life."},
+    {"Prospector","Ore finds also restore 2 life."}
+};
 struct Talents {
     static constexpr int trees=7, choices=15, limit=5;
     bool enabled=false;
     std::array<unsigned,trees+1> selected{};
     std::set<std::string> shrines,discoveries;
     std::set<int> pickups;
-    int shop=0;
+    unsigned upgrades=0;
+    int profile=0;
+    std::array<std::array<unsigned,trees>,6> builds{};
+    int lessonNode(int index)const{return index==7?2:4;}
+    bool trained(int n)const{return (upgrades&(1u<<n))!=0;}
+    bool nextBuild(){
+        if(shrines.empty())return false;
+        int target=(profile+1)%int(shrines.size()+1);
+        for(int i=0;i<trees;i++){
+            builds[profile][i]=selected[i];
+            selected[i]=builds[target][i];
+            builds[target][i]=0;
+        }
+        profile=target;return true;
+    }
     int spent(int tree) const {return std::popcount(selected[tree]);}
-    int budget()const{return std::min(22,int(pickups.size()))+shop+int(shrines.size());}
+    int budget()const{return std::min(22,int(pickups.size()));}
     int unspent()const{int n=budget();for(int i=0;i<trees;i++)n-=spent(i);return n;}
     int seekerFree()const{return std::min(4,int(discoveries.size())/3)-spent(7);}
     bool has(int tree,int i)const{return enabled && (selected[tree] & (1u<<i));}
@@ -87,7 +111,13 @@ struct Talents {
         return true;
     }
     bool valid()const{
-        return shop>=0 && shop<=8 && pickups.size()<=22 && shrines.size()<=5 && selected[7]<16 && seekerFree()>=0 && unspent()>=0 &&
+        if(profile<0 || profile>int(shrines.size()) || profile>=6 || upgrades>255)return false;
+        for(int i=0;i<6;i++){
+            int n=0;
+            for(unsigned v:builds[i]){if(!valid_tree(v))return false;n+=std::popcount(v);}
+            if(n>budget() || (n && (i==profile || i>int(shrines.size()))))return false;
+        }
+        return pickups.size()<=22 && shrines.size()<=5 && selected[7]<16 && seekerFree()>=0 && unspent()>=0 &&
             std::all_of(selected.begin(),selected.end(),valid_tree);
     }
     bool toggle(int tree,int i){
@@ -101,6 +131,13 @@ struct Talents {
         Response r;
         if(!enabled || tree<0 || tree>=5)return r;
         auto on=[&](int i){return has(tree,i);};
+        if(on(4) && trained(tree)){
+            if(tree==0 && c.gap<=.55f)r.energy+=.1f;
+            if(tree==1 && c.charged)r.force+=.5f;
+            if(tree==2 && c.range<=5)r.life+=.2f;
+            if(tree==3)r.energy+=.12f;
+            if(tree==4 && c.gap<=.6f)r.stun+=.08f;
+        }
         if(on(0))r.stun+=.06f;
         if(on(2))r.energy+=.04f;
         if(on(3))r.life+=.2f;
@@ -159,5 +196,5 @@ struct Talents {
         return r;
     }
 };
-static_assert(Talents::choices==Talents::limit*3 && Talents::trees*Talents::limit==22+8+5);
+static_assert(Talents::choices==Talents::limit*3 && Talents::trees*Talents::limit>=22);
 }

@@ -54,7 +54,7 @@
         return isolate?0.f:next::SmartInput::CompoundAxisInput::GetValue(input);
     }
     IL2CPP_INTERCEPT(void, PlayerInput, FixedUpdate, app::PlayerInput* self){
-        if(!enabled || !inWorld) return next::PlayerInput::FixedUpdate(self);
+        if(!enabled || (!inWorld && !campaignOpen && U::Time::get_unscaledTime()>=suppressUntil)) return next::PlayerInput::FixedUpdate(self);
         if(review::running){
             using namespace app::classes;
             using Cmd=app::Input_Command__Enum;
@@ -78,7 +78,7 @@
         }
         float now=U::Time::get_unscaledTime();
         if(open && !book()) leave_debug();
-        if(open){
+        if(open || campaignOpen){
             auto& f=self->fields;
             auto held=[](auto* b){return b && next::SmartInput::CompoundButtonInput::GetValue(b);};
             auto axis=[](auto* b){return b?next::SmartInput::CompoundAxisInput::GetValue(b):0.f;};
@@ -98,10 +98,11 @@
             else if(now>repeatAt){pending|=keys&(Up|Down|Left|Right);repeatAt=now+.13f;}
             previous=keys;
         }
-        isolate=open || now<suppressUntil;
+        isolate=campaignOpen || open || now<suppressUntil;
         next::PlayerInput::FixedUpdate(self);
         isolate=false;
     }
+    #include "Campaign.inl"
     #include "Shop.inl"
     void clear_shop(){shopPage=shopConfirm=false;}
     void debug_action(int row,int dir){
@@ -139,6 +140,7 @@
                 break;
             }
             case Edge: case SpikeRow: case SentryRow: case HammerRow: case ArcRow:{
+                if(!forge.enabled){feedback="Elemental weapons are off for this save.";return;}
                 auto w=Weapon(row-Edge);
                 int nextIndex=(arsenal.slot[int(w)]+5+dir)%5;
                 if(w==Weapon::Edge) change(nextIndex);
@@ -199,6 +201,14 @@
                 leave_debug();
                 auto* menu=app::classes::Game::UI::get_Menu();
                 app::classes::MenuScreenManager::HideMenuScreen(menu,false,true);
+                return;
+            }
+            if(U::Input::GetKeyDown_1(Key::JoystickButton3)||U::Input::GetKeyDown_1(Key::Tab)){
+                auto old=talents;
+                if(U::Time::get_time()<combatUntil)feedback="Finish combat to switch builds.";
+                else if(!talents.nextBuild())feedback="Complete a shrine to unlock a build.";
+                else if(!save_talents()){talents=old;feedback="Unable to save build.";}
+                else feedback=std::format("Using build {}.",talents.profile+1);
                 return;
             }
             if(keys&(Prev|Next)){
@@ -270,9 +280,9 @@
         }
         if(step==3 && shopPage && merchant){
             shopTab=1;shopRow=1;shop_action();shop_action();screenshot();
-            bool ok=talents.shop==1 && forge.unlocked(0,1) && arsenal.slot[0]==1 &&
+            bool ok=talents.upgrades==1 && talents.budget()==5 && talents.unspent()==3 && forge.unlocked(0,1) && arsenal.slot[0]==1 &&
                 light_balance()==before-Forge::lesson(0)-Forge::price(1);
-            modloader::info("Genesis",std::format("shop {} balance {} lessons {} mask {} {}",ok,light_balance(),talents.shop,forge.owned,feedback));
+            modloader::info("Genesis",std::format("shop {} balance {} lessons {} mask {} {}",ok,light_balance(),talents.upgrades,forge.owned,feedback));
             std::ofstream(modloader::base_path()/"shop-result.txt")<<(ok?"pass":"fail");
             step=4;
         }

@@ -1,3 +1,5 @@
+#include "Campaign.h"
+#include <chrono>
 #include "Forge.h"
 #include <Modloader/app/methods/SeinInventory.h>
 #include <Modloader/app/methods/Moon/uberSerializationWisp/PlayerUberStateInventory.h>
@@ -556,7 +558,7 @@ namespace {
             if(on(14) && prev==Regen::Aura && regen.phase==Regen::Release) regen.heal+=cap*.05;
             if(on(8) && regen.kind==Regen::Fire) regen.heal*=1.2;
             if(on(3)) regen.heal*=1.1;
-            if(on(4) && life<cap*.3f) regen.heal*=1.4;
+            if(on(4) && life<cap*.3f){regen.heal*=1.4;if(talents.trained(5))regen.gain+=.5;}
             if(on(12)) regen.heal*=.5;
             if(on(13)){regen.heal*=1.25;regen.gain*=.5;}
         }
@@ -620,11 +622,13 @@ namespace {
             hit->fields.m_force.x*=bonus.force;hit->fields.m_force.y*=bonus.force;
             hit->fields.m_stunDuration+=bonus.stun+((linger && element==Affinity::Wind)?.2f:0.f);
         }
+        combatUntil=U::Time::get_time()+5;
         auto since=now-lastLaunch;
         bool routing=followUp && since>=0 && since<=2 && talent_bound(6);
         if(routing){
             auto has=[](int n){return talents.has(6,n);};
             if((verticalLaunch<0&&has(4))||(verticalLaunch>0&&has(5)))hit->fields.m_amount*=1.2f;
+            if(verticalLaunch<0 && has(4) && talents.trained(6))bonus.life+=1;
             if(has(6))bonus.energy+=.2f;
             float push=1;
             if(element!=Affinity::Original){
@@ -697,6 +701,7 @@ namespace {
         auto* owner = enabled && hit ? hit->fields.DamageOwner : nullptr;
         if(!enabled || !hit || hit->fields.m_amount<=0) return next::SeinDamageReciever::OnRecieveDamage(self,hit);
         auto amount=hit->fields.m_amount;
+        combatUntil=U::Time::get_time()+5;
         auto* hp=app::classes::SeinDamageReciever::get_HealthController(self);
         float before=hp?app::classes::SeinHealthController::get_Amount(hp):0;
         if(owner && owner->fields.m_Entity) hit->fields.m_amount*=float(effects.multiplier(owner->fields.m_Entity,true));
@@ -1201,6 +1206,7 @@ namespace {
         last=now;
         if(!frozen) elapsed+=dt;
         practice.advance(dt,frozen);
+        if(campaignOpen){update_campaign();return;}
         if(review::playing()){
             review::run(self);
             return;
@@ -1255,6 +1261,7 @@ namespace {
             glow(x+dx,y+dy,size*1.4f,size*2.1f,color,1-p);
         }
     }
+    #include "CampaignView.inl"
     #include "PracticeView.inl"
 }
 
@@ -1266,6 +1273,11 @@ void draw_genesis(bool title) {
     const float width=static_cast<float>(U::Screen::get_width());
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
+    if(title && campaignOpen)draw_campaign(width,height);
+    if(!title && foundUntil>U::Time::get_unscaledTime()){
+        rect(width*.5f-210,76,420,48,{.01f,.08f,.13f,.91f});
+        label(width*.5f-184,88,foundVariant,{.52f,.95f,1,1});
+    }
     if(title){placed=false;playingRegen=false;regen.reset();wheelHeld=regenHeld=false;}
     if(tints.empty()) touched=false;
     if(!title && (regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
