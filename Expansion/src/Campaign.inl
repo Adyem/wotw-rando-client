@@ -6,16 +6,26 @@
         std::ofstream out(modloader::base_path()/"next-world.txt");
         out<<slot;out.close();
         if(!out){campaignHint="Could not request restart.";return;}
-        if(test){campaignOpen=false;review::finish("generated");return;}
+        if(test){
+            review::finish(resumeWorld?"resume requested":"generated");
+            if(!std::getenv("GENESIS_HANDOFF")){campaignOpen=false;return;}
+            launchingWorld=true;return;
+        }
         launchingWorld=true;
         campaignHint="Switching to the randomized world...";
         U::Application::Quit_2();
     }
-    void update_campaign(){
+    void update_campaign(app::GameController* game){
         using namespace app::classes;
         if(!campaignOpen)return;
         auto& c=campaign;
-        if(launchingWorld)return;
+        if(launchingWorld){
+            if(review::requested && std::filesystem::exists(modloader::base_path()/"capture-complete.flag")){
+                campaignOpen=false;
+                U::Application::Quit_2();
+            }
+            return;
+        }
         if(generator.process){
             auto status=generator.poll();
             if(status.empty())return;
@@ -40,11 +50,21 @@
             static bool generate=std::filesystem::exists(modloader::base_path()/"generate.flag");
             constexpr unsigned actions[]={Right,Down,Accept,0,0,Down,Down,Down,Accept,Up,Right,Down,Accept,Down,Down,Accept,Right,0,Next,0,Next,Down,Accept,0,Next,0,Next,Accept,0,Back,Back};
             constexpr unsigned launch[]={Down,Accept,Down,Down,Down,Accept,Right,Left,Accept,Down,Down,Down,0,Accept};
-            if(generate){
+            if(standardCheck){
+                constexpr unsigned standard[]={Right,Down,Down,Down,Accept,Down,0,Accept};
+                if(step>=int(std::size(standard))){review::finish("standard menu failed");return;}
+                if(step==6)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Standard.png").wstring()));
+                k=standard[step++];
+            }else if(generate){
+                if(resumeWorld){
+                    if(step==0)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Resume.png").wstring()));
+                    k=step++<3?0u:unsigned(Accept);
+                }else{
                 if(step==0)c.seed=12345;
                 if(step==12)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Campaign.png").wstring()));
                 if(step>=int(std::size(launch))){review::finish("generation failed");return;}
                 k=launch[step++];
+                }
             }else{
             if(step==3 || step==17 || step==19 || step==23 || step==25 || step==28){
                 auto path=modloader::base_path()/(step==3?std::string("Campaign.png"):std::format("Randomizer-{}.png",c.page));
@@ -102,9 +122,16 @@
                     }catch(...){campaignHint="Could not stage generated world.";}
                     return;
                 }
+                auto* sequence=U::GameObject::Find(il2cpp::string_new("startGameSequence"));
+                auto* action=sequence?il2cpp::unity::get_component<app::ActionSequence>(sequence,types::ActionSequence::get_class()):nullptr;
+                if(!action){campaignHint="Start sequence unavailable. Please retry.";return;}
                 close();
-                next::SaveSlotsUI::EmptySaveSlotSelected(setupUI);
-                SaveSlotsUI::SetDifficulty(setupUI,app::DifficultyMode__Enum(c.difficulty));
+                SaveSlotsManager::set_CurrentSlotIndex(campaignSlot);
+                confirmed=true;
+                transitionEnd=now+3;
+                GameController::set_GameDifficultyMode(game,app::GameController_GameDifficultyModes__Enum(c.difficulty));
+                modloader::info("Genesis",std::format("Starting standard game on {}",genesis::difficulties[c.difficulty]));
+                ActionSequence::Perform_1(action);
             }
         }
     }

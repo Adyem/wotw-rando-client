@@ -3,9 +3,10 @@
     genesis::Campaign campaign;
     std::string campaignHint;
     bool resumeWorld=false;
+    bool pickupCheck=false,standardCheck=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1;
-    float worldOpened=-1;
+    float worldOpened=-1,transitionEnd=-1;
     unsigned campaignSeed=0;
     int campaignSlot=-1;
     bool campaignOpen=false,confirmed=false,setupCheck=false;
@@ -42,6 +43,8 @@
             seen=true;
             auto* flag=std::getenv("GENESIS_REVIEW");
             requested=enabled && flag && std::string(flag)=="1" && std::filesystem::exists(modloader::base_path()/"review.flag");
+            standardCheck=requested && std::filesystem::exists(modloader::base_path()/"standard.flag");
+            pickupCheck=requested && std::filesystem::exists(modloader::base_path()/"pickups.flag");
             worldCheck=requested && std::filesystem::exists(modloader::base_path()/"world.flag");
             worldClient=std::getenv("GENESIS_WORLD")!=nullptr;
             if(worldClient && std::filesystem::exists(modloader::base_path()/"campaign.json")){
@@ -112,6 +115,7 @@
         modloader::info("Genesis",std::format("Campaign options slot {}",campaignSlot));
     }
     IL2CPP_INTERCEPT(void, SaveSlotsUI, CancelDifficultyScreen,app::SaveSlotsUI* self){
+        worldOpened=transitionEnd=-1;
         campaignSlot=-1;confirmed=false;
         next::SaveSlotsUI::CancelDifficultyScreen(self);
     }
@@ -148,7 +152,11 @@
                 review::loaded=true;
             }
             worldBoot=false;
-            if(SaveSlotUI::get_HasSave(slot))SaveSlotsUI::UsedSaveSlotSelected(self);
+            if(SaveSlotUI::get_HasSave(slot)){
+                modloader::info("Genesis","Opening saved world");
+                SaveSlotsUI::UsedSaveSlotSelected(self);
+                if(worldCheck)std::ofstream(modloader::base_path()/"resume-prompt.flag")<<"continue";
+            }
             else{
                 campaignSlot=target;confirmed=true;worldOpened=U::Time::get_unscaledTime();
                 SaveSlotsUI::EmptySaveSlotSelected(self);
@@ -175,13 +183,19 @@
     }
     void dispatch_world(){
         using namespace app::classes;
-        if(!worldClient || worldOpened<0 || U::Time::get_unscaledTime()-worldOpened<1.5f)return;
+        float now=U::Time::get_unscaledTime();
+        if(worldOpened<0)return;
+        if(now-worldOpened>8){
+            worldOpened=-1;return;
+        }
+        if(now-worldOpened<1.5f)return;
         const char* names[]={"0. easyMode","0. normalMode","0. hardMode"};
         auto* button=U::GameObject::Find(il2cpp::string_new(names[campaign.difficulty]));
         if(!button)return;
         auto* menu=il2cpp::unity::get_component<app::CleverMenuItem>(button,types::CleverMenuItem::get_class());
         if(!menu || !menu->fields.PressedCallback)return;
         worldOpened=-1;
-        modloader::info("Genesis","Dispatching randomized difficulty");
+        transitionEnd=now+3;
+        modloader::info("Genesis",std::format("Starting game on {}",genesis::difficulties[campaign.difficulty]));
         il2cpp::invoke(menu->fields.PressedCallback,"Invoke");
     }

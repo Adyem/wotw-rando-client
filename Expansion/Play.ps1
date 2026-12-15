@@ -1,4 +1,4 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher)
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
 $ErrorActionPreference='Stop'
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
 $runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
@@ -20,7 +20,7 @@ if ($PracticeBuild) {
     $sourceRuntime = $runtime
     if($ReviewId -and $ReviewId -notmatch '^review-[0-9-]+$'){throw 'Invalid review folder'}
     $runtime = Join-Path $sourceRuntime $(if($ReviewId){$ReviewId}else{'Practice'})
-    if($World -and !$ReviewId){
+    if($World -and (!$ReviewId -or $ReviewCapture)){
         if($World -notmatch '^[0-9]$'){throw 'Invalid campaign slot'}
         $runtime=Join-Path $runtime "Worlds\$World"
         $World=$runtime
@@ -34,6 +34,10 @@ if ($PracticeBuild) {
     Copy-Item -LiteralPath "$sourceRuntime\GenesisPractice.dll" -Destination "$runtime\Expansion.dll"
 }
 if($World){
+    if($ReviewCapture -and $ReviewId){
+        Set-Content "$runtime\review.flag" $ReviewId
+        Set-Content "$runtime\world.flag" 'test'
+    }
     if(!$PracticeBuild){throw 'World requires the campaign runtime'}
     if(!(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py")){throw 'Install pyzmq as described in README before starting a randomized world.'}
     $python=(Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
@@ -87,13 +91,14 @@ try {
     $env:GENESIS_PRACTICE=$oldPractice
     $env:GENESIS_CHECK_STARTUP=$previous
 }
-$process | Select-Object Id,ProcessName
+if($ReviewCapture -and $ReviewId){& $ReviewCapture $process $runtime}
+else{$process | Select-Object Id,ProcessName}
 if($CampaignLauncher){
     $process.WaitForExit()
     if(Test-Path -LiteralPath $request){
         $slot=Get-Content -Raw -LiteralPath $request
         if($slot -notmatch '^[0-9]$'){throw 'Invalid campaign request'}
-        & "$PSScriptRoot\Play.ps1" -Game $Game -PracticeBuild $PracticeBuild -World $slot
+        & "$PSScriptRoot\Play.ps1" -Game $Game -PracticeBuild $PracticeBuild -World $slot -ReviewId $ReviewId -ReviewCapture $ReviewCapture
     }
     return
 }

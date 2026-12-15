@@ -1,3 +1,6 @@
+#include <Modloader/app/methods/InstantLoadScenesController.h>
+#include <Modloader/app/types/InstantLoadScenesController.h>
+#include <Modloader/app/types/ScenesManager.h>
 #include <Modloader/app/methods/UnityEngine/Application.h>
 #include "Seed.h"
 #include "Generator.h"
@@ -74,6 +77,8 @@
 #include <Modloader/app/methods/Moon/EnemyEntity.h>
 #include <Modloader/app/methods/SeinDamageReciever.h>
 #include <Modloader/app/methods/GameController.h>
+#include <Modloader/app/methods/ActionSequence.h>
+#include <Modloader/app/types/ActionSequence.h>
 #include <Modloader/app/methods/Game/UI.h>
 #include <Modloader/app/methods/UnityEngine/Time.h>
 #include <Modloader/modloader.h>
@@ -1215,8 +1220,22 @@ namespace {
         last=now;
         if(!frozen) elapsed+=dt;
         practice.advance(dt,frozen);
-        if(campaignOpen){update_campaign();return;}
-        if(worldClient && !inWorld)dispatch_world();
+        if(campaignOpen){update_campaign(self);return;}
+        if(!inWorld && worldOpened>=0)dispatch_world();
+        if(standardCheck && review::playing() && review::loaded){
+            static float since=U::Time::get_unscaledTime();
+            float t=U::Time::get_unscaledTime()-since;
+            if(t>75 || std::filesystem::exists(modloader::base_path()/"stop.flag")){review::finish("standard timeout");return;}
+            if(inWorld && regen_player()){
+                load_talents(true);
+                if(!talentFile.empty() && t>7){
+                    int difficulty=int(app::classes::GameController::get_GameDifficultyMode(self));
+                    review::note(std::format("Standard difficulty {} talents {} elements {} randomized {}",difficulty,talents.enabled,forge.enabled,forge.randomized));
+                    review::finish(difficulty==2 && talents.enabled && !forge.enabled && !forge.randomized?"standard ready":"standard mismatch");
+                }
+            }
+            return;
+        }
         if(worldCheck && review::playing()){
             if(std::filesystem::exists(modloader::base_path()/"stop.flag") || U::Input::GetKeyDown_1(Key::Escape)){review::finish("stopped");return;}
             if(review::loaded){
@@ -1234,6 +1253,16 @@ namespace {
                         if(phase==0 && t>3){
                             U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"World.png").wstring()));
                             phase=1;
+                        }
+                        static bool resuming=std::filesystem::exists(modloader::base_path()/"resume.flag");
+                        if(resuming){
+                            if(t>5){
+                                bool intact=forge.unlocked(4,1) && talents.budget()==1 && talents.pickups.contains(18) &&
+                                    campaignSeed==12345 && world_flag(143) && world_flag(100);
+                                review::note(std::format("resume seed {} point {} arc {} flags {} {}",campaignSeed,talents.budget(),forge.unlocked(4,1),world_flag(143),world_flag(100)));
+                                review::finish(intact?"resume ready":"resume failed");
+                            }
+                            return;
                         }
                         auto move=[&](float x,float y){
                             SeinCharacter::set_Position(player,{x,y,home.z});
@@ -1325,9 +1354,32 @@ void draw_genesis(bool title) {
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
     if(title && campaignOpen)draw_campaign(width,height);
+    if(title && (worldOpened>=0 || transitionEnd>U::Time::get_unscaledTime())){
+        rect(0,0,width,height,{.007f,.019f,.05f,1});
+        glow(width*.5f,height*.5f,width*.7f,height*.6f,{.025f,.24f,.32f,1},.6f);
+        label(width*.5f-62,height*.5f-13,"Starting your journey...");
+    }
     if(!title && foundUntil>U::Time::get_unscaledTime()){
-        rect(width*.5f-210,76,420,48,{.01f,.08f,.13f,.91f});
-        label(width*.5f-184,88,foundVariant,{.52f,.95f,1,1});
+        auto matrix=U::GUI::get_matrix();
+        float scale=std::min(width/1030.f,height/680.f);
+        auto m=matrix;m.m00=m.m11=scale;m.m03=width*.5f;m.m13=height*.065f;
+        U::GUI::set_matrix(m);
+        float left=foundUntil-U::Time::get_unscaledTime();
+        float alpha=std::clamp(std::min(left*2,(4-left)*6),0.f,1.f);
+        auto* style=U::GUISkin::get_label(U::GUI::get_skin());
+        int size=U::GUIStyle::get_fontSize(style);
+        U::GUIStyle::set_fontSize(style,17);
+        rect(-189,0,378,46,{.008f,.047f,.084f,.89f*alpha});
+        Color jade{.37f,1,.84f,1};
+        glow(-158,23,48,48,jade,.44f*alpha);
+        glow(-158,23,8,19,jade,alpha);
+        glow(-158,23,18,6,white,alpha);
+        label(-134,9,foundVariant,{.78f,1,.96f,alpha});
+        if(foundVariant.starts_with("Talent point found")){
+            for(int i=0;i<22;i++)rect(-131+i*12,39,9,2,{.37f,1,.84f,(i<talents.budget()?1.f:.18f)*alpha});
+        }
+        U::GUIStyle::set_fontSize(style,size);
+        U::GUI::set_matrix(matrix);
     }
     if(title){placed=false;playingRegen=false;regen.reset();wheelHeld=regenHeld=false;}
     if(tints.empty()) touched=false;

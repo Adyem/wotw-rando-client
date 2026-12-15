@@ -73,3 +73,12 @@ The 22 map shard identities become points in their generated locations. Five slo
 Review.cmd -SetupCheck opens the options for a disposable empty slot, exercises difficulty, seed editing and the randomizer pages, captures PNGs and a ShadowPlay clip, then checks cancellation left the slot empty.
 
 Run GenesisTests.exe --seed-test from the runtime directory to verify deterministic generation with the installed generator. Review.cmd -GenerateCheck exercises seed 12345 through the New Game menu. Use Review.cmd -WorldCheck -GeneratedRun followed by the printed review folder name to start that seed in a fresh test directory. This second check moves the disposable player to GrappleHC and LeftTokkEX and verifies Tempest Arc and a talent point. Both tests record with ShadowPlay.
+
+### Recorded campaign checks
+
+Run these separately from Expansion. Each uses a fresh review directory and leaves the original ShadowPlay video in Videos. The launcher checks the source practice save hash after capture.
+
+- `Review.cmd -StandardCheck` chooses Hard with talents on and elemental weapons off. It checks the difficulty reported by the game and the new slot's expansion settings.
+- `Review.cmd -HandoffCheck` starts seed 12345 from the combined menu. It records both sides of the automatic restart and checks a weapon and a point at their shuffled locations.
+- `Review.cmd -ResumeRun review-YYYYMMDD-HHMMSS-fff` takes the folder name printed by a successful handoff. It copies that test world into another disposable run, resumes it and checks both rewards and the saved seed without visiting the pickups again.
+- `Review.cmd -PickupCheck` streams the 22 standard shard locations and moves the disposable character onto each pickup. The timeline reports whether the point was awarded and whether a shard entered the inventory. This checks collection, not route accessibility.

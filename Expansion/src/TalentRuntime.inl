@@ -42,11 +42,12 @@
     }
     void load_talents(bool inGame){
         if(!inGame){campaignSeed=0;foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
-        if(!talentFile.empty() || (review::requested && !review::talentCheck && !worldCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
+        if(!talentFile.empty() || (review::requested && !review::talentCheck && !worldCheck && !pickupCheck && !standardCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
         auto* slot=app::classes::SaveSlotsManager::get_CurrentSaveSlot();
         if(!slot || !slot->fields.Identifier)return;
         auto id=slot->fields.Identifier->fields;
         if(!(id.A||id.B||id.C||id.D))return;
+        if(standardCheck)modloader::info("Genesis",std::format("Standard selected {} expected {} confirmed {}",app::classes::SaveSlotsManager::get_CurrentSlotIndex(),campaignSlot,confirmed));
         auto path=modloader::base_path()/"SandboxSaves"/std::format("talents-{}-{}-{}-{}-{}.json",
             app::classes::SaveSlotsManager::get_CurrentSlotIndex(),id.A,id.B,id.C,id.D);
         try{
@@ -117,7 +118,9 @@
             return next::SeinPickupProcessor::OnCollectSpiritShardPickup(self,pickup);
         // The world pickup owns collection state. Replace just the processor's reward.
         int id=int(pickup->fields.SpiritShardType);
-        if(id<0 || talents.pickups.contains(id) || talents.pickups.size()>=22)return;
+        if(std::find(genesis::mapShards.begin(),genesis::mapShards.end(),id)==genesis::mapShards.end())
+            return next::SeinPickupProcessor::OnCollectSpiritShardPickup(self,pickup);
+        if(talents.pickups.contains(id) || talents.pickups.size()>=22)return;
         talents.pickups.insert(id);
         if(!save_talents()){talents.pickups.erase(id);announce("Could not save talent point");return;}
         announce(std::format("Talent point found    /    {} of 22",talents.budget()));

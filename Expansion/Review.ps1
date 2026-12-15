@@ -1,4 +1,11 @@
-param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun)
+param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck)
+if($StandardCheck){
+    if($GenerateCheck -or $ResumeRun -or $HandoffCheck){throw 'Run standard and randomized starts separately'}
+    $SetupCheck=$true
+}
+if($PickupCheck -and ($SetupCheck -or $GenerateCheck -or $ResumeRun -or $HandoffCheck -or $WorldCheck -or $TalentCheck -or $ShopCheck -or $Retry)){throw 'Run the pickup check separately'}
+if($ResumeRun){$HandoffCheck=$true}
+if($HandoffCheck){$GenerateCheck=$true}
 if($GenerateCheck){$SetupCheck=$true}
 if($WorldCheck -and ($SetupCheck -or $ShopCheck -or $TalentCheck -or $Retry)){throw 'Run the world check separately'}
 if($ShopCheck){$TalentCheck=$true}
@@ -34,39 +41,7 @@ function Assert-CaptureIdle {
         if(Test-VideoBusy $clip.FullName){throw "Video is in use. No recording shortcut sent. $($clip.FullName)"}
     }
 }
-Assert-CaptureIdle
-$profile=Join-Path $PSScriptRoot 'Ember.json'
-if($DryRun){Write-Output "Ready. Source $source";return}
-$null=New-Item -ItemType Directory -Path $run
-$null=New-Item -ItemType Directory -Path "$run\SandboxSaves"
-if(!$WorldCheck){Copy-Item -LiteralPath $source -Destination "$run\SandboxSaves\saveFile0.uberstate"}
-$hash=(Get-FileHash -LiteralPath $source).Hash
-$hash | Set-Content "$run\source.sha256"
-Set-Content "$run\review.flag" $id
-if($TalentCheck){Set-Content "$run\talent.flag" 'recast and menu'}
-if($ShopCheck){Set-Content "$run\shop.flag" "shop"}
-if($GenerateCheck){Set-Content "$run\generate.flag" 'generate'}
-if($SetupCheck){Set-Content "$run\setup.flag" 'empty slot'}
-$world=''
-if($WorldCheck){
-    $world=Join-Path $root 'seed-check-0'
-    if($GeneratedRun){
-        if($GeneratedRun -notmatch '^review-[0-9-]+$'){throw 'Invalid run id'}
-        $world=Join-Path $root "$GeneratedRun\Worlds\1"
-        if(!(Test-Path "$world\campaign.json")){throw 'No generated campaign'}
-    }
-    $manifest=Get-Content -Raw "$world\rewards.json" | ConvertFrom-Json
-    if(!($manifest | Where-Object {$_.state -eq 143 -and $_.trigger -eq '21786|25761'}) -or !($manifest | Where-Object {$_.state -eq 100 -and $_.trigger -eq '21786|59513'})){throw 'Run GenesisTests.exe --seed-test with the matching build'}
-    Set-Content "$run\world.flag" 'test'
-}
-if($Retry){Set-Content "$run\retry.flag" 'air5 and enemies'}
-Write-Output "Run $run"
-$old=$env:GENESIS_REVIEW
-try {
-    $env:GENESIS_REVIEW='1'
-    $game=& "$PSScriptRoot\Play.ps1" -PracticeBuild $profile -ReviewId $id -World $world
-} finally {$env:GENESIS_REVIEW=$old}
-$proc=Get-Process -Id $game.Id
+function Invoke-ReviewCapture($proc,$run){
 $resumed=$false
 $timer=[Diagnostics.Stopwatch]::StartNew()
 while(!(Test-Path "$run\ready.flag")){
@@ -108,6 +83,13 @@ try {
             Set-Content "$run\stop.flag" 'stopped'
             break
         }
+        if(!$resumed -and (Test-Path "$run\resume-prompt.flag")){
+            Start-Sleep -Milliseconds 2600
+            if(!$proc.HasExited -and !(Test-Path "$run\done.txt")){
+                [ReviewWindow]::ContinueGame($proc.Id)
+                $resumed=$true
+            }
+        }
         Start-Sleep -Milliseconds 200
     }
     if($TalentCheck){
@@ -137,9 +119,84 @@ Copy-Item -LiteralPath $file.FullName -Destination "$run\review.mp4"
 if((Get-FileHash -LiteralPath $source).Hash -ne $hash){throw 'Practice source changed during this run.'}
 Write-Output "ShadowPlay original $($file.FullName)"
 Write-Output "Video $run\review.mp4  ($seconds seconds)"
+
+}
+Assert-CaptureIdle
+$profile=Join-Path $PSScriptRoot 'Ember.json'
+if($DryRun){Write-Output "Ready. Source $source";return}
+$null=New-Item -ItemType Directory -Path $run
+$null=New-Item -ItemType Directory -Path "$run\SandboxSaves"
+if(!$WorldCheck){Copy-Item -LiteralPath $source -Destination "$run\SandboxSaves\saveFile0.uberstate"}
+$hash=(Get-FileHash -LiteralPath $source).Hash
+$hash | Set-Content "$run\source.sha256"
+Set-Content "$run\review.flag" $id
+if($TalentCheck){Set-Content "$run\talent.flag" 'recast and menu'}
+if($ShopCheck){Set-Content "$run\shop.flag" "shop"}
+if($GenerateCheck){Set-Content "$run\generate.flag" 'generate'}
+if($SetupCheck){Set-Content "$run\setup.flag" 'empty slot'}
+$world=''
+if($WorldCheck){
+    $world=Join-Path $root 'seed-check-0'
+    if($GeneratedRun){
+        if($GeneratedRun -notmatch '^review-[0-9-]+$'){throw 'Invalid run id'}
+        $world=Join-Path $root "$GeneratedRun\Worlds\1"
+        if(!(Test-Path "$world\campaign.json")){throw 'No generated campaign'}
+    }
+    $manifest=Get-Content -Raw "$world\rewards.json" | ConvertFrom-Json
+    if(!($manifest | Where-Object {$_.state -eq 143 -and $_.trigger -eq '21786|25761'}) -or !($manifest | Where-Object {$_.state -eq 100 -and $_.trigger -eq '21786|59513'})){throw 'Run GenesisTests.exe --seed-test with the matching build'}
+    Set-Content "$run\world.flag" 'test'
+}
+if($StandardCheck){Set-Content "$run\standard.flag" 'hard'}
+if($PickupCheck){Set-Content "$run\pickups.flag" 'standard'}
+if($Retry){Set-Content "$run\retry.flag" 'air5 and enemies'}
+Write-Output "Run $run"
+$old=$env:GENESIS_REVIEW
+try {
+    $env:GENESIS_REVIEW='1'
+    if($HandoffCheck){
+        $branch="$run\Worlds\1"
+        if($ResumeRun){
+            if($ResumeRun -notmatch '^review-[0-9-]+$'){throw 'Invalid run id'}
+            $prior="$root\$ResumeRun\Worlds\1"
+            if(!(Test-Path "$prior\SandboxSaves\saveFile1.uberstate")){throw 'No randomized test save'}
+            $null=New-Item -ItemType Directory -Path "$branch\SandboxSaves" -Force
+            foreach($file in 'campaign.json','world.wotwr','rewards.json'){
+                Copy-Item -LiteralPath "$prior\$file" -Destination $branch
+            }
+            Copy-Item -LiteralPath "$prior\SandboxSaves\saveFile1.uberstate" -Destination "$branch\SandboxSaves"
+            Get-ChildItem "$prior\SandboxSaves" -Filter 'talents-1-*.json' | Copy-Item -Destination "$branch\SandboxSaves"
+            Set-Content "$branch\resume.flag" 'check'
+        }
+        $captureStage={
+            param($gameProcess,$folder)
+            Write-Output "Recording stage $folder PID $($gameProcess.Id)"
+            Invoke-ReviewCapture $gameProcess $folder
+            if(Test-Path "$folder\stop.flag"){throw 'Capture interrupted'}
+            Set-Content "$folder\capture-complete.flag" 'closed'
+        }
+        & "$PSScriptRoot\Play.ps1" -PracticeBuild $profile -ReviewId $id -CampaignLauncher -ReviewCapture $captureStage
+        $expected=if($ResumeRun){'resume ready'}else{'world ready'}
+        if((Get-Content "$branch\done.txt") -ne $expected){throw 'Campaign launch failed'}
+        Write-Output "Verified $expected"
+        return
+    }
+    $game=& "$PSScriptRoot\Play.ps1" -PracticeBuild $profile -ReviewId $id -World $world
+} finally {$env:GENESIS_REVIEW=$old}
+$proc=Get-Process -Id $game.Id
+Invoke-ReviewCapture $proc $run
+if($PickupCheck){
+    Get-Content "$run\timeline.csv" -Tail 4
+    if((Get-Content "$run\done.txt") -ne 'all pickups'){throw 'Standard pickup check incomplete'}
+    return
+}
 if($WorldCheck){
     if((Get-Content "$run\done.txt") -ne 'world ready'){throw 'Randomized world check failed'}
     Write-Output 'Randomizer world loaded'
+    return
+}
+if($StandardCheck){
+    if((Get-Content "$run\done.txt") -ne 'standard ready' -or !(Test-Path "$run\SandboxSaves\talents-1-*.json")){throw 'Standard game start failed'}
+    Write-Output 'Verified standard start on Hard with talents and original weapons.'
     return
 }
 if($GenerateCheck){

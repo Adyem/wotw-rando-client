@@ -10,7 +10,7 @@
         glow(410,244,1170,770,{.025f,.24f,.32f,1},.52f);
         auto& c=campaign;
         U::GUIStyle::set_fontSize(style,15);
-        label(65,49,"G E N E S I S     /     NEW GAME",cyan);
+        label(65,49,resumeWorld?"G E N E S I S     /     CONTINUE":"G E N E S I S     /     NEW GAME",cyan);
         label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
         rect(65,93,900,1,dim);
         if(c.page){
@@ -56,11 +56,12 @@
         }else{
             const char* names[]={"Difficulty","Randomizer","Talent trees","Elemental weapons","Seed","Roll new seed","Randomizer options","Start game"};
             for(int i=0;i<8;i++){
+                if(resumeWorld && (i==5 || i==6))continue;
                 float y=115+i*54;
                 bool focus=c.row==i,off=i>=4 && i<=6 && !c.shuffle;
                 if(focus){rect(65,y,473,46,{.04f,.28f,.38f,1});rect(65,y,3,46,cyan);}
                 label(83,y+10,resumeWorld && i==7?"Resume world":names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
-                if(off || (resumeWorld && (i==5 || i==6)))continue;
+                if(off)continue;
                 if(i==4){
                     auto digits=std::format("{:09}",c.seed);
                     for(int d=0;d<9;d++){
@@ -74,9 +75,9 @@
             if(c.talents)label(600,219,"Seeker earns separate exploration points.",dim);
             label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
             label(600,353,resumeWorld?"Saved randomizer world":c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
-            label(600,417,c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
+            label(600,417,resumeWorld?"Resume restarts Ori with your saved seed.":c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
             label(600,467,campaignHint,dim);
-            label(65,591,c.editing?"Left / right   Digit       Up / down   Value":"D-pad   Choose        A   Select",cyan);
+            label(65,591,resumeWorld?"A   Resume world":c.editing?"Left / right   Digit       Up / down   Value":"D-pad   Choose        A   Select",cyan);
             label(605,591,c.editing?"Number keys   Type       A   Done":"B   Back        Enter   Select",dim);
         }
         rect(65,561,900,1,dim);

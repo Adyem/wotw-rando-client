@@ -1,10 +1,90 @@
     namespace review {
+        // Physical anchors are used only by the sacrificial save test.
+        struct PointLocation {int group,state; float x,y;};
+        constexpr PointLocation shardSites[]={
+            {23987,59173,-791.0159f,-4333.0396f}, // MarshSpawn.ResilienceShard
+            {23987,50415,-916.65f,-4397.33f}, // MarshSpawn.LifepactShard
+            {23987,9864,-499.24f,-4409.98f}, // MarshSpawn.RecklessShard
+            {24922,46311,-773.63f,-4526.525f}, // MidnightBurrows.DeflectorShard
+            {21786,63545,-239.20001f,-4439.38f}, // HowlsDen.MagnetShard
+            {23987,27134,-547.82f,-4528.2896f}, // HowlsDen.StickyShard
+            {23987,61017,-311.181f,-4324.4873f}, // WestHollow.QuickshotShard
+            {23987,62973,216.17882f,-4306.3125f}, // EastHollow.SplinterShard
+            {23987,23015,-324.43f,-4133.08f}, // GladesTown.ArcingShard
+            {23987,14014,-247.53546f,-4103.873f}, // GladesTown.BountyShard
+            {23987,12104,-798.66003f,-3911.1501f}, // OuterWellspring.UltraGrappleShard
+            {23987,53934,-999.22f,-4028.35f}, // OuterWellspring.LifeHarvestShard
+            {23987,31426,-1375.77f,-3993.22f}, // InnerWellspring.ThornShard
+            {23987,25996,-1284.62f,-4195.23f}, // EastPools.UltraBashShard
+            {5377,40328,-1441.3499f,-4128.7153f}, // EastPools.EnergyHarvestShard
+            {23987,25183,826.62494f,-3939.051f}, // WoodsMain.OverflowShard
+            {23987,36359,-81.15991f,-3999.6997f}, // LowerReach.FractureShard
+            {23987,897,-90.165726f,-4095.3179f}, // LowerReach.CatalystShard
+            {23987,19630,-400.7699f,-3859.5312f}, // UpperReach.LifeForceShard
+            {23987,986,564.18604f,-4569.2515f}, // LowerDepths.SpiritSurgeShard
+            {23987,50364,1832.9f,-3933.81f}, // LowerWastes.LastStandShard
+            {23987,48605,1778.5f,-3781.6401f}, // UpperWastes.TurmoilShard
+        };
+        static_assert(std::size(shardSites)==genesis::mapShards.size());
+        void visit_point(app::SeinCharacter* p,app::Vector3 where){
+            using namespace app::classes;
+            auto* loader=types::InstantLoadScenesController::get_class()->static_fields->Instance;
+            auto* scenes=loader?InstantLoadScenesController::get_ScenesManager(loader):nullptr;
+            if(!scenes || InstantLoadScenesController::get_IsLoading(loader))return;
+            scenes->fields.m_currentCameraTargetPosition.x=where.x;
+            scenes->fields.m_currentCameraTargetPosition.y=where.y;
+            SeinCharacter::set_Position(p,where);
+            SeinCharacter::set_Speed(p,{0,0,0});
+            InstantLoadScenesController::LoadScenesAtPosition(loader,nullptr,false,false);
+        }
+        void test_pickups(app::SeinCharacter* p){
+            using namespace app::classes;
+            float now=U::Time::get_unscaledTime();
+            static float since=now;
+            static unsigned index=0,passed=0;
+            if(index>=std::size(shardSites)){
+                visit_point(p,home);
+                note(std::format("Physical pickups {} budget {}",passed,talents.budget()));
+                finish(passed==22?"all pickups":"partial pickups");return;
+            }
+            const auto& site=shardSites[index];
+            auto id=genesis::mapShards[index];
+            static int visited=-1;
+            if(visited!=int(index)){
+                visited=int(index);
+                visit_point(p,{site.x,site.y,home.z});
+                since=U::Time::get_unscaledTime();
+                return;
+            }
+            bool got=talents.pickups.contains(id);
+            if(!got && now-since<4){
+                SeinCharacter::set_Position(p,{site.x,site.y-std::min(1.5f,now-since),home.z});
+                SeinCharacter::set_Speed(p,{0,0,0});
+                return;
+            }
+            if(got && now-since<1.6f)return;
+            bool shard=PlayerSpiritShards::HasShard(p->fields.PlayerSpiritShards,app::SpiritShardType__Enum(id));
+            if(got && !shard)++passed;
+            note(std::format("location {}|{} id {} point {} shard {}",site.group,site.state,id,got,shard));
+            ++index;since=now;
+        }
+    }
+    namespace review {
         void run(app::GameController* game){
             using namespace app::classes;
             if(!playing()) return;
             if(U::Input::GetKeyDown_1(Key::Escape) || std::filesystem::exists(modloader::base_path()/"stop.flag")){finish("stopped");return;}
             if(!inWorld || !loaded) return;
             auto* p=regen_player();
+            static float waiting=-1;
+            if(pickupCheck && running && !Grdk::Wrapper::get_InitializedOk() &&
+                (!p || GameController::get_IsSuspended(game) || GameController::get_InputLocked(game))){
+                float t=U::Time::get_unscaledTime();
+                if(waiting<0)waiting=t;
+                if(t-waiting>12)finish("scene timeout");
+                return;
+            }
+            waiting=-1;
             if(!p || GameController::get_IsSuspended(game) || GameController::get_InputLocked(game) || Grdk::Wrapper::get_InitializedOk()){
                 if(running) finish("lost control");
                 return;
@@ -47,6 +127,14 @@
                 log<<"seconds,take,event,mode,context,expected,ground,air,hits,marks,ready,cast"<<std::endl;
                 note("recording");
                 start=now+1.f;
+            }
+            if(pickupCheck){
+                load_talents(true);
+                if(talentFile.empty()){finish("no campaign file");return;}
+                talents.enabled=true;
+                auto* health=p->fields.Mortality->fields.Health;
+                SeinHealthController::set_Amount(health,SeinHealthController::get_MaxHealth(health));
+                test_pickups(p);return;
             }
             if(talentCheck){
                 float t=now-start;
