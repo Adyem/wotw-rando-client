@@ -12,8 +12,7 @@
         if(shopPage && open){
             #include "ShopView.inl"
         } else if(talentPage && open){
-            rect(-width/scale,-height/scale,3*width/scale,3*height/scale,{.009f,.023f,.057f,.99f});
-            glow(515,235,1180,795,{.04f,.25f,.37f,1},.56f);
+            moonwell(width,height,scale,true);
             label(57,27,"G E N E S I S      /      T A L E N T S",cyan);
             bool seeker=talentTree==7;
             int group=genesis::group(talentTree);
@@ -22,12 +21,12 @@
             for(int i=0;i<4;i++){
                 float x=57+232*i;
                 label(x,62,genesis::groups[i],i==group?white:dim);
-                rect(x,89,214,i==group?3:1,i==group?cyan:dim);
+                filament(x,89,207,i==group?cyan:dim);
             }
             if(group==0){
                 for(int i=0;i<5;i++){
                     float x=57+186*i;
-                    if(i==talentTree) rect(x-6,104,161,29,branchFocus?Color{.04f,.4f,.55f,1}:Color{.03f,.19f,.29f,1});
+                    if(i==talentTree)selection(x-12,104,161,29);
                     label(x,106,genesis::treeNames[i],i==talentTree?white:dim);
                 }
             }else label(57,106,seeker?"Exploration    /    1 point per 3 unique ore finds":genesis::treeNames[talentTree],cyan);
@@ -38,9 +37,13 @@
                 float x=202+194*(i%4)+(row==3?97:0),y=156+82*row;
                 if(i%4==0)label(57,y+15,seeker?"DISCOVERIES":tiers[row],dim);
                 bool focus=!branchFocus && i==talentNode,bought=talents.has(talentTree,i);
-                rect(x,y,180,54,focus?cyan:bought?gold:Color{.09f,.25f,.34f,1});
-                rect(x+2,y+2,176,50,focus?Color{.03f,.29f,.42f,1}:Color{.01f,.06f,.12f,1});
-                label(x+12,y+14,std::string(bought?"*  ":"")+genesis::node(talentTree,i).name,bought?gold:focus?white:dim);
+                if(focus)selection(x,y,180,54);
+                else{
+                    glow(x+85,y+28,241,86,bought?gold:cyan,bought?.21f:.08f);
+                    filament(x+6,y+49,157,bought?gold:Color{.18f,.42f,.57f,1});
+                }
+                if(bought)leaf(x+5,y+26,gold,.64f);
+                label(x+12,y+14,std::string(bought?"  ":"")+genesis::node(talentTree,i).name,bought?gold:focus?white:dim);
             }
             if(seeker){
                 label(202,269,"Seeker points stay separate from combat.",cyan);
@@ -50,7 +53,7 @@
             label(59,454,std::format("Y / Tab   Build {} of {}     |     {} / 22 points found",talents.profile+1,talents.shrines.size()+1,talents.budget()),gold);
             if(talents.trained(talentTree) && talentNode==talents.lessonNode(talentTree))
                 label(555,454,genesis::lessons[talentTree].tip,jade);
-            rect(58,488,916,1,dim);
+            filament(58,488,916,dim);
             U::GUIStyle::set_fontSize(style,18);
             label(59,507,selected.name,white);
             U::GUIStyle::set_fontSize(style,14);
@@ -72,8 +75,7 @@
             }
         } else {
             auto* p=regen_player();
-            rect(-width/scale,-height/scale,3*width/scale,3*height/scale,{.007f,.019f,.05f,.985f});
-            glow(503,168,1220,740,{.03f,.23f,.33f,1},.54f);
+            moonwell(width,height,scale,true);
             label(58,21,"G E N E S I S     /     PRACTICE",cyan);
             label(495,21,"MAP           SHARDS           INVENTORY",dim);
             label(844,21,"DEBUGGER",white);
@@ -96,8 +98,7 @@
             for(int i=0;i<Rows;i++){
                 float y=99+23*i+6*(i>=6)+6*(i>=14);
                 bool focus=cursor==i;
-                rect(58,y,495,22,focus?Color{.065f,.32f,.42f,1}:Color{.025f,.096f,.16f,.66f});
-                if(focus) rect(58,y,3,22,cyan);
+                if(focus)selection(58,y,495,22);
                 label(75,y+2,names[i],focus?white:dim);
                 auto col=i==Edge?tone():i==Element?regen_color():focus?white:cyan;
                 label(355,y+2,values[i],col);

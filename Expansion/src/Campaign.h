@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace genesis {
@@ -176,7 +177,38 @@ struct SpawnRegion {
     std::vector<std::string> locations;
 };
 const std::vector<SpawnRegion>& spawnRegions();
-struct Campaign {
+struct SeedEditor {
+    static constexpr char keys[]="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_.+:=! ";
+    static_assert(sizeof(keys)==71);
+    static constexpr size_t limit=32;
+    std::string draft;
+    int pos=0;
+    bool open=false,replace=false;
+    static bool valid(const std::string& value){
+        return !value.empty() && value.size()<=limit && value.front()!=' ' && value.back()!=' ' &&
+            value.find_first_not_of(keys)==std::string::npos;
+    }
+    void begin(const std::string& current){
+        draft=current;pos=0;open=replace=true;
+    }
+    void move(int x,int y){pos=((pos/10+y+7)%7)*10+(pos%10+x+10)%10;}
+    void erase(){
+        if(replace)draft.clear();
+        else if(!draft.empty())draft.pop_back();
+        replace=false;
+    }
+    void type(char ch){
+        if(!ch || std::string_view(keys).find(ch)==std::string_view::npos)return;
+        if(replace)erase();
+        if(draft.size()<limit)draft+=ch;
+    }
+};
+struct SeedValue {
+    unsigned seed=1;
+    std::string textSeed;
+    std::string seedValue()const{return textSeed.empty()?std::to_string(seed):textSeed;}
+};
+struct Campaign : SeedValue {
     bool disableFilter=false;
     int relicChance=0;
     std::array<int,std::size(parameters)> values=[](){
@@ -189,7 +221,6 @@ struct Campaign {
         return -1;
     }
     bool talents=true,elements=true,shuffle=false;
-    unsigned seed=1;
     int row=0,digit=0;
     bool editing=false,doors=false,wisps=false,trees=false,quests=false;
     int difficulty=1,page=0,option=0,logic=0,spawn=0,relics=0;

@@ -6,14 +6,35 @@
         auto* style=U::GUISkin::get_label(U::GUI::get_skin());
         int size=U::GUIStyle::get_fontSize(style);
         constexpr Color cyan{.31f,.91f,1,1},dim{.58f,.78f,.89f,1},gold{1,.8f,.39f,1};
-        rect(-width/scale,-height/scale,3*width/scale,3*height/scale,{.007f,.019f,.05f,.94f});
-        glow(410,244,1170,770,{.025f,.24f,.32f,1},.52f);
+        moonwell(width,height,scale,campaign.page || browser.browsing || seedEditor.open);
         auto& c=campaign;
         U::GUIStyle::set_fontSize(style,15);
-        label(65,49,resumeWorld?"G E N E S I S     /     CONTINUE":"G E N E S I S     /     NEW GAME",cyan);
+        U::GUIStyle::set_fontSize(style,22);
+        label(83,46,resumeWorld?"Continue your journey":"Begin a new journey",white);
+        U::GUIStyle::set_fontSize(style,15);
         label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
-        rect(65,93,900,1,dim);
-        if(browser.browsing){
+        filament(65,91,900,cyan);leaf(515,91,cyan,.9f);
+        if(seedEditor.open){
+            auto& e=seedEditor;
+            if(auto* ev=U::Event::get_current();ev && U::Event::get_type(ev)==app::EventType__Enum::KeyDown){
+                auto ch=U::Event::get_character(ev);
+                if(ch>=32 && ch<127)e.type(char(ch));
+            }
+            label(83,111,"RANDOMIZER SEED",gold);
+            label(830,111,std::format("{} / 32",e.draft.size()),dim);
+            filament(81,191,871,cyan);
+            for(int i=0;i<int(e.draft.size());i++)label(100+25*i,157,e.draft.substr(i,1),e.replace?gold:white);
+            if(!e.replace && e.draft.size()<e.limit)rect(100+25*e.draft.size(),182,12,2,cyan);
+            label(83,202,e.replace?"Typing replaces the selected seed.":!e.valid(e.draft)?"Use a seed without spaces at either end.":"Uppercase and lowercase are different.",dim);
+            for(int i=0;i<70;i++){
+                float x=82+88*(i%10),y=242+44*(i/10);
+                glow(x+39,y+18,125,55,cyan,i==e.pos?.65f:.13f);
+                if(i==e.pos)filament(x,y+36,78,gold);
+                label(x+(i==69?15:32),y+5,i==69?"Space":std::string(1,e.keys[i]),i==e.pos?gold:white);
+            }
+            label(65,586,"D-pad   Move     A   Add     LB   Delete",cyan);
+            label(555,586,"RB / Enter   Done       B / Esc   Cancel",dim);
+        }else if(browser.browsing){
             auto& groups=genesis::spawnRegions();
             auto& group=groups[browser.region];
             auto& list=group.locations;
@@ -23,10 +44,7 @@
             int first=browser.location/8*8;
             for(int i=first;i<std::min(first+8,int(list.size()));i++){
                 float y=155+47*(i-first);
-                if(browser.location==i){
-                    rect(65,y,900,42,{.04f,.28f,.38f,1});
-                    rect(65,y,3,42,cyan);
-                }
+                if(browser.location==i)selection(65,y,900,42);
                 std::string name=list[i];
                 if(browser.region)name=name.substr(name.find('.')+1);
                 if(name=="Random")name="Random teleporter";
@@ -42,13 +60,13 @@
             const char* tabs[]={"World","Logic tricks","Headers","Presets","Parameters"};
             for(int i=0;i<5;i++){
                 label(65+182*i,107,tabs[i],i+1==c.page?white:dim);
-                rect(65+182*i,138,172,i+1==c.page?3:1,i+1==c.page?cyan:dim);
+                filament(65+182*i,138,152,i+1==c.page?cyan:dim);
             }
             const char* world[]={"Logic difficulty","Spawn","Randomize doors","All wisps","All trees","All quests","Relic count","Relic chance","Disable logic filter"};
             int first=c.option/8*8;
             for(int i=first;i<std::min(first+8,c.count());i++){
                 float y=155+(c.page==4?42:47)*(i-first);
-                if(c.option==i)rect(65,y,900,c.page==4?39.f:42.f,{.04f,.28f,.38f,1});
+                if(c.option==i)selection(65,y,900,c.page==4?39.f:42.f);
                 if(c.page==4){
                     const char* names[]={"Full Bonus","Glitches","Gorlek","Moki","Quality of Life","Random Spawn","Spawn support","Undo last preset"};
                     const char* hints[]={"Extra jumps, dashes and weapon upgrades","Enable all 31 movement and combat tricks","Advanced routes and Quality of Life","Beginner routes, sword start and no quests","Skip cutscenes, auto-plant and refill at wells","Start at a random teleporter","Open key paths, add teleporters and refills","Restore prior logic, spawn and modifiers"};
@@ -95,10 +113,14 @@
                 if(resumeWorld && (i==5 || i==6))continue;
                 float y=115+i*54;
                 bool focus=c.row==i,off=i>=4 && i<=6 && !c.shuffle;
-                if(focus){rect(65,y,473,46,{.04f,.28f,.38f,1});rect(65,y,3,46,cyan);}
+                if(focus)selection(65,y,473,46);
                 label(83,y+10,resumeWorld && i==7?"Resume world":names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
                 if(off)continue;
                 if(i==4){
+                    if(!c.textSeed.empty()){
+                        label(265,y+10,c.textSeed.size()>15?c.textSeed.substr(0,14)+"...":c.textSeed,cyan);
+                        continue;
+                    }
                     auto digits=std::format("{:09}",c.seed);
                     for(int d=0;d<9;d++){
                         label(355+d*17,y+10,digits.substr(d,1),c.editing && d==c.digit?gold:white);
@@ -106,16 +128,21 @@
                     }
                 }else label(355,y+10,i==0?genesis::difficulties[c.difficulty]:i==1?(c.shuffle?"On":"Off"):i==2?(c.talents?"On":"Off"):i==3?(c.elements?"On":"Off"):">",cyan);
             }
-            label(600,129,"YOUR JOURNEY",gold);
+            leaf(560,141,gold);
+            label(600,129,"World settings",gold);
+            filament(552,162,326,gold);
             label(600,184,c.talents?"22 shard pickups grant talent points.":"Classic Spirit Shards and slots.",white);
             if(c.talents)label(600,219,"Seeker earns separate exploration points.",dim);
             label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
             label(600,353,resumeWorld?"Saved randomizer world":c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
             label(600,417,resumeWorld?"Resume restarts Ori with your saved seed.":c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
-            label(600,467,campaignHint,dim);
+            if(!c.textSeed.empty() && c.shuffle && campaignHint.empty()){
+                label(600,467,c.textSeed.substr(0,16),white);
+                if(c.textSeed.size()>16)label(600,492,c.textSeed.substr(16),white);
+            }else label(600,467,campaignHint,dim);
             label(65,591,resumeWorld?"A   Resume world":c.editing?"Left / right   Digit       Up / down   Value":"D-pad   Choose        A   Select",cyan);
-            label(605,591,c.editing?"Number keys   Type       A   Done":"B   Back        Enter   Select",dim);
+            label(605,591,c.editing?"Number keys   Type       A   Done":c.row==4?"RB / E   Text seed      B   Back":"B   Back        Enter   Select",dim);
         }
-        rect(65,561,900,1,dim);
+        filament(65,561,900,cyan);leaf(515,561,cyan,.72f);
         U::GUIStyle::set_fontSize(style,size);U::GUI::set_matrix(old);
     }

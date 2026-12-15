@@ -28,7 +28,7 @@ if ($PracticeBuild) {
     }
     if (!(Test-Path -LiteralPath $runtime)) {New-Item -ItemType Directory -Path $runtime | Out-Null}
     if ((Get-Item -LiteralPath $runtime).LinkType) {throw 'Expected local practice directory'}
-    foreach ($file in 'Modloader.dll','winhttp.dll','modloader_config.json','skills.json') {
+    foreach ($file in 'Modloader.dll','winhttp.dll','modloader_config.json','skills.json','Moonwell.png') {
         Copy-Item -LiteralPath "$sourceRuntime\$file" -Destination $runtime
     }
     Copy-Item -LiteralPath "$sourceRuntime\GenesisPractice.dll" -Destination "$runtime\Expansion.dll"

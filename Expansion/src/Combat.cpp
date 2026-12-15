@@ -70,6 +70,10 @@
 #include <Modloader/app/methods/SeinCharacter.h>
 #include <Modloader/app/methods/UnityEngine/Transform.h>
 #include <Modloader/app/types/Texture2D.h>
+#include <Modloader/app/types/Byte.h>
+#include <Modloader/app/types/Font.h>
+#include <Modloader/app/methods/UnityEngine/Resources.h>
+#include <Modloader/app/methods/UnityEngine/ImageConversion.h>
 #include <Modloader/app/methods/MeleeWeaponHammer.h>
 #include <Modloader/app/methods/MeleeComboMoveHammer.h>
 #include <Modloader/app/methods/MeleeComboMoveHammerSimple.h>
@@ -788,6 +792,7 @@ namespace {
 }
 
 #include <Modloader/app/methods/UnityEngine/GUI.h>
+#include <Modloader/app/methods/UnityEngine/Event.h>
 #include <Modloader/app/methods/UnityEngine/Input.h>
 #include <Modloader/app/methods/UnityEngine/Texture2D.h>
 #include <Modloader/app/methods/UnityEngine/Camera.h>
@@ -1280,8 +1285,8 @@ namespace {
                         // Seed 12345 uses CaveKS, AboveDoorKS and RightHC.
                         auto verify=[&](){
                             bool intact=forge.unlocked(3,1) && talents.budget()==1 && talents.pickups.contains(genesis::mapShards[1]) &&
-                                talents.shrines.size()==1 && campaignSeed==12345 && world_flag(39) && world_flag(1) && world_flag(26);
-                            review::note(std::format("seed {} points {} maul {} build slots {} flags {} {} {}",campaignSeed,talents.budget(),
+                                talents.shrines.size()==1 && savedCampaign.seedValue()=="12345" && world_flag(39) && world_flag(1) && world_flag(26);
+                            review::note(std::format("seed {} points {} maul {} build slots {} flags {} {} {}",savedCampaign.seedValue(),talents.budget(),
                                 forge.unlocked(3,1),talents.shrines.size(),world_flag(39),world_flag(1),world_flag(26)));
                             return intact;
                         };
@@ -1289,7 +1294,7 @@ namespace {
                             if(t>5){
                                 if(legacyRewards){
                                     bool intact=forge.unlocked(4,1) && talents.budget()==1 && talents.pickups.contains(18) &&
-                                        campaignSeed==12345 && world_flag(43) && world_flag(0);
+                                        savedCampaign.seedValue()=="12345" && world_flag(43) && world_flag(0);
                                     review::finish(intact?"resume ready":"legacy resume failed");
                                 }else review::finish(verify()?"resume ready":"resume failed");
                             }
@@ -1376,6 +1381,7 @@ namespace {
             glow(x+dx,y+dy,size*1.4f,size*2.1f,color,1-p);
         }
     }
+    #include "Moonwell.inl"
     #include "CampaignView.inl"
     #include "PracticeView.inl"
 }

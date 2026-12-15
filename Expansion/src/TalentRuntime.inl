@@ -26,7 +26,7 @@
     bool save_talents(){
         if(talentFile.empty() || !talents.valid() || !forge.valid())return false;
         try{
-            genesis::Json data={{"schema",5},{"profile",talents.profile},{"builds",talents.builds},{"seed",campaignSeed},{"elements",forge.enabled},{"randomized",forge.randomized},
+            genesis::Json data={{"schema",5},{"profile",talents.profile},{"builds",talents.builds},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
                 {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
                 {"pickups",talents.pickups},{"upgrades",talents.upgrades}};
             auto temp=talentFile;temp+=".tmp";
@@ -41,7 +41,7 @@
         }catch(...){return false;}
     }
     void load_talents(bool inGame){
-        if(!inGame){campaignSeed=0;foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
+        if(!inGame){savedCampaign.seed=0;savedCampaign.textSeed.clear();foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
         if(!talentFile.empty() || (review::requested && !review::talentCheck && !worldCheck && !pickupCheck && !standardCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
         auto* slot=app::classes::SaveSlotsManager::get_CurrentSaveSlot();
         if(!slot || !slot->fields.Identifier)return;
@@ -86,8 +86,7 @@
                     if(!stored.valid())return;
                 }
                 if(version>=4){
-                    campaignSeed=data.at("seed").get<unsigned>();
-                    if(campaignSeed>=1000000000)return;
+                    genesis::loadSeed(savedCampaign,data.at("seed"));
                 }
                 talents=pending;
                 forge=stored;
@@ -96,7 +95,7 @@
                 talents.enabled=campaign.talents;
                 forge.enabled=campaign.elements;
                 forge.randomized=campaign.shuffle;
-                campaignSeed=campaign.seed;
+                savedCampaign.seed=campaign.seed;savedCampaign.textSeed=campaign.textSeed;
                 talentFile=path;
                 if(!save_talents()){talentFile.clear();return;}
                 modloader::info("Genesis",std::format("Campaign saved for slot {}",campaignSlot));

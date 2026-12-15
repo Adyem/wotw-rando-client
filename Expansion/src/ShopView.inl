@@ -1,19 +1,18 @@
-            rect(-width/scale,-height/scale,3*width/scale,3*height/scale,{.007f,.019f,.05f,.995f});
-            glow(410,244,1170,770,{.025f,.24f,.32f,1},.52f);
+            moonwell(width,height,scale,true);
             label(57,26,merchant?"T W I L L E N     /     WORKSHOP":"G E N E S I S     /     AFFINITIES",cyan);
             label(649,26,std::format("{} Spirit Light      /      {} ore finds",light_balance(),talents.discoveries.size()),gold);
             int first=merchant && talents.enabled?0:1;
             for(int i=first;i<=(forge.enabled?5:0);i++){
                 float x=57+(i-first)*154;
                 label(x,82,i==0?"Lessons":genesis::treeNames[i-1],i==shopTab?white:dim);
-                rect(x,110,141,i==shopTab?3:1,i==shopTab?cyan:dim);
+                filament(x,110,140,i==shopTab?cyan:dim);
             }
             int cost=0;
             if(shopTab==0){
                 cost=Forge::lesson(shopRow);
                 for(int i=0;i<8;i++){
                     float y=133+i*45;
-                    if(i==shopRow)rect(57,y,444,40,{.04f,.28f,.38f,1});
+                    if(i==shopRow)selection(57,y,444,40);
                     label(72,y+7,genesis::lessons[i].name,i==shopRow?white:dim);
                     label(338,y+7,talents.trained(i)?"Learned":std::format("{} Light",Forge::lesson(i)),talents.trained(i)?jade:gold);
                 }
@@ -27,8 +26,7 @@
                 for(int i=0;i<5;i++){
                     float y=155+64*i;
                     bool focus=shopRow==i,owned=forge.unlocked(w,i);
-                    rect(57,y,442,56,focus?Color{.04f,.28f,.38f,1}:Color{.02f,.08f,.13f,.8f});
-                    if(focus)rect(57,y,3,56,cyan);
+                    if(focus)selection(57,y,442,56);
                     label(75,y+15,genesis::weapons[w][i].name,focus?white:dim);
                     label(341,y+15,arsenal.slot[w]==i?"Equipped":owned?"Owned":
                         !merchant || forge.randomized?"Locked":std::format("{} Light",Forge::price(i)),owned?jade:gold);
@@ -50,7 +48,7 @@
                     }
                 }else label(545,350,"Free to equip",jade);
             }
-            rect(58,509,916,1,dim);
+            filament(58,509,916,dim);
             label(59,537,shopConfirm?std::format("Spend {} Spirit Light?  A confirms.",cost):feedback,shopConfirm?gold:white);
             label(59,605,"LB / RB   Page      D-pad   Choose",cyan);
             label(550,605,"A   Apply       B   Cancel or close",white);

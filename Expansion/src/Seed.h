@@ -25,8 +25,21 @@ inline std::string rewardName(int index){
 inline bool rewardEnabled(const Campaign& c,int index){
     return index<weaponStart?c.talents:c.elements;
 }
+inline nlohmann::json savedSeed(const SeedValue& c){
+    return c.textSeed.empty()?nlohmann::json(c.seed):nlohmann::json(c.textSeed);
+}
+inline void loadSeed(SeedValue& c,const nlohmann::json& value){
+    if(value.is_string()){
+        auto text=value.get<std::string>();
+        if(!SeedEditor::valid(text))throw std::runtime_error("Invalid text seed");
+        c.textSeed=text;c.seed=0;
+    }else{
+        if(!value.is_number_integer() || value.get<uint64_t>()>=1000000000)throw std::runtime_error("Invalid numeric seed");
+        c.seed=value.get<unsigned>();c.textSeed.clear();
+    }
+}
 inline std::vector<std::string> arguments(const Campaign& c){
-    std::vector<std::string> args={"seed","--json","--tostdout","--seed",std::to_string(c.seed),
+    std::vector<std::string> args={"seed","--json","--tostdout","--seed="+c.seedValue(),
         "--difficulty",logicNames[c.logic],"--hard",c.difficulty==2?"true":"false",
         "--randomize-doors",c.doors?"true":"false","--spawn",c.spawnName()};
     auto pair=[&](std::string key,std::string val){args.push_back(key);args.push_back(val);};

@@ -30,6 +30,7 @@ add_library(GenesisPractice SHARED src/Expansion.cpp src/Combat.cpp src/Generato
 target_compile_definitions(GenesisPractice PRIVATE GENESIS_PANEL)
 target_include_directories(GenesisPractice PRIVATE "${WOTWR_PROJECTS_DIR}")
 target_link_libraries(GenesisPractice PRIVATE Modloader nlohmann_json::nlohmann_json)
+configure_file(art/Moonwell.png runtime/Moonwell.png COPYONLY)
 configure_file(skills.json runtime/skills.json COPYONLY)
 enable_testing()
 add_executable(GenesisTests src/GenesisTests.cpp src/Generator.cpp)

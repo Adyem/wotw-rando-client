@@ -37,7 +37,8 @@
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1;
     float worldOpened=-1,transitionEnd=-1;
-    unsigned campaignSeed=0;
+    genesis::SeedEditor seedEditor;
+    genesis::SeedValue savedCampaign;
     int campaignSlot=-1;
     bool campaignOpen=false,confirmed=false,setupCheck=false;
     app::SaveSlotsUI* setupUI=nullptr;
@@ -88,7 +89,7 @@
                     legacyRewards=data.value("rewardVersion",1)==1;
                     campaign.shuffle=true;
                     data.at("slot").get_to(worldSlot);
-                    data.at("seed").get_to(campaign.seed);
+                    genesis::loadSeed(campaign,data.at("seed"));
                     data.at("elements").get_to(campaign.elements);
                     data.at("talents").get_to(campaign.talents);
                     data.at("difficulty").get_to(campaign.difficulty);
@@ -133,7 +134,7 @@
         if(!enabled || Grdk::Wrapper::get_InitializedOk() || !slot || SaveSlotUI::get_HasSave(slot) ||
            SaveSlotsUI::get_IsCopying(self) || (review::requested && !setupCheck))
             return next::SaveSlotsUI::EmptySaveSlotSelected(self);
-        browser={};campaign={};campaign.seed=roll_seed();confirmed=false;
+        browser={};seedEditor={};campaign={};campaign.seed=roll_seed();confirmed=false;
         setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;campaignOpen=true;
         campaignHint.clear();
         auto folder=modloader::base_path()/"Worlds"/std::to_string(campaignSlot);
@@ -142,7 +143,7 @@
             campaign.row=7;campaign.shuffle=true;
             try{
                 auto data=genesis::Json::parse(std::ifstream(folder/"campaign.json"));
-                campaign.seed=data.at("seed").get<unsigned>();
+                genesis::loadSeed(campaign,data.at("seed"));
                 campaign.difficulty=std::clamp(data.at("difficulty").get<int>(),0,2);
                 campaign.talents=data.at("talents").get<bool>();
                 campaign.elements=data.at("elements").get<bool>();

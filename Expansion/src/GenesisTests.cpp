@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
         std::cout<<valid.size()<<" spawn locations in "<<groups.size()-1<<" regions"<<std::endl;
         CHECK(valid.size()==302 && !valid.contains("DenShrine") && !valid.contains("TwillenShop"));
         for(auto name:spawns)CHECK(valid.contains(name) || std::string(name)=="Random" || std::string(name)=="FullyRandom");
-        for(int i=0;i<17;i++){
+        for(int i=0;i<20;i++){
             if(i>=3){
                 c=Campaign{};c.shuffle=true;c.seed=12345;
                 c.talents=i!=3 && i!=4;
@@ -38,13 +38,16 @@ int main(int argc, char** argv) {
                 c.selectSpawn(i==15?"HowlsDen.Teleporter":"WestHollow.RockPuzzle");
             }
             if(i==2){c.difficulty=2;c.seed=56789;c.logic=1;c.wisps=true;c.trees=true;c.trick[0]=true;c.trick[1]=true;c.doors=true;c.header[1]=true;c.values[0]=0;c.disableFilter=true;}
+            if(i>=17)c.textSeed=i==19?"-00 Nibel":"00 Nibel";
             Generator job;
             CHECK(job.start(c,std::format("seed-check-{}",i)));
             std::string status;
             do{std::this_thread::sleep_for(std::chrono::milliseconds(100));status=job.poll();}while(status.empty());
             std::cout<<status<<std::endl;CHECK(status=="ready");
             auto raw=Json::parse(std::ifstream(job.directory/"generator.json")).at("seedFiles").at(0).get<std::string>();
-            auto world=Json::parse(raw.substr(raw.rfind("// Config: ")+11)).at("worldSettings").at(0);
+            auto config=Json::parse(raw.substr(raw.rfind("// Config: ")+11));
+            CHECK(config.at("seed")==c.seedValue());
+            auto world=config.at("worldSettings").at(0);
             CHECK(world.at("spawn")==c.spawnName() && world.at("difficulty")==logicNames[c.logic]);
             if(i==9)CHECK(world.at("tricks").size()==31);
             if(i==10 || i==14)CHECK(c.logic==1 && c.header[1] && c.header[14]);
@@ -63,8 +66,17 @@ int main(int argc, char** argv) {
         }
         CHECK(Json::parse(std::ifstream("seed-check-0/rewards.json"))==Json::parse(std::ifstream("seed-check-1/rewards.json")));
         CHECK(Json::parse(std::ifstream("seed-check-0/rewards.json"))!=Json::parse(std::ifstream("seed-check-2/rewards.json")));
+        CHECK(Json::parse(std::ifstream("seed-check-17/rewards.json"))==Json::parse(std::ifstream("seed-check-18/rewards.json")));
+        CHECK(Json::parse(std::ifstream("seed-check-17/rewards.json"))!=Json::parse(std::ifstream("seed-check-19/rewards.json")));
         return 0;
     }
+    SeedEditor editor;
+    editor.begin("12345");editor.type('0');editor.move(0,1);editor.type(editor.keys[editor.pos]);
+    CHECK(editor.draft=="0A");editor.erase();CHECK(editor.draft=="0");
+    CHECK(!editor.valid(" ") && !editor.valid("Test ") && !editor.valid("a\nb") && !editor.valid(std::string(33,'a')));
+    SeedValue originalSeed,loadedSeed;
+    originalSeed.textSeed="00 Nibel";loadSeed(loadedSeed,savedSeed(originalSeed));CHECK(loadedSeed.seedValue()=="00 Nibel");
+    loadSeed(loadedSeed,12345);CHECK(loadedSeed.seedValue()=="12345" && savedSeed(loadedSeed).is_number_integer());
     for(int i=0;i<35;i++){
         auto take=review::takes[i];
         if(i<24){

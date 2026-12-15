@@ -93,6 +93,18 @@
             if(held(f.MenuBack)||held(f.MenuClose)||U::Input::GetKey(Key::Escape)) keys|=Back;
             if(held(f.MenuPageLeft)||U::Input::GetKey(Key::Q)) keys|=Prev;
             if(held(f.MenuPageRight)||U::Input::GetKey(Key::E)) keys|=Next;
+            // Keep letter bindings (especially Q and E) out of keyboard text entry.
+            if(campaignOpen && seedEditor.open){
+                keys=0;
+                if(y>.58f||U::Input::GetKey(Key::UpArrow))keys|=Up;
+                if(y<-.58f||U::Input::GetKey(Key::DownArrow))keys|=Down;
+                if(x<-.58f||U::Input::GetKey(Key::LeftArrow))keys|=Left;
+                if(x>.58f||U::Input::GetKey(Key::RightArrow))keys|=Right;
+                if(U::Input::GetKey(Key::JoystickButton0))keys|=Accept;
+                if(U::Input::GetKey(Key::JoystickButton1)||U::Input::GetKey(Key::Escape))keys|=Back;
+                if(U::Input::GetKey(Key::JoystickButton4)||U::Input::GetKey(Key::Backspace))keys|=Prev;
+                if(U::Input::GetKey(Key::JoystickButton5)||U::Input::GetKey(Key::Return))keys|=Next;
+            }
             pending|=keys&~previous;
             if(keys!=previous) repeatAt=now+.36f;
             else if(now>repeatAt){pending|=keys&(Up|Down|Left|Right);repeatAt=now+.13f;}

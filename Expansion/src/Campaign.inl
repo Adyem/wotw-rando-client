@@ -31,7 +31,7 @@
             if(status.empty())return;
             if(status!="ready"){campaignHint=status;return;}
             auto path=generator.directory/"campaign.json";
-            genesis::Json info={{"rewardVersion",2},{"slot",campaignSlot},{"seed",c.seed},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
+            genesis::Json info={{"rewardVersion",2},{"slot",campaignSlot},{"seed",genesis::savedSeed(c)},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
             std::ofstream meta(path);meta<<info.dump(2);meta.close();
             if(!meta){campaignHint="Could not save campaign.";return;}
             request_world(campaignSlot);return;
@@ -70,7 +70,14 @@
                 auto path=modloader::base_path()/(step==34?std::string("SpawnPicker.png"):step==36?std::string("SpawnSelected.png"):step==42?std::string("PresetApplied.png"):step==48?std::string("SpawnSupport.png"):step==53?std::string("PresetUndo.png"):step==3?std::string("Campaign.png"):std::format("Randomizer-{}.png",c.page));
                 U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
             }
-            k=step<int(std::size(actions))?actions[step++]:unsigned(Back);
+            static int typing=0;
+            constexpr unsigned enterText[]={Next,Accept,Down,Accept,Right,Accept,0,Next,0,Next,Accept,Back};
+            if(step==13 && typing<int(std::size(enterText))){
+                if(typing==6 || typing==8)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(typing==6?"SeedEditor.png":"SeedApplied.png")).wstring()));
+                k=enterText[typing++];
+                start+=.45f;
+            }else if(step==13 && c.textSeed!="0AB"){review::finish("text seed failed");return;}
+            else k=step<int(std::size(actions))?actions[step++]:unsigned(Back);
             }
         }
         if(browser.browsing){
@@ -99,6 +106,19 @@
             if(k&(Accept|Left|Right))c.configure((k&Left)?-1:1);
             return;
         }
+        if(seedEditor.open){
+            if(k&Back){seedEditor={};return;}
+            seedEditor.move(int(bool(k&Right))-int(bool(k&Left)),int(bool(k&Down))-int(bool(k&Up)));
+            if(k&Prev)seedEditor.erase();
+            if(k&Accept)seedEditor.type(seedEditor.keys[seedEditor.pos]);
+            if((k&Next) && seedEditor.valid(seedEditor.draft)){
+                c.textSeed=seedEditor.draft;seedEditor={};
+            }
+            return;
+        }
+        if(!resumeWorld && c.row==4 && !c.editing && ((k&Next) || (!c.textSeed.empty() && (k&Accept)))){
+            seedEditor.begin(c.seedValue());return;
+        }
         if(c.editing){
             if(k&Left)c.digit=(c.digit+8)%9;
             if(k&Right)c.digit=(c.digit+1)%9;
@@ -125,8 +145,8 @@
         if(k&(Up|Down))c.move(k&Down?1:-1);
         if(k&(Accept|Left|Right)){
             if(c.row<4)c.adjust(k&Left?-1:1);
-            else if(c.row==4){c.editing=true;c.digit=0;}
-            else if(c.row==5)c.seed=roll_seed();
+            else if(c.row==4){if(c.textSeed.empty()){c.editing=true;c.digit=0;}else seedEditor.begin(c.textSeed);}
+            else if(c.row==5){c.textSeed.clear();c.seed=roll_seed();}
             else if(c.row==6){c.page=1;c.option=0;}
             else if(k&Accept){
                 auto* slot=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
