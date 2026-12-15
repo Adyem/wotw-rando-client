@@ -1,4 +1,5 @@
 #include "Genesis.h"
+#include <Modloader/app/structs/HammerTrail.h>
 #include <Modloader/app/types/Renderer.h>
 #include <Modloader/app/methods/UnityEngine/Material.h>
 #include <Modloader/app/methods/UnityEngine/Component.h>
@@ -39,6 +40,8 @@ namespace {
         float delivered=0;
         int contacts=0, hits=0;
         bool ground=false, groundBurst=false, hitTinted=false;
+        app::GameObject* lastHit=nullptr;
+        app::GameObject* lastSurface=nullptr;
         app::MeleeComboMoveSword* move=nullptr;
         std::string mode;
     };
@@ -87,7 +90,66 @@ namespace {
         float until;
     };
     std::unordered_map<app::Renderer*,HitLayer> muted;
+    // Each move can spawn a separate ribbon and a detached shockwave.
+    // Work on their live instances only, never on the shared ShockWave prefab.
+    struct SlashTint { GCHandleId handle; app::Color original, applied; float until; };
+    std::unordered_map<app::Renderer*,SlashTint> slashes;
+    void update_slashes(float now,bool all) {
+        using namespace app::classes::UnityEngine;
+        for(auto it=slashes.begin();it!=slashes.end();) {
+            auto& rec=it->second;
+            auto* r=reinterpret_cast<app::Renderer*>(il2cpp::gchandle_target(rec.handle));
+            if(r && il2cpp::unity::is_valid(r)) {
+                auto* go=Component::get_gameObject(reinterpret_cast<app::Component_1*>(r));
+                auto c=Shader::GetColor_1(r,mainColor);
+                bool ours=c.r==rec.applied.r && c.g==rec.applied.g && c.b==rec.applied.b;
+                if(!all && now<rec.until && go && GameObject::get_activeInHierarchy(go)) {
+                    if(!ours) {
+                        rec.original=c;
+                        rec.applied.a=c.a;
+                        Shader::SetColor_1(r,mainColor,rec.applied);
+                    }
+                    ++it;
+                    continue;
+                }
+                if(ours) {
+                    rec.original.a=c.a;
+                    Shader::SetColor_1(r,mainColor,rec.original);
+                }
+            }
+            il2cpp::gchandle_free(rec.handle);
+            it=slashes.erase(it);
+        }
+    }
+    void color_slash(app::Component_1* part,const char* kind,bool ground) {
+        using namespace app::classes;
+        if(!part || !il2cpp::unity::is_valid(part)) return;
+        auto* go=UnityEngine::Component::get_gameObject(part);
+        if(!go || !UnityEngine::GameObject::get_activeInHierarchy(go)) return;
+        auto list=il2cpp::unity::get_components_in_children<app::Renderer>(go,types::Renderer::get_class());
+        if(list.size()>32) return;
+        float until=UnityEngine::Time::get_unscaledTime()+.46f;
+        int n=0;
+        for(auto* r:list) {
+            if(!r || !il2cpp::unity::is_valid(r) || slashes.size()>=96) continue;
+            if(auto it=slashes.find(r);it!=slashes.end()) {it->second.until=until;continue;}
+            auto c=Shader::GetColor_1(r,mainColor);
+            auto hue=active.affinity=="ember"?app::Color{1.35f,.22f,.045f,c.a}:
+                active.affinity=="radiant"?app::Color{1.55f,.81f,.105f,c.a}:app::Color{.86f,.29f,1.3f,c.a};
+            Shader::SetColor_1(r,mainColor,hue);
+            slashes.emplace(r,SlashTint{il2cpp::gchandle_new(r),c,hue,until});
+            ++n;
+        }
+        if(n) modloader::info("Genesis",std::format("{} {} {} layers {}",active.affinity,ground?"ground":"air",kind,n));
+    }
+    IL2CPP_INTERCEPT(void, MeleeComboMoveSword, SpawnEffects, app::MeleeComboMoveSword* self) {
+        next::MeleeComboMoveSword::SpawnEffects(self);
+        if(!enabled || stock || self!=sample.move) return;
+        color_slash(reinterpret_cast<app::Component_1*>(self->fields.m_currentTrail),"trail",sample.ground);
+        color_slash(reinterpret_cast<app::Component_1*>(self->fields.m_currentShockwaveTransform),"wave",sample.ground);
+    }
     void release_effects(float now, bool all) {
+        update_slashes(now,all);
         using namespace app::classes::UnityEngine;
         for(auto it=muted.begin();it!=muted.end();) {
             auto& record=it->second;
@@ -161,7 +223,7 @@ namespace {
         }
         const auto color = active.affinity == "ember" ? app::Color{1.65f, .94f, .51f, original.a}
                          : active.affinity == "umbral" ? app::Color{.64f, .26f, 1.f, original.a}
-                         : app::Color{1.f, .85f, .39f, original.a};
+                         : app::Color{1.55f, .84f, .14f, original.a};
         Shader::SetColor_1(renderer, mainColor, color);
         tints[self] = { renderer, original, Shader::GetColor_1(renderer, mainColor) };
         static bool logged = false;
@@ -292,13 +354,15 @@ namespace {
     }
     Color tone() {
         if(stock) return {.54f,.91f,1,1};
-        return active.affinity == "radiant" ? Color{1,.87f,.47f,1} :
+        return active.affinity == "radiant" ? Color{1,.72f,.14f,1} :
                active.affinity == "ember" ? Color{1,.45f,.13f,1} : Color{.79f,.54f,1,1};
     }
+    void clear_bursts();
     void change(bool base=false) {
         if(!tints.empty() || sample.move) {feedback="Finish the swing first."; return;}
         if(!base && !stock) active.affinity = active.affinity == "ember" ? "radiant" : active.affinity == "radiant" ? "umbral" : "ember";
         release_effects(0,true);
+        clear_bursts();
         stock=base;
         effects.clear();
         practice.clear();
@@ -355,14 +419,16 @@ namespace {
     std::array<Impact,6> bursts;
     unsigned nextBurst=0;
     float captureAt=-1, captureStarted=-10;
+    void clear_bursts() {bursts={};nextBurst=0;}
     void impact(app::Vector3 p) {
         float t=U::Time::get_unscaledTime();
         const auto& last=bursts[(nextBurst+5)%6];
         if(t-last.start<.11f && std::hypot(last.point.x-p.x,last.point.y-p.y)<1.4f) return;
         bursts[nextBurst++%6]={p,t,tone()};
-        static bool firstEmber=true;
-        if((captureSwing || t-captureStarted<.36f || (firstEmber && active.affinity=="ember")) && captureAt<0) {
+        static bool firstEmber=true,firstRadiant=true;
+        if((captureSwing || t-captureStarted<.36f || (firstEmber && active.affinity=="ember") || (firstRadiant && active.affinity=="radiant")) && captureAt<0) {
             if(active.affinity=="ember") firstEmber=false;
+            if(active.affinity=="radiant") firstRadiant=false;
             captureAt=t+.08f;
             captureStarted=-10;
         }
@@ -373,8 +439,9 @@ namespace {
         if(sample.move==self) {
             sample.contacts++;
             auto* spawned=self->fields._.m_hitEffectSpawnedThisFrame;
-            if(!stock && active.affinity=="ember" && spawned && !sample.hitTinted) {
-                if(il2cpp::unity::is_valid(spawned)) impact(il2cpp::unity::get_position(spawned));
+            if(!stock && spawned && spawned!=sample.lastHit && il2cpp::unity::is_valid(spawned)) {
+                sample.lastHit=spawned;
+                if(!sample.hitTinted) impact(il2cpp::unity::get_position(spawned));
                 replace_hit(spawned);
                 sample.hitTinted=true;
             }
@@ -386,13 +453,18 @@ namespace {
                      app::Vector2 point, app::Vector2 normal, app::Vector3 surface,
                      app::SurfaceMaterialType__Enum material, bool force, bool charged) {
         next::MeleeComboMove::OnGroundCollision(self,point,normal,surface,material,force,charged);
-        if(enabled && !stock && !tints.empty() && sample.move && !sample.groundBurst) {
+        if(enabled && !stock && !tints.empty() && sample.move) {
             if(reinterpret_cast<app::MeleeComboMove*>(sample.move)!=self) return;
-            sample.groundBurst=true;
-            if(active.affinity=="ember") {
-                replace_hit(self->fields.m_effectSpawnedThisFrame);
-                replace_hit(self->fields.m_hitEffectSpawnedThisFrame);
+            if(sample.lastSurface!=self->fields.m_effectSpawnedThisFrame) {
+                sample.lastSurface=self->fields.m_effectSpawnedThisFrame;
+                replace_hit(sample.lastSurface);
             }
+            if(sample.lastHit!=self->fields.m_hitEffectSpawnedThisFrame) {
+                sample.lastHit=self->fields.m_hitEffectSpawnedThisFrame;
+                replace_hit(sample.lastHit);
+            }
+            if(sample.groundBurst) return;
+            sample.groundBurst=true;
             impact({point.x,point.y,0});
         }
     }
@@ -402,12 +474,12 @@ namespace {
         constexpr Color red{.98f,.055f,.012f,1}, orange{1,.26f,.018f,1}, gold{1,.55f,.09f,1};
         const float flash=std::exp(-u*6.f);
         const float fade=(1-u)*(1-u);
-        glow(x,y,310*scale,228*scale,red,.67f*fade);
-        glow(x,y,162*scale,122*scale,red,.87f*flash);
+        glow(x,y,254*scale,183*scale,red,.43f*fade);
+        glow(x,y,133*scale,100*scale,red,.71f*flash);
         glow(x,y,92*scale,76*scale,orange,.93f*flash);
         glow(x,y,37*scale,28*scale,gold,.82f*flash);
         // Uneven arcs of luminous debris with separate leading and trailing hues.
-        for(int i=0;i<19;++i) {
+        for(int i=0;i<14;++i) {
             float delay=(i%5)*.021f;
             float age=(u-delay)/(1-delay);
             if(age<0) continue;
@@ -426,12 +498,12 @@ namespace {
                 if(!j) glow(px,py,size*.83f,size, gold,alpha*.94f);
             }
         }
-        for(int i=0;i<8;i++) {
+        for(int i=0;i<6;i++) {
             float p=u*(1+.07f*i);
             if(p>=1) continue;
-            float px=x+scale*((i-3.5f)*8+10*std::sin(i+6*p)*p);
+            float px=x+scale*((i-2.5f)*8+10*std::sin(i+6*p)*p);
             float py=y-scale*p*(53+14*(i%4));
-            glow(px,py,scale*32*(1-p),scale*(51+8*(i%4)),i%2?red:orange,.68f*(1-p));
+            glow(px,py,scale*32*(1-p),scale*(51+8*(i%4)),i%2?red:orange,.48f*(1-p));
         }
     }
 
@@ -443,7 +515,18 @@ namespace {
             return;
         }
         float fade=(1-u)*(1-u);
-        // Leave the native impact visible. A small hot center sheds curved sparks.
+        if(color.r>.99f) {
+            // Amber corona with a short sunburst and a small ivory center.
+            glow(x,y,232*scale,162*scale,{1,.51f,.035f,1},.59f*fade);
+            for(int i=0;i<8;i++) {
+                float a=i*.785398f+.23f;
+                for(int j=0;j<10;j++) {
+                    float d=scale*(6+j*(i%2?3:5))*(.55f+u*1.6f);
+                    float w=scale*(15-j);
+                    glow(x+d*std::cos(a),y+d*std::sin(a),w,w,color,.72f*fade);
+                }
+            }
+        }
         glow(x,y,102*scale,70*scale,color,.52f*fade);
         glow(x,y,31*scale,22*scale,{1,.94f,.74f,1},.64f*fade);
         // Emit in two staggered waves. Lift away from the contact and fall back.
@@ -488,7 +571,7 @@ namespace {
                 float f=.18f+.8f*i/steps;
                 float x=a.x+(b.x-a.x)*f, y=height-a.y-(b.y-a.y)*f;
                 float w=s*(32-16*f);
-                glow(x,y,w,w,col,.113f);
+                glow(x,y,w,w,col,active.affinity=="radiant"?.19f:.113f);
             }
             for(int i=0;i<9;++i) {
                 float f=.24f+.7f*std::fmod(i*.618034f+t*.17f,1.f);

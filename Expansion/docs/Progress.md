@@ -8,6 +8,12 @@ The native panel, affinity switch, animated status indicator, two training targe
 
 The player's recording at 1.25–2.6 seconds showed multiple orange flashes on and below the player. The stock swing around 45 seconds had a single clear contact. Even the three empty baseline swings reported 135, 107 and 111 collision callbacks. The revised build counts those callbacks for diagnosis only. It attaches soft light to the original blade and limits bursts to accepted damage, ground contact and the training orb. The revised blade was captured in game. Enemy-specific burst placement, environmental props, native blue hit art and damage attribution still need controlled checks.
 
+### Slash and contact review
+
+The 11.10.07 recording shows the red ground burst, a blue-white flash around Radiant at 14.46 s and a blue-white airborne slash beyond Ember's orange blade at 48.16 s. The previous practice log confirmed groups of four and nine suppressed renderers on Ember contacts.
+
+The next practice build reduces Ember's halo and uses 14 sparks instead of 19. Radiant gets a stronger gold blade, eight short rays and a warm corona. All variants now handle spawned ground and hit effects. The sword's SpawnEffects callback also checks for a live trail and shockwave and applies temporary renderer colors. Check for ground/air trail and wave entries in the practice log. A missing entry means the corresponding renderer was not confirmed. Review actual footage for residual blue effects. F1 clears variant bursts. Capture the first Ember and Radiant impacts automatically, or use F3 for a manual swing capture.
+
 ### Reading Spirit-Edge.csv
 
 The first three rows are isolated original attacks, grounded in Inkwater Marsh. Mean move duration was 474.8 ms, with a range of 473.0–477.5 ms. The reported effective damage was 4, collision radius was 1.5 world units and the largest sampled base-to-tip distance per swing was 2.829–2.842 units. That distance measures the projected-plane length of the collider segment in world coordinates. It does not measure total attack reach. Subsequent rows include player-controlled swings and chained attacks. Do not mix those durations with isolated attacks. No enemy was hit in this sample. A startup value of −1 means the start callback was not observed. The segment end sometimes coincides with move exit, so these numbers cannot establish the active damage window.
