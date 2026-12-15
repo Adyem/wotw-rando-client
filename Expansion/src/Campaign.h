@@ -2,6 +2,8 @@
 #include <array>
 #include <algorithm>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace genesis {
 inline constexpr const char* difficulties[]={"Easy","Normal","Hard"};
@@ -169,6 +171,11 @@ inline constexpr Parameter parameters[]={
     {49,"skill_hints",Kind::Switch,1},
     {49,"teleporter_hints",Kind::Switch,1}
 };
+struct SpawnRegion {
+    std::string name;
+    std::vector<std::string> locations;
+};
+const std::vector<SpawnRegion>& spawnRegions();
 struct Campaign {
     bool disableFilter=false;
     int relicChance=0;
@@ -188,13 +195,21 @@ struct Campaign {
     int difficulty=1,page=0,option=0,logic=0,spawn=0,relics=0;
     std::array<bool,std::size(tricks)> trick{};
     std::array<bool,std::size(headers)> header{};
-    std::array<bool,std::size(presets)> preset{};
+    std::string customSpawn;
+    const char* spawnName()const{return customSpawn.empty()?spawns[spawn]:customSpawn.c_str();}
+    void selectSpawn(const std::string& name){
+        customSpawn.clear();
+        for(int i=0;i<int(std::size(spawns));i++)if(name==spawns[i]){spawn=i;return;}
+        spawn=0;customSpawn=name;
+    }
+    bool applyPreset(int index);
+    bool spawnSupport()const{return header[0] && header[40] && header[41];}
     int count()const{
         if(page==5){
             int n=0;for(auto& p:parameters)if(header[p.header])n++;
             return std::max(1,n);
         }
-        return int(page==1?9:page==2?trick.size():page==3?header.size():preset.size());
+        return int(page==1?9:page==2?trick.size():page==3?header.size():std::size(presets)+2);
     }
     void configure(int d){
         if(page==5){
@@ -205,11 +220,10 @@ struct Campaign {
         }
         if(page==2)trick[option]=!trick[option];
         if(page==3)header[option]=!header[option];
-        if(page==4)preset[option]=!preset[option];
         if(page!=1)return;
         switch(option){
             case 0:logic=(logic+d+4)%4;break;
-            case 1:spawn=(spawn+d+int(std::size(spawns)))%int(std::size(spawns));break;
+            case 1:customSpawn.clear();spawn=(spawn+d+int(std::size(spawns)))%int(std::size(spawns));break;
             case 2:doors=!doors;break;
             case 3:wisps=!wisps;break;
             case 4:trees=!trees;break;

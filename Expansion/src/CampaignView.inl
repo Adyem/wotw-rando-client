@@ -13,7 +13,32 @@
         label(65,49,resumeWorld?"G E N E S I S     /     CONTINUE":"G E N E S I S     /     NEW GAME",cyan);
         label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
         rect(65,93,900,1,dim);
-        if(c.page){
+        if(browser.browsing){
+            auto& groups=genesis::spawnRegions();
+            auto& group=groups[browser.region];
+            auto& list=group.locations;
+            label(65,111,"STARTING LOCATION",gold);
+            label(370,111,"<    "+group.name+"    >",cyan);
+            label(815,111,std::format("Region  {} / {}",browser.region+1,groups.size()),dim);
+            int first=browser.location/8*8;
+            for(int i=first;i<std::min(first+8,int(list.size()));i++){
+                float y=155+47*(i-first);
+                if(browser.location==i){
+                    rect(65,y,900,42,{.04f,.28f,.38f,1});
+                    rect(65,y,3,42,cyan);
+                }
+                std::string name=list[i];
+                if(browser.region)name=name.substr(name.find('.')+1);
+                if(name=="Random")name="Random teleporter";
+                if(name=="FullyRandom")name="Random location";
+                label(83,y+8,name,browser.location==i?white:dim);
+                if(list[i]==c.spawnName())label(800,y+8,"Selected",gold);
+            }
+            label(65,584,"Left / right   Region       LB / RB   Page",cyan);
+            label(496,584,"A   Choose       B   Cancel",white);
+            label(832,584,std::format("{} / {}",browser.location+1,list.size()),gold);
+            label(65,619,c.spawnSupport()?"Spawn support enabled. Some starts require different logic.":"If a route fails, try Spawn support on the Presets tab.",dim);
+        }else if(c.page){
             const char* tabs[]={"World","Logic tricks","Headers","Presets","Parameters"};
             for(int i=0;i<5;i++){
                 label(65+182*i,107,tabs[i],i+1==c.page?white:dim);
@@ -22,8 +47,15 @@
             const char* world[]={"Logic difficulty","Spawn","Randomize doors","All wisps","All trees","All quests","Relic count","Relic chance","Disable logic filter"};
             int first=c.option/8*8;
             for(int i=first;i<std::min(first+8,c.count());i++){
-                float y=155+47*(i-first);
-                if(c.option==i)rect(65,y,900,42,{.04f,.28f,.38f,1});
+                float y=155+(c.page==4?42:47)*(i-first);
+                if(c.option==i)rect(65,y,900,c.page==4?39.f:42.f,{.04f,.28f,.38f,1});
+                if(c.page==4){
+                    const char* names[]={"Full Bonus","Glitches","Gorlek","Moki","Quality of Life","Random Spawn","Spawn support","Undo last preset"};
+                    const char* hints[]={"Extra jumps, dashes and weapon upgrades","Enable all 31 movement and combat tricks","Advanced routes and Quality of Life","Beginner routes, sword start and no quests","Skip cutscenes, auto-plant and refill at wells","Start at a random teleporter","Open key paths, add teleporters and refills","Restore prior logic, spawn and modifiers"};
+                    label(83,y+8,names[i],i==7?gold:white);
+                    label(422,y+8,hints[i],dim);
+                    continue;
+                }
                 if(c.page==5){
                     int index=c.parameterIndex(i);
                     if(index<0){label(83,y+8,"Enable a configurable header first.",dim);continue;}
@@ -33,13 +65,13 @@
                     label(834,y+8,p.kind==genesis::Kind::Switch?(c.values[index]?"On":"Off"):std::to_string(c.values[index])+(p.kind==genesis::Kind::Chance?"%":""),cyan);
                     continue;
                 }
-                label(83,y+8,c.page==1?world[i]:c.page==2?genesis::tricks[i]:c.page==3?genesis::headers[i]:genesis::presets[i],white);
+                label(83,y+8,c.page==1?world[i]:c.page==2?genesis::tricks[i]:genesis::headers[i],white);
                 auto toggle=[](bool on){return on?"On":"Off";};
                 std::string value;
                 if(c.page==1){
                     switch(i){
                         case 0:value=genesis::logicNames[c.logic];break;
-                        case 1:value=genesis::spawns[c.spawn];break;
+                        case 1:value=c.spawnName();label(300,y+8,"A   Browse",gold);break;
                         case 2:value=toggle(c.doors);break;
                         case 3:value=toggle(c.wisps);break;
                         case 4:value=toggle(c.trees);break;
@@ -48,10 +80,14 @@
                         case 8:value=toggle(c.disableFilter);break;
                         case 6:value=c.relics?std::to_string(c.relics):"Off";break;
                     }
-                }else value=toggle(c.page==2?c.trick[i]:c.page==3?c.header[i]:c.preset[i]);
+                }else value=toggle(c.page==2?c.trick[i]:c.header[i]);
                 label(589,y+8,value,cyan);
             }
-            label(65,588,"LB / RB   Page      D-pad   Adjust      B   Return",cyan);
+            if(c.page==4){
+                label(83,507,browser.feedback.empty()?"Presets add to your current settings.":browser.feedback,cyan);
+                label(585,507,std::format("{}   /   {}",genesis::logicNames[c.logic],c.spawnName()),gold);
+            }
+            label(65,588,c.page==4?"LB / RB   Page       A   Apply       B   Return":"LB / RB   Page      D-pad   Adjust      B   Return",cyan);
             label(826,588,std::format("{} / {}",c.option+1,c.count()),gold);
         }else{
             const char* names[]={"Difficulty","Randomizer","Talent trees","Elemental weapons","Seed","Roll new seed","Randomizer options","Start game"};

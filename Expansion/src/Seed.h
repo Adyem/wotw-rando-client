@@ -28,7 +28,7 @@ inline bool rewardEnabled(const Campaign& c,int index){
 inline std::vector<std::string> arguments(const Campaign& c){
     std::vector<std::string> args={"seed","--json","--tostdout","--seed",std::to_string(c.seed),
         "--difficulty",logicNames[c.logic],"--hard",c.difficulty==2?"true":"false",
-        "--randomize-doors",c.doors?"true":"false","--spawn",spawns[c.spawn]};
+        "--randomize-doors",c.doors?"true":"false","--spawn",c.spawnName()};
     auto pair=[&](std::string key,std::string val){args.push_back(key);args.push_back(val);};
     if(c.disableFilter)args.push_back("--disable-logic-filter");
     if(c.relicChance)pair("--goals",std::format("relics:{}%",c.relicChance));
@@ -45,7 +45,6 @@ inline std::vector<std::string> arguments(const Campaign& c){
     if(c.relics)pair("--goals",std::format("relics:{}",c.relics));
     for(size_t i=0;i<c.trick.size();i++)if(c.trick[i])pair("--tricks",tricks[i]);
     for(size_t i=0;i<c.header.size();i++)if(c.header[i])pair("--headers",headers[i]);
-    for(size_t i=0;i<c.preset.size();i++)if(c.preset[i])pair("--world-presets",presets[i]);
     // Remove shard capabilities before reachability is calculated. Let the
     // generator place each named reward, including shops and map icons.
     std::string rules;

@@ -1,6 +1,35 @@
     // Only the isolated review launch sets this variable. No global input playback.
     namespace U=app::classes::UnityEngine;
     genesis::Campaign campaign;
+    struct CampaignBrowser {
+        bool browsing=false;
+        int region=0,location=0;
+        std::string feedback;
+        std::vector<genesis::Campaign> history;
+        void open(){
+            browsing=true;region=location=0;
+            const auto& groups=genesis::spawnRegions();
+            for(int i=0;i<int(groups.size());i++){
+                auto& names=groups[i].locations;
+                auto it=std::find(names.begin(),names.end(),campaign.spawnName());
+                if(it!=names.end()){region=i;location=int(it-names.begin());break;}
+            }
+        }
+        void preset(){
+            auto before=campaign;
+            if(campaign.option==int(std::size(genesis::presets))+1){
+                if(history.empty()){feedback="No preset to undo.";return;}
+                auto& saved=history.back();
+                campaign.logic=saved.logic;campaign.selectSpawn(saved.spawnName());
+                campaign.trick=saved.trick;campaign.header=saved.header;campaign.values=saved.values;
+                history.pop_back();feedback="Restored settings from before the preset.";
+            }else if(campaign.applyPreset(campaign.option)){
+                if(history.size()==16)history.erase(history.begin());
+                history.push_back(before);
+                feedback=campaign.option==int(std::size(genesis::presets))?"Enabled better starts, teleporters and refills.":"Preset applied. You can edit its settings.";
+            }else feedback="Could not read the installed preset.";
+        }
+    } browser;
     std::string campaignHint;
     bool resumeWorld=false;
     bool pickupCheck=false,standardCheck=false;
@@ -99,7 +128,7 @@
         if(!enabled || Grdk::Wrapper::get_InitializedOk() || !slot || SaveSlotUI::get_HasSave(slot) ||
            SaveSlotsUI::get_IsCopying(self) || (review::requested && !setupCheck))
             return next::SaveSlotsUI::EmptySaveSlotSelected(self);
-        campaign={};campaign.seed=roll_seed();confirmed=false;
+        browser={};campaign={};campaign.seed=roll_seed();confirmed=false;
         setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;campaignOpen=true;
         campaignHint.clear();
         auto folder=modloader::base_path()/"Worlds"/std::to_string(campaignSlot);

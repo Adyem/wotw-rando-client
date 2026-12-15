@@ -16,13 +16,26 @@ using namespace genesis;
 int main(int argc, char** argv) {
     if(argc==2 && std::string(argv[1])=="--seed-test"){
         Campaign c;c.shuffle=true;c.seed=12345;
-        for(int i=0;i<8;i++){
+        std::set<std::string> valid;
+        const auto& groups=spawnRegions();
+        for(size_t i=1;i<groups.size();i++)for(const auto& name:groups[i].locations)CHECK(valid.insert(name).second);
+        std::cout<<valid.size()<<" spawn locations in "<<groups.size()-1<<" regions"<<std::endl;
+        CHECK(valid.size()==302 && !valid.contains("DenShrine") && !valid.contains("TwillenShop"));
+        for(auto name:spawns)CHECK(valid.contains(name) || std::string(name)=="Random" || std::string(name)=="FullyRandom");
+        for(int i=0;i<17;i++){
             if(i>=3){
                 c=Campaign{};c.shuffle=true;c.seed=12345;
                 c.talents=i!=3 && i!=4;
                 c.elements=i!=3 && i!=5;
                 if(i==6){c.logic=2;c.header[12]=true;c.header[14]=true;}
-                if(i==7){c.logic=3;c.header[10]=true;c.preset[0]=true;}
+                if(i==7){c.logic=3;c.header[10]=true;CHECK(c.applyPreset(0));CHECK(c.values[8]==4 && c.values[9]==2);}
+            }
+            if(i>=8 && i<14){CHECK(c.applyPreset(i-8));}
+            if(i==14){CHECK(c.applyPreset(2));c.selectSpawn("MarshSpawn.OpherBarrier");}
+            if(i==15 || i==16){
+                CHECK(c.applyPreset(6) && c.spawnSupport());
+                c.logic=i==15?0:1;
+                c.selectSpawn(i==15?"HowlsDen.Teleporter":"WestHollow.RockPuzzle");
             }
             if(i==2){c.difficulty=2;c.seed=56789;c.logic=1;c.wisps=true;c.trees=true;c.trick[0]=true;c.trick[1]=true;c.doors=true;c.header[1]=true;c.values[0]=0;c.disableFilter=true;}
             Generator job;
@@ -31,6 +44,13 @@ int main(int argc, char** argv) {
             do{std::this_thread::sleep_for(std::chrono::milliseconds(100));status=job.poll();}while(status.empty());
             std::cout<<status<<std::endl;CHECK(status=="ready");
             auto raw=Json::parse(std::ifstream(job.directory/"generator.json")).at("seedFiles").at(0).get<std::string>();
+            auto world=Json::parse(raw.substr(raw.rfind("// Config: ")+11)).at("worldSettings").at(0);
+            CHECK(world.at("spawn")==c.spawnName() && world.at("difficulty")==logicNames[c.logic]);
+            if(i==9)CHECK(world.at("tricks").size()==31);
+            if(i==10 || i==14)CHECK(c.logic==1 && c.header[1] && c.header[14]);
+            if(i==11)CHECK(c.logic==0 && c.header[39] && c.header[22]);
+            if(i==12)CHECK(c.header[1] && c.header[19]);
+            if(i==13)CHECK(c.spawn==1 && c.header[0]);
             auto result=adaptSeed(c,raw);
             CHECK(result.text==raw);
             CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?20:0)));
@@ -62,7 +82,7 @@ int main(int argc, char** argv) {
         setup.page=page;
         for(int i=0;i<setup.count();i++){setup.option=i;setup.configure(1);}
     }
-    CHECK(setup.logic==1 && setup.doors && setup.trick.back() && setup.header.back() && setup.preset.back());
+    CHECK(setup.logic==1 && setup.doors && setup.trick.back() && setup.header.back() && setup.count()==8);
     setup.page=5;CHECK(setup.count()==71);
     for(int i=0;i<setup.count();i++){
         setup.option=i;CHECK(setup.parameterIndex(i)==i);

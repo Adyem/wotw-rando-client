@@ -5,6 +5,82 @@
 #include <fstream>
 namespace genesis {
 namespace fs=std::filesystem;
+static fs::path installation(){
+    auto* local=_wgetenv(L"LOCALAPPDATA");
+    if(!local)return {};
+    return fs::path(local)/"Programs"/"Ori and the Will of the Wisps Randomizer"/"randomizer";
+}
+const std::vector<SpawnRegion>& spawnRegions(){
+    static const auto regions=[]{
+        std::vector<SpawnRegion> result{{"Quick picks",{std::begin(spawns),std::end(spawns)}}};
+        auto root=installation();
+        if(root.empty())return result;
+        std::ifstream areas(root/"areas.wotw");
+        std::string pending;
+        auto flush=[&]{
+            if(pending.empty())return;
+            auto dot=pending.find('.');
+            std::string region=dot==std::string::npos?"Other":pending.substr(0,dot);
+            auto it=std::find_if(result.begin(),result.end(),[&](const auto& r){return r.name==region;});
+            if(it==result.end()){result.push_back({region,{}});it=result.end()-1;}
+            it->locations.push_back(pending);
+            pending.clear();
+        };
+        for(std::string line;std::getline(areas,line);){
+            auto comment=line.find('#');
+            if(comment!=std::string::npos)line.resize(comment);
+            std::istringstream words(line);
+            std::string key,name,at;
+            words>>key;
+            if(key=="anchor"){
+                flush();
+                if(words>>name>>at && at=="at")pending=name;
+            }else if(key=="nospawn")pending.clear();
+        }
+        flush();
+        return result;
+    }();
+    return regions;
+}
+// Resolve installed presets into editable settings before sending CLI options.
+// The CLI otherwise overrides preset difficulty and spawn with the menu defaults.
+bool Campaign::applyPreset(int index){
+    if(index==int(std::size(presets))){
+        header[0]=header[40]=header[41]=true; // better_random_spawn, teleporters, tp_refill
+        return true;
+    }
+    if(index<0 || index>int(std::size(presets)))return false;
+    auto root=installation();
+    if(root.empty())return false;
+    auto updated=*this;
+    auto find=[](const auto& names,const std::string& key){
+        auto it=std::find(std::begin(names),std::end(names),key);
+        if(it==std::end(names))throw std::runtime_error("Unknown preset option");
+        return int(it-std::begin(names));
+    };
+    try{
+        std::set<int> loaded;
+        auto merge=[&](auto& self,int i)->void{
+            if(!loaded.insert(i).second)return;
+            auto data=nlohmann::json::parse(std::ifstream(root/"world_presets"/(std::string(presets[i])+".json")));
+            for(auto& child:data["includes"])self(self,find(presets,child.get<std::string>()));
+            if(data.contains("difficulty"))updated.logic=find(logicNames,data.at("difficulty").get<std::string>());
+            if(data.contains("spawn"))updated.selectSpawn(spawns[find(spawns,data.at("spawn").get<std::string>())]);
+            for(auto& name:data["tricks"])updated.trick[find(tricks,name.get<std::string>())]=true;
+            for(auto& name:data["headers"])updated.header[find(headers,name.get<std::string>())]=true;
+            for(auto& config:data["headerConfig"]){
+                int h=find(headers,config.at("headerName").get<std::string>());
+                auto key=config.at("configName").get<std::string>();
+                auto p=std::find_if(std::begin(parameters),std::end(parameters),[&](auto& param){return param.header==h && param.key==key;});
+                if(p==std::end(parameters) || p->kind!=Kind::Number)throw std::runtime_error("Unknown preset parameter");
+                updated.values[p-std::begin(parameters)]=std::stoi(config.at("configValue").get<std::string>());
+            }
+        };
+        merge(merge,index);
+        *this=updated;
+        return true;
+    }catch(const std::exception&){return false;}
+}
 static void store(const fs::path& path,const std::string& data){
     auto temp=path;temp+=".tmp";
     std::ofstream file(temp,std::ios::binary);
@@ -14,9 +90,8 @@ static void store(const fs::path& path,const std::string& data){
 }
 bool Generator::start(const Campaign& c,const fs::path& out){
     if(process)return false;
-    const auto* local=_wgetenv(L"LOCALAPPDATA");
-    if(!local)return false;
-    fs::path root=fs::path(local)/"Programs"/"Ori and the Will of the Wisps Randomizer"/"randomizer";
+    auto root=installation();
+    if(root.empty())return false;
     std::string revision;
     std::ifstream(root/"seedgen.revision")>>revision;
     if(revision!="d94ecfc999eb0e16ffcbafac071ca13f6f0ee6b8")return false;
@@ -58,7 +133,16 @@ std::string Generator::poll(){
     if(!process)return "Generator not running";
     if(WaitForSingleObject(process,0)==WAIT_TIMEOUT)return {};
     DWORD exitCode=1;GetExitCodeProcess(process,&exitCode);CloseHandle(process);process=nullptr;
-    if(exitCode!=0)return "Generation failed. Check generator.log";
+    if(exitCode!=0){
+        std::ifstream log(directory/"generator.log");
+        for(std::string line;std::getline(log,line);){
+            if(line.find("Failed to reach all locations")!=std::string::npos){
+                if(!settings.spawnSupport())return "No route. Try Presets > Spawn support.";
+                return "No route. Change spawn or logic difficulty.";
+            }
+        }
+        return "Generation failed. Check generator.log";
+    }
     try{
         auto data=nlohmann::json::parse(std::ifstream(directory/"generator.json"));
         auto seed=adaptSeed(settings,data.at("seedFiles").at(0).get<std::string>());
