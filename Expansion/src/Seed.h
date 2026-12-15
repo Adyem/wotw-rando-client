@@ -6,11 +6,25 @@
 #include <sstream>
 #include <set>
 #include <vector>
-#include <map>
+#include <cctype>
 #include <stdexcept>
 namespace genesis {
 // Shard ids from loc_data.csv (Resource and Quest rows excluded), in map order.
 inline constexpr std::array<int,22> mapShards={18,27,13,44,8,39,14,9,47,4,33,23,35,32,25,34,46,36,43,41,28,38};
+// Custom integer states 50..96 are unused by the installed header set.
+// Version 1 worlds used booleans 100..146, which overlap several headers.
+inline constexpr int rewardBase=50;
+inline constexpr int pointCount=22, buildCount=5, weaponStart=pointCount+buildCount;
+inline constexpr int rewardCount=weaponStart+20;
+inline std::string rewardName(int index){
+    if(index<pointCount)return "Talent Point";
+    if(index<weaponStart)return "Talent Build Slot";
+    int item=index-weaponStart;
+    return weapons[item/4][1+item%4].name;
+}
+inline bool rewardEnabled(const Campaign& c,int index){
+    return index<weaponStart?c.talents:c.elements;
+}
 inline std::vector<std::string> arguments(const Campaign& c){
     std::vector<std::string> args={"seed","--json","--tostdout","--seed",std::to_string(c.seed),
         "--difficulty",logicNames[c.logic],"--hard",c.difficulty==2?"true":"false",
@@ -32,6 +46,22 @@ inline std::vector<std::string> arguments(const Campaign& c){
     for(size_t i=0;i<c.trick.size();i++)if(c.trick[i])pair("--tricks",tricks[i]);
     for(size_t i=0;i<c.header.size();i++)if(c.header[i])pair("--headers",headers[i]);
     for(size_t i=0;i<c.preset.size();i++)if(c.preset[i])pair("--world-presets",presets[i]);
+    // Remove shard capabilities before reachability is calculated. Let the
+    // generator place each named reward, including shops and map icons.
+    std::string rules;
+    auto rule=[&](const std::string& line){rules+=line+"\n";};
+    if(c.talents){
+        for(int id:mapShards)rule(std::format("!!remove 3|{}",id));
+        for(int id:{1,2,3,5,19,22,26,40,30})rule(std::format("!!remove 3|{}",id));
+        rule("!!remove 5x 1|4");
+    }
+    for(int i=0;i<rewardCount;i++)if(rewardEnabled(c,i)){
+        auto item=std::format("8|9|{}|int|1",rewardBase+i);
+        rule("!!add "+item);
+        rule("!!name "+item+" "+rewardName(i));
+        rule("!!mapicon "+item+" BonusItem");
+    }
+    if(!rules.empty())pair("--inline",rules);
     return args;
 }
 struct SeedResult{
@@ -42,69 +72,28 @@ inline SeedResult adaptSeed(const Campaign& c,const std::string& raw){
     if(!raw.starts_with("Flags:") || raw.find("// Config: ")==std::string::npos)
         throw std::runtime_error("Unrecognized seed format");
     SeedResult result;
+    result.text=raw;
     std::istringstream input(raw);
-    std::vector<std::string> lines;
-    std::set<std::string> eligible;
     std::set<int> seen;
-    int slots=0;
+    std::set<std::string> locations;
     for(std::string line;std::getline(input,line);){
         if(line.ends_with('\r'))line.pop_back();
-        lines.push_back(line);
         if(line.empty() || !std::isdigit((unsigned char)line[0]))continue;
         auto split=line.find('|');
         auto end=line.find('|',split+1);
         if(split==std::string::npos || end==std::string::npos)continue;
         auto trigger=line.substr(0,end),action=line.substr(end+1);
-        // Randomized ore is placed in logic. Unreachable filler light must never carry a weapon.
-        if(split>=3 && action=="1|2")eligible.insert(trigger);
-        if(action.starts_with("8|9|")){
-            int id=std::stoi(action.substr(4));
-            if((c.talents && id>=100 && id<127)||(c.elements && id>=127 && id<147))
-                throw std::runtime_error("Header conflicts with expansion rewards");
-        }
+        if(c.talents && (action.starts_with("3|") || action=="1|4"))
+            throw std::runtime_error("Shard reward remains in talent world");
+        if(!action.starts_with("8|9|"))continue;
+        int id=std::stoi(action.substr(4)),i=id-rewardBase;
+        if(i<0 || i>=rewardCount || !rewardEnabled(c,i))continue;
+        if(action!=std::format("8|9|{}|int|1",id) || !seen.insert(id).second || !locations.insert(trigger).second)
+            throw std::runtime_error("Conflicting expansion reward");
+        result.rewards.push_back({{"trigger",trigger},{"state",id},{"name",rewardName(i)}});
     }
-    std::map<std::string,int> extra;
-    if(c.elements){
-        if(eligible.size()<20)throw std::runtime_error("Not enough distinct pickup locations");
-        std::vector<std::string> pool(eligible.begin(),eligible.end());
-        uint32_t state=c.seed;
-        for(int i=0;i<20;i++){
-            state=state*1664525u+1013904223u;
-            auto at=(uint64_t(state)*pool.size())>>32;
-            extra.emplace(pool[at],i);
-            std::swap(pool[at],pool.back());pool.pop_back();
-        }
-    }
-    auto award=[&](const std::string& key,int id,const std::string& name){
-        if(!seen.insert(id).second)throw std::runtime_error("Duplicate expansion reward");
-        result.rewards.push_back({{"trigger",key},{"state",id},{"name",name}});
-        result.text+=std::format("{}|8|9|{}|bool|1\n{}|6|{}\n",key,id,key,name);
-    };
-    for(auto& line:lines){
-        auto end=line.find('|',line.find('|')+1);
-        if(end==std::string::npos || line.empty() || !std::isdigit((unsigned char)line[0])){
-            result.text+=line+"\n";continue;
-        }
-        auto trigger=line.substr(0,end),action=line.substr(end+1);
-        bool replaced=false;
-        if(c.talents && action.starts_with("3|")){
-            for(int i=0;i<22;i++)if(action==std::format("3|{}",mapShards[i])){
-                award(trigger,100+i,"Talent Point");replaced=true;break;
-            }
-        }
-        if(c.talents && action=="1|4"){
-            if(slots==5)throw std::runtime_error("Too many shard slots");
-            award(trigger,122+slots++,"Talent Build Slot");replaced=true;
-        }
-        if(!replaced)result.text+=line+"\n";
-        if(auto it=extra.find(trigger);it!=extra.end()){
-            int i=it->second;
-            award(trigger,127+i,weapons[i/4][1+i%4].name);extra.erase(it);
-        }
-    }
-    if(c.talents && (slots!=5 || seen.size()!=size_t(c.elements?47:27)))
-        throw std::runtime_error("Seed does not contain 22 points and 5 build slots");
-    if(!extra.empty())throw std::runtime_error("Incomplete weapon placement");
+    if(seen.size()!=size_t((c.talents?weaponStart:0)+(c.elements?20:0)))
+        throw std::runtime_error("Incomplete expansion reward pool");
     return result;
 }
 }

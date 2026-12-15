@@ -4,6 +4,7 @@
     std::string campaignHint;
     bool resumeWorld=false;
     bool pickupCheck=false,standardCheck=false;
+    bool legacyRewards=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1;
     float worldOpened=-1,transitionEnd=-1;
@@ -50,6 +51,7 @@
             if(worldClient && std::filesystem::exists(modloader::base_path()/"campaign.json")){
                 try{
                     auto data=genesis::Json::parse(std::ifstream(modloader::base_path()/"campaign.json"));
+                    legacyRewards=data.value("rewardVersion",1)==1;
                     campaign.shuffle=true;
                     data.at("slot").get_to(worldSlot);
                     data.at("seed").get_to(campaign.seed);

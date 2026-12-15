@@ -143,7 +143,7 @@ if($WorldCheck){
         if(!(Test-Path "$world\campaign.json")){throw 'No generated campaign'}
     }
     $manifest=Get-Content -Raw "$world\rewards.json" | ConvertFrom-Json
-    if(!($manifest | Where-Object {$_.state -eq 143 -and $_.trigger -eq '21786|25761'}) -or !($manifest | Where-Object {$_.state -eq 100 -and $_.trigger -eq '21786|59513'})){throw 'Run GenesisTests.exe --seed-test with the matching build'}
+    if(!($manifest | Where-Object {$_.state -eq 89 -and $_.trigger -eq '21786|28908'}) -or !($manifest | Where-Object {$_.state -eq 51 -and $_.trigger -eq '21786|22068'}) -or !($manifest | Where-Object {$_.state -eq 76 -and $_.trigger -eq '21786|64677'})){throw 'Run GenesisTests.exe --seed-test with the matching build'}
     Set-Content "$run\world.flag" 'test'
 }
 if($StandardCheck){Set-Content "$run\standard.flag" 'hard'}

@@ -9,6 +9,8 @@
 #include <Modloader/app/methods/Moon/UberStateCollection.h>
 #include <Modloader/app/methods/Moon/SerializedBooleanUberState.h>
 #include <Modloader/app/types/SerializedBooleanUberState.h>
+#include <Modloader/app/methods/Moon/SerializedIntUberState.h>
+#include <Modloader/app/types/SerializedIntUberState.h>
 #include <Modloader/app/types/UberID.h>
 #include "Campaign.h"
 #include <chrono>
@@ -1255,32 +1257,45 @@ namespace {
                             phase=1;
                         }
                         static bool resuming=std::filesystem::exists(modloader::base_path()/"resume.flag");
+                        // Seed 12345 uses CaveKS, AboveDoorKS and RightHC.
+                        auto verify=[&](){
+                            bool intact=forge.unlocked(3,1) && talents.budget()==1 && talents.pickups.contains(genesis::mapShards[1]) &&
+                                talents.shrines.size()==1 && campaignSeed==12345 && world_flag(39) && world_flag(1) && world_flag(26);
+                            review::note(std::format("seed {} points {} maul {} build slots {} flags {} {} {}",campaignSeed,talents.budget(),
+                                forge.unlocked(3,1),talents.shrines.size(),world_flag(39),world_flag(1),world_flag(26)));
+                            return intact;
+                        };
                         if(resuming){
                             if(t>5){
-                                bool intact=forge.unlocked(4,1) && talents.budget()==1 && talents.pickups.contains(18) &&
-                                    campaignSeed==12345 && world_flag(143) && world_flag(100);
-                                review::note(std::format("resume seed {} point {} arc {} flags {} {}",campaignSeed,talents.budget(),forge.unlocked(4,1),world_flag(143),world_flag(100)));
-                                review::finish(intact?"resume ready":"resume failed");
+                                if(legacyRewards){
+                                    bool intact=forge.unlocked(4,1) && talents.budget()==1 && talents.pickups.contains(18) &&
+                                        campaignSeed==12345 && world_flag(43) && world_flag(0);
+                                    review::finish(intact?"resume ready":"legacy resume failed");
+                                }else review::finish(verify()?"resume ready":"resume failed");
                             }
                             return;
                         }
-                        auto move=[&](float x,float y){
-                            SeinCharacter::set_Position(player,{x,y,home.z});
-                            SeinCharacter::set_Speed(player,{0,0,0});
-                        };
-                        // Seed 12345 places Tempest Arc at GrappleHC and a point at LeftTokkEX.
-                        // Only the disposable automated review moves the player.
-                        if(t>4 && t<8 && !forge.unlocked(4,1))move(-718.48f,-4276.85f);
-                        if(t>9 && phase==1){
-                            review::note(std::format("Tempest Arc {} flag {}",forge.unlocked(4,1),world_flag(143)));
-                            phase=2;
-                        }
-                        if(t>10 && t<15 && talents.budget()==0)move(-755.8f,-4422.95f);
-                        if(t>16 && phase==2){
-                            review::note(std::format("Points {} flag {}",talents.budget(),world_flag(100)));
-                            move(home.x,home.y);phase=3;
-                        }
-                        if(t>19)review::finish(forge.unlocked(4,1) && talents.budget()==1 && talents.pickups.contains(18)?"world ready":"pickup check failed");
+                        if(t<4)return;
+                        static float moved=0;
+                        if(phase>=1 && phase<=3){
+                            constexpr int indices[]={26,1,39};
+                            const app::Vector3 sites[]={{-851.85f,-4403.19f,home.z},{-439.52f,-4461.38f,home.z},{-332.26f,-4437.58f,home.z}};
+                            auto target=sites[phase-1];
+                            auto index=indices[phase-1];
+                            if(!moved){
+                                review::visit_point(player,target);
+                                moved=now;
+                            }else if(!world_flag(index) && now-moved<6){
+                                target.y-=std::min(1.5f,now-moved);
+                                SeinCharacter::set_Position(player,target);
+                                SeinCharacter::set_Speed(player,{0,0,0});
+                            }else if(now-moved>3){
+                                review::note(std::format("reward {} collected {}",genesis::rewardName(index),world_flag(index)));
+                                phase++;moved=0;
+                            }
+                        }else if(phase==4){
+                            review::visit_point(player,home);phase++;moved=now;
+                        }else if(phase==5 && now-moved>3)review::finish(verify()?"world ready":"pickup check failed");
                     }
                 }
             }

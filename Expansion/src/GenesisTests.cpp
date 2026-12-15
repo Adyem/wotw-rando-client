@@ -16,7 +16,14 @@ using namespace genesis;
 int main(int argc, char** argv) {
     if(argc==2 && std::string(argv[1])=="--seed-test"){
         Campaign c;c.shuffle=true;c.seed=12345;
-        for(int i=0;i<3;i++){
+        for(int i=0;i<8;i++){
+            if(i>=3){
+                c=Campaign{};c.shuffle=true;c.seed=12345;
+                c.talents=i!=3 && i!=4;
+                c.elements=i!=3 && i!=5;
+                if(i==6){c.logic=2;c.header[12]=true;c.header[14]=true;}
+                if(i==7){c.logic=3;c.header[10]=true;c.preset[0]=true;}
+            }
             if(i==2){c.difficulty=2;c.seed=56789;c.logic=1;c.wisps=true;c.trees=true;c.trick[0]=true;c.trick[1]=true;c.doors=true;c.header[1]=true;c.values[0]=0;c.disableFilter=true;}
             Generator job;
             CHECK(job.start(c,std::format("seed-check-{}",i)));
@@ -24,11 +31,15 @@ int main(int argc, char** argv) {
             do{std::this_thread::sleep_for(std::chrono::milliseconds(100));status=job.poll();}while(status.empty());
             std::cout<<status<<std::endl;CHECK(status=="ready");
             auto raw=Json::parse(std::ifstream(job.directory/"generator.json")).at("seedFiles").at(0).get<std::string>();
-            CHECK(adaptSeed(c,raw).rewards.size()==47);
-            auto plain=c;plain.talents=plain.elements=false;
-            CHECK(adaptSeed(plain,raw).rewards.empty());
-            plain.elements=true;CHECK(adaptSeed(plain,raw).rewards.size()==20);
-            plain.elements=false;plain.talents=true;CHECK(adaptSeed(plain,raw).rewards.size()==27);
+            auto result=adaptSeed(c,raw);
+            CHECK(result.text==raw);
+            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?20:0)));
+            if(c.talents){
+                CHECK(raw.find("!!remove 3|2")!=std::string::npos);
+                bool rejected=false;
+                try{adaptSeed(c,raw+"\n21786|1|3|2\n");}catch(const std::runtime_error&){rejected=true;}
+                CHECK(rejected);
+            }
         }
         CHECK(Json::parse(std::ifstream("seed-check-0/rewards.json"))==Json::parse(std::ifstream("seed-check-1/rewards.json")));
         CHECK(Json::parse(std::ifstream("seed-check-0/rewards.json"))!=Json::parse(std::ifstream("seed-check-2/rewards.json")));

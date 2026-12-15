@@ -25,8 +25,8 @@ bool Generator::start(const Campaign& c,const fs::path& out){
     std::wstring cmd=L"\""+exe.wstring()+L"\"";
     auto args=arguments(c);
     for(const auto& arg:args){
-        if(arg.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.+:=%")!=std::string::npos)return false;
-        cmd+=L" "+std::wstring(arg.begin(),arg.end());
+        if(arg.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.+:=% !|\n")!=std::string::npos)return false;
+        cmd+=L" \""+std::wstring(arg.begin(),arg.end())+L"\"";
     }
     fs::create_directories(directory);
     store(out/"arguments.json",nlohmann::json(args).dump(2));

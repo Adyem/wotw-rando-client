@@ -31,7 +31,7 @@
             if(status.empty())return;
             if(status!="ready"){campaignHint=status;return;}
             auto path=generator.directory/"campaign.json";
-            genesis::Json info={{"slot",campaignSlot},{"seed",c.seed},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
+            genesis::Json info={{"rewardVersion",2},{"slot",campaignSlot},{"seed",c.seed},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
             std::ofstream meta(path);meta<<info.dump(2);meta.close();
             if(!meta){campaignHint="Could not save campaign.";return;}
             request_world(campaignSlot);return;

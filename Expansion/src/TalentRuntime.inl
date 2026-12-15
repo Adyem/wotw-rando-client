@@ -185,13 +185,18 @@
         }
         if(talents.has(6,7)&&arsenal.tempo)arsenal.remaining+=.6;
     }
-    bool world_flag(int state){
+    bool world_flag(int index){
         using namespace app::classes;
         app::UberID group{},id{};
         group.klass=id.klass=types::UberID::get_class();
-        group.fields.m_id=9;id.fields.m_id=state;
+        group.fields.m_id=9;id.fields.m_id=(legacyRewards?100:genesis::rewardBase)+index;
         auto* raw=Moon::UberStateCollection::GetState(&group,&id);
-        if(!raw || reinterpret_cast<void*>(raw->klass)!=reinterpret_cast<void*>(types::SerializedBooleanUberState::get_class()))return false;
+        if(!raw)return false;
+        if(!legacyRewards){
+            if(reinterpret_cast<void*>(raw->klass)!=reinterpret_cast<void*>(types::SerializedIntUberState::get_class()))return false;
+            return Moon::SerializedIntUberState::get_Value(reinterpret_cast<app::SerializedIntUberState*>(raw))==1;
+        }
+        if(reinterpret_cast<void*>(raw->klass)!=reinterpret_cast<void*>(types::SerializedBooleanUberState::get_class()))return false;
         return Moon::SerializedBooleanUberState::get_Value(reinterpret_cast<app::SerializedBooleanUberState*>(raw));
     }
     void sync_world(){
@@ -202,11 +207,11 @@
         due=now+.25f;
         bool dirty=false;
         if(talents.enabled){
-            for(int i=0;i<22;i++)if(!talents.pickups.contains(genesis::mapShards[i]) && world_flag(100+i))
+            for(int i=0;i<22;i++)if(!talents.pickups.contains(genesis::mapShards[i]) && world_flag(i))
                 dirty|=talents.pickups.insert(genesis::mapShards[i]).second;
-            for(int i=0;i<5;i++)if(world_flag(122+i))dirty|=talents.shrines.insert("seed-"+std::to_string(i)).second;
+            for(int i=0;i<5;i++)if(world_flag(genesis::pointCount+i))dirty|=talents.shrines.insert("seed-"+std::to_string(i)).second;
         }
-        if(forge.enabled)for(int i=0;i<20;i++)if(!forge.unlocked(i/4,i%4+1) && world_flag(127+i)){
+        if(forge.enabled)for(int i=0;i<20;i++)if(!forge.unlocked(i/4,i%4+1) && world_flag(genesis::weaponStart+i)){
             forge.grant(i/4,i%4+1);dirty=true;
         }
         if(dirty && !save_talents())announce("Unable to save world rewards");
