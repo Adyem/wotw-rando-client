@@ -1,4 +1,6 @@
-param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck)
+param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck)
+if($SentryCheck){$ArsenalCheck=$true}
+if($ArsenalCheck -and ($StandardCheck -or $PickupCheck -or $SetupCheck -or $GenerateCheck -or $ResumeRun -or $HandoffCheck -or $WorldCheck -or $TalentCheck -or $ShopCheck -or $Retry)){throw 'Run the arsenal check separately'}
 if($StandardCheck){
     if($GenerateCheck -or $ResumeRun -or $HandoffCheck){throw 'Run standard and randomized starts separately'}
     $SetupCheck=$true
@@ -130,6 +132,8 @@ if(!$WorldCheck){Copy-Item -LiteralPath $source -Destination "$run\SandboxSaves\
 $hash=(Get-FileHash -LiteralPath $source).Hash
 $hash | Set-Content "$run\source.sha256"
 Set-Content "$run\review.flag" $id
+if($SentryCheck){Set-Content "$run\sentry.flag" 'live'}
+if($ArsenalCheck){Set-Content "$run\arsenal.flag" 'weapon comparisons'}
 if($TalentCheck){Set-Content "$run\talent.flag" 'recast and menu'}
 if($ShopCheck){Set-Content "$run\shop.flag" "shop"}
 if($GenerateCheck){Set-Content "$run\generate.flag" 'generate'}
@@ -184,6 +188,11 @@ try {
 } finally {$env:GENESIS_REVIEW=$old}
 $proc=Get-Process -Id $game.Id
 Invoke-ReviewCapture $proc $run
+if($ArsenalCheck){
+    Get-Content "$run\timeline.csv" | Select-String ',result,|observed '
+    if((Get-Content "$run\done.txt") -ne 'arsenal ready'){throw 'Missing native weapon effects. Review the timeline.'}
+    return
+}
 if($PickupCheck){
     Get-Content "$run\timeline.csv" -Tail 4
     if((Get-Content "$run\done.txt") -ne 'all pickups'){throw 'Standard pickup check incomplete'}

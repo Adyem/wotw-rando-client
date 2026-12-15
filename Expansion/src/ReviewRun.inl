@@ -77,7 +77,7 @@
             if(!inWorld || !loaded) return;
             auto* p=regen_player();
             static float waiting=-1;
-            if(pickupCheck && running && !Grdk::Wrapper::get_InitializedOk() &&
+            if((pickupCheck || arsenalCheck) && running && !Grdk::Wrapper::get_InitializedOk() &&
                 (!p || GameController::get_IsSuspended(game) || GameController::get_InputLocked(game))){
                 float t=U::Time::get_unscaledTime();
                 if(waiting<0)waiting=t;
@@ -121,6 +121,7 @@
                 if(!std::filesystem::exists(modloader::base_path()/"record.flag")) return;
                 if(std::filesystem::exists(modloader::base_path()/"retry.flag")) index=20;
                 talentCheck=std::filesystem::exists(modloader::base_path()/"talent.flag");
+                if(sentryCheck)index=25;
                 running=true;
                 origin=U::Time::get_unscaledTime();
                 log.open(modloader::base_path()/"timeline.csv");
@@ -135,6 +136,129 @@
                 auto* health=p->fields.Mortality->fields.Health;
                 SeinHealthController::set_Amount(health,SeinHealthController::get_MaxHealth(health));
                 test_pickups(p);return;
+            }
+            if(arsenalCheck){
+                // Stream a clear firing lane in the disposable run before taking comparisons.
+                static auto checkpoint=home;
+                static float arrival=-1;
+                static bool framed=false;
+                static unsigned stage=0;
+                constexpr app::Vector2 spots[]={{1509.f,-3987.f},{-490.f,-4245.f},{-959.f,-4406.f},{-799.f,-4310.f}};
+                constexpr app::Vector2 hunting[]={{-744.f,-4173.f},{267.f,-4208.f},{21.f,-4220.f},{-322.f,-4276.f},{1715.f,-3935.f},{-155.f,-4298.f},{1509.f,-3987.f}};
+                if(sentryCheck && stage>=std::size(hunting)){finish("no live target");return;}
+                if(!sentryCheck && stage>=std::size(spots)){finish("no attack site");return;}
+                auto site=sentryCheck?hunting[stage]:spots[stage];
+                if(arrival<0){
+                    checkpoint={site.x,site.y+1.5f,home.z};
+                    visit_point(p,checkpoint);
+                    start=now+2.25f;
+                    arrival=U::Time::get_unscaledTime();
+                    note(std::format("travel,{:.0f},{:.0f}",site.x,site.y));
+                    return;
+                }
+                if(!sentryCheck && !framed){
+                    float wait=U::Time::get_unscaledTime()-arrival;
+                    if(wait>8){stage++;arrival=-1;return;}
+                    if(wait<2.8f || !SeinCharacter::get_IsOnGround(p) || !SeinCharacter::get_CanMove(p))return;
+                    home=SeinCharacter::get_Position(p);
+                    auto mask=SeinAbilityRestrictZone::GetCurrentRestrictMask();
+                    note(std::format("restrictions,{}",int(mask)));
+                    if(std::hypot(home.x-site.x,home.y-site.y)>12 || SeinAbilityRestrictZone::IsInside_3(app::SeinAbilityRestrictZoneMask__Enum::Attack)){
+                        stage++;arrival=-1;return;
+                    }
+                    note(std::format("framed,{:.1f},{:.1f}",home.x,home.y));
+                    U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Overlook.png").wstring()));
+                    start=now+.8f;
+                    framed=true;
+                }
+                constexpr Weapon sequence[]={Weapon::Edge,Weapon::Hammer,Weapon::Arc,Weapon::Spike,Weapon::Sentry};
+                using A=app::AbilityType__Enum;
+                using E=app::EquipmentType__Enum;
+                constexpr A skills[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow};
+                constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow};
+                static int passed=0;
+                if(index>=(sentryCheck?30:25)){
+                    int count=sentryCheck?5:25;
+                    note(std::format("observed {} of {}",passed,count));
+                    finish(passed==count?"arsenal ready":"incomplete arsenal");return;
+                }
+                if(sentryCheck)SeinHealthController::set_Amount(hp,SeinHealthController::get_MaxHealth(hp));
+                if(now<start)return;
+                float t=now-start;
+                if(issued==0){
+                    testWeapon=sequence[std::min(index/5,4)];
+                    int w=int(testWeapon);
+                    auto* spells=p->fields.PlayerSpells;
+                    auto* abilities=p->fields.PlayerAbilities;
+                    if(!PlayerAbilities::HasAbility(abilities,skills[w])){
+                        PlayerAbilities::SetAbility(abilities,skills[w],true);
+                        SpellInventory::AddNewSpellToInventory(spells,items[w],true);
+                    }
+                    SpellInventory::UpdateBinding_2(spells,Slot::ButtonX,items[w]);
+                    if(w==0)change(index%5);else arsenal.select(testWeapon,index%5);
+                    if(index>=25){
+                        auto* live=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::DamageReceiver::get_class()));
+                        float nearest=70.f;
+                        if(live)for(size_t n=0;n<live->max_length;n++){
+                            auto* r=reinterpret_cast<app::DamageReceiver*>(live->vector[n]);
+                            if(!r || !il2cpp::unity::is_valid(r) || !r->fields.m_enemyEntity)continue;
+                            auto* col=Moon::DamageReceiver::get_Collider(r);
+                            if(!col || !il2cpp::unity::is_valid(col))continue;
+                            auto bounds=U::Collider::get_bounds(col);
+                            auto b=bounds.m_Center;
+                            float d=std::hypot(b.x-checkpoint.x,b.y-checkpoint.y);
+                            if(d>=nearest || bounds.m_Extents.x<=0 || bounds.m_Extents.x>3 || bounds.m_Extents.y<=0)continue;
+                            nearest=d;
+                            home={b.x-3.5f,b.y+.4f,checkpoint.z};
+                        }
+                        if(nearest==70.f){
+                            auto* enemies=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::EnemyEntity::get_class()));
+                            if(enemies)for(size_t n=0;n<enemies->max_length;n++){
+                                auto* obj=enemies->vector[n];
+                                if(!obj || !il2cpp::unity::is_valid(obj))continue;
+                                auto b=U::Transform::get_position(U::Component::get_transform(reinterpret_cast<app::Component_1*>(obj)));
+                                float d=std::hypot(b.x-checkpoint.x,b.y-checkpoint.y);
+                                if(d>=nearest)continue;
+                                nearest=d;
+                                home={b.x-3.5f,b.y+.4f,checkpoint.z};
+                            }
+                        }
+                        if(nearest==70.f || nearest>30.f){
+                            note(std::format("skip site,receivers {},nearest {:.1f}",live?live->max_length:0,nearest));
+                            arrival=-1;stage++;return;
+                        }
+                        note(std::format("target,{:.1f},{:.1f}",home.x+3.5f,home.y-.4f));
+                    }
+                    SeinCharacter::set_Position(p,home);
+                    SeinCharacter::set_Speed(p,{0,0,0});
+                    SeinEnergy::set_Current(mp,SeinEnergy::get_MaxEnergy(mp));
+                    visuals=layers=shots=0;armedShot=false;
+                    note(std::format("prepare,{}",arsenal.get(testWeapon).name));
+                    issued=1;
+                }
+                if(issued==1 && t>.48f){
+                    attackUntil=now+(testWeapon==Weapon::Spike?.72f:testWeapon==Weapon::Arc?.26f:.11f);
+                    note(std::format("press,{}",arsenal.get(testWeapon).name));
+                    issued=2;
+                }
+                if(t>(testWeapon==Weapon::Sentry?4.f:2.5f)){
+                    bool seen=index%5?layers>0:visuals>0 || (testWeapon==Weapon::Edge && ground>0);
+                    if(index>=25){
+                        seen=seen && shots>0;
+                        if(!seen && stage+1<std::size(hunting)){
+                            note("no projectile,trying next site");
+                            stage++;arrival=-1;issued=0;return;
+                        }
+                    }
+                    if(!index && !seen){
+                        note("no baseline swing,relocating");
+                        stage++;arrival=-1;issued=0;framed=false;return;
+                    }
+                    if(seen)++passed;
+                    note(std::format("result,{},{},{}",arsenal.get(testWeapon).name,seen,layers));
+                    index++;issued=0;start=now+.14f;
+                }
+                return;
             }
             if(talentCheck){
                 float t=now-start;

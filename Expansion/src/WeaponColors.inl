@@ -1,0 +1,168 @@
+    void color_accents(app::GameObject* go,app::Color hue,float duration);
+    // Color only active runtime objects. Never change a shared prefab or material.
+    app::Color weapon_color(Affinity element,float a){
+        switch(element){
+            case Affinity::Ember:return {1.7f,.13f,.016f,a};
+            case Affinity::Storm:return {.04f,.4f,1.9f,a};
+            case Affinity::Radiant:return {2.f,.76f,.032f,a};
+            case Affinity::Umbral:return {1.15f,.17f,1.65f,a};
+            case Affinity::Frost:return {.32f,1.35f,1.8f,a};
+            case Affinity::Wind:return {.12f,1.6f,.68f,a};
+            default:return {1,1,1,a};
+        }
+    }
+    bool color_layer(Weapon w,app::Renderer* r,float until){
+        auto element=arsenal.get(w).element;
+        if(element==Affinity::Original || !r || !il2cpp::unity::is_valid(r))return false;
+        if(auto it=slashes.find(r);it!=slashes.end()){
+            if(it->second.weapon==w && it->second.element==element)it->second.until=until;
+            return false;
+        }
+        if(slashes.size()>=128)return false;
+        auto c=Shader::GetColor_1(r,mainColor);
+        auto hue=weapon_color(element,c.a);
+        if(element==Affinity::Ember && (w==Weapon::Spike || w==Weapon::Sentry))
+            hue={1.28f,.22f,0.f,c.a};
+        Shader::SetColor_1(r,mainColor,hue);
+        slashes.emplace(r,SlashTint{il2cpp::gchandle_new(r),c,hue,until,w,element});
+        return true;
+    }
+    void visual_event(Weapon w,const char* part,int n){
+        if(!review::running || !review::arsenalCheck || review::testWeapon!=w)return;
+        if(!review::visuals || n>0)review::note(std::format("visual,{},{},{}",arsenal.get(w).name,part,n));
+        ++review::visuals;
+        review::layers+=n;
+    }
+    void color_object(Weapon w,app::GameObject* go,const char* part,float duration){
+        using namespace app::classes;
+        if(!enabled || !go || !il2cpp::unity::is_valid(go) || !U::GameObject::get_activeInHierarchy(go))return;
+        if(arsenal.get(w).element==Affinity::Original){visual_event(w,part,0);return;}
+        auto list=il2cpp::unity::get_components_in_children<app::Renderer>(go,types::Renderer::get_class());
+        if(list.empty() || list.size()>32)return;
+        float until=U::Time::get_unscaledTime()+duration;
+        int n=0;
+        for(auto* r:list)n+=color_layer(w,r,until);
+        if(n && w!=Weapon::Edge){
+            auto hue=weapon_color(arsenal.get(w).element,1);
+            if(arsenal.get(w).element==Affinity::Ember && w!=Weapon::Hammer)hue={1.22f,.33f,0.f,1.f};
+            color_accents(go,hue,duration);
+        }
+        visual_event(w,part,n);
+    }
+    template<class T> void color_component(Weapon w,T* component,const char* part,float duration){
+        if(!enabled || !component || !il2cpp::unity::is_valid(component))return;
+        color_object(w,U::Component::get_gameObject(reinterpret_cast<app::Component_1*>(component)),part,duration);
+    }
+    IL2CPP_INTERCEPT(void,MeleeWeaponHammer,ShowHammer,app::MeleeWeaponHammer* self,bool fade){
+        next::MeleeWeaponHammer::ShowHammer(self,fade);
+        if(!enabled)return;
+        color_object(Weapon::Hammer,self->fields.Hammer,"hammer",1.5f);
+        color_object(Weapon::Hammer,self->fields.Trail,"swing",1.f);
+        visual_event(Weapon::Hammer,"head",color_layer(Weapon::Hammer,self->fields.HammerRenderer,U::Time::get_unscaledTime()+1.6f));
+    }
+    template<class T> void hammer_effects(T* self){
+        auto* weapon=self->fields._.m_hammerWeapon;
+        if(weapon && il2cpp::unity::is_valid(weapon)){
+            color_object(Weapon::Hammer,weapon->fields.Hammer,"hammer",1.f);
+            color_object(Weapon::Hammer,weapon->fields.Trail,"swing",1.f);
+        }
+        color_component(Weapon::Hammer,self->fields.m_currentTrail,"trail",.75f);
+    }
+    IL2CPP_INTERCEPT(void,MeleeComboMoveHammer,SpawnEffects,app::MeleeComboMoveHammer* self){
+        next::MeleeComboMoveHammer::SpawnEffects(self);
+        hammer_effects(self);
+    }
+    IL2CPP_INTERCEPT(void,MeleeComboMoveHammerSimple,SpawnEffects,app::MeleeComboMoveHammerSimple* self){
+        next::MeleeComboMoveHammerSimple::SpawnEffects(self);
+        hammer_effects(self);
+    }
+    IL2CPP_INTERCEPT(void,MeleeComboMoveHammerChargeable,SpawnEffects,app::MeleeComboMoveHammerChargeable* self){
+        next::MeleeComboMoveHammerChargeable::SpawnEffects(self);
+        hammer_effects(self);
+    }
+    IL2CPP_INTERCEPT(void,BowArrow,Release,app::BowArrow* self,app::DamageOwner* owner,bool charged){
+        next::BowArrow::Release(self,owner,charged);
+        color_component(Weapon::Arc,self,"arrow",1.5f);
+        color_object(Weapon::Arc,self->fields.m_trail,"arrow trail",1.5f);
+    }
+    IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,EnterShootSpear,app::SeinSpiritSpearSpell* self){
+        if(review::arsenalCheck && review::running && review::testWeapon==Weapon::Spike){
+            auto target=review::home;target.x+=12.f;target.y+=.8f;
+            app::classes::SeinSpiritSpearSpell::set_AttackTargetPosition(self,target);
+        }
+        next::SeinSpiritSpearSpell::EnterShootSpear(self);
+        if(!enabled)return;
+        auto* flying=self->fields.m_spears;
+        if(flying && flying->fields._items)for(int i=0;i<flying->fields._size;i++)
+            color_component(Weapon::Spike,flying->fields._items->vector[i].SpearTransform,"spear",1.f);
+    }
+    IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,UpdateCharge,app::SeinSpiritSpearSpell* self){
+        next::SeinSpiritSpearSpell::UpdateCharge(self);
+        color_component(Weapon::Spike,self->fields.m_chargeEffect,"charge",.45f);
+    }
+    IL2CPP_INTERCEPT(void,SpiritTurret,OnEnable,app::SpiritTurret* self){
+        next::SpiritTurret::OnEnable(self);
+        if(review::running && review::sentryCheck)review::armedShot=true;
+        color_component(Weapon::Sentry,self,"SpiritTurret",10.f);
+    }
+    IL2CPP_INTERCEPT(void,SpiritSentry,OnEnable,app::SpiritSentry* self){
+        next::SpiritSentry::OnEnable(self);
+        color_component(Weapon::Sentry,self,"SpiritSentry",10.f);
+    }
+    // Keep comparisons aimed down the same lane regardless of desktop cursor position.
+    IL2CPP_INTERCEPT(void,SeinBowAttack,ReleaseArrow,app::SeinBowAttack* self){
+        if(review::arsenalCheck && review::running && review::testWeapon==Weapon::Arc){
+            review::note(std::format("aim,{:.2f}",self->fields.m_currentAimAngle));
+            self->fields.m_currentAimAngle=self->fields.m_targetAimAngle=14.f;
+        }
+        next::SeinBowAttack::ReleaseArrow(self);
+    }
+    bool turret_shot(app::SpiritFlameProjectile* self){
+        return enabled && il2cpp::unity::get_object_name(U::Component::get_gameObject(
+            reinterpret_cast<app::Component_1*>(self))).starts_with("spiritTurretProjectile");
+    }
+    thread_local bool startingShot=false;
+    IL2CPP_INTERCEPT(void,SpiritFlameProjectile,Start,app::SpiritFlameProjectile* self){
+        auto prior=startingShot;
+        startingShot=turret_shot(self);
+        next::SpiritFlameProjectile::Start(self);
+        startingShot=prior;
+    }
+    IL2CPP_INTERCEPT(void,SpiritFlameProjectile,Detonate,app::SpiritFlameProjectile* self){
+        auto prior=sentryImpact;
+        sentryImpact=turret_shot(self);
+        next::SpiritFlameProjectile::Detonate(self);
+        sentryImpact=prior;
+    }
+    thread_local app::GameObject* firingProjectile=nullptr;
+    IL2CPP_INTERCEPT(void,SpiritTurret,UpdateShooting,app::SpiritTurret* self){
+        auto* prior=firingProjectile;
+        firingProjectile=self->fields.Projectile;
+        next::SpiritTurret::UpdateShooting(self);
+        firingProjectile=prior;
+    }
+    IL2CPP_INTERCEPT(void,InstantiateUtility,HandleInstantiationHooks,app::GameObject* prefab,app::GameObject* instance,bool pooled,double cost,bool fresh){
+        next::InstantiateUtility::HandleInstantiationHooks(prefab,instance,pooled,cost,fresh);
+        if(!enabled || !instance || instance==prefab || !il2cpp::unity::is_valid(instance))return;
+        if(firingProjectile && prefab==firingProjectile){
+            if(review::arsenalCheck && review::running){if(review::armedShot)++review::shots;review::note("shot,"+il2cpp::unity::get_object_name(instance));}
+            color_object(Weapon::Sentry,instance,"sentry shot",2.f);
+            return;
+        }
+        bool tracing=review::arsenalCheck && review::running && review::index%5==1;
+        if(!tracing && !arsenal.slot[1] && !arsenal.slot[2] && !arsenal.slot[3] && !arsenal.slot[4])return;
+        auto name=il2cpp::unity::get_object_name(instance);
+        if(tracing)review::note("spawn,"+name);
+        // Some animation tracks spawn detached objects after the weapon has been released.
+        if(name.starts_with("hammerAttack") || name.starts_with("hammerHitEffect"))
+            color_object(Weapon::Hammer,instance,"slam",.72f);
+        else if(name.starts_with("spiritSpearImpactEffect") || name.starts_with("spiritSpearTrail"))
+            color_object(Weapon::Spike,instance,"spear trail or impact",.9f);
+        else if(name.starts_with("arrowHitEffect") || name=="arrowTrail(Clone)")
+            color_object(Weapon::Arc,instance,"arrow trail or impact",.7f);
+        else if(((startingShot || firingProjectile) && name.starts_with("standardSpiritFlameShotEffect")) ||
+                (sentryImpact && name.starts_with("standardSpiritFlameImpact")))
+            color_object(Weapon::Sentry,instance,sentryImpact?"impact":"muzzle",.6f);
+        else if(name.starts_with("spiritTurretExplosion"))
+            color_object(Weapon::Sentry,instance,"sentry burst",.75f);
+    }

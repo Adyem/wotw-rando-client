@@ -1,3 +1,7 @@
+#include <Modloader/app/methods/UnityEngine/Screen.h>
+#include <Modloader/app/methods/SeinBowAttack.h>
+#include <Modloader/app/methods/SeinAbilityRestrictZone.h>
+#include <Modloader/app/methods/InstantiateUtility.h>
 #include <Modloader/app/methods/InstantLoadScenesController.h>
 #include <Modloader/app/types/InstantLoadScenesController.h>
 #include <Modloader/app/types/ScenesManager.h>
@@ -66,6 +70,15 @@
 #include <Modloader/app/methods/SeinCharacter.h>
 #include <Modloader/app/methods/UnityEngine/Transform.h>
 #include <Modloader/app/types/Texture2D.h>
+#include <Modloader/app/methods/MeleeWeaponHammer.h>
+#include <Modloader/app/methods/MeleeComboMoveHammer.h>
+#include <Modloader/app/methods/MeleeComboMoveHammerSimple.h>
+#include <Modloader/app/methods/MeleeComboMoveHammerChargeable.h>
+#include <Modloader/app/methods/SeinSpiritSpearSpell.h>
+#include <Modloader/app/methods/BowArrow.h>
+#include <Modloader/app/methods/SpiritTurret.h>
+#include <Modloader/app/methods/SpiritFlameProjectile.h>
+#include <Modloader/app/methods/SpiritSentry.h>
 #include <Modloader/app/methods/MeleeWeaponSword.h>
 #include <Modloader/app/methods/UnityEngine/Renderer.h>
 #include <Modloader/app/methods/UberShaderAPI.h>
@@ -95,6 +108,7 @@ namespace {
     using Weapon=genesis::Weapon;
     using Affinity=genesis::Affinity;
     genesis::Arsenal arsenal;
+    thread_local bool sentryImpact=false;
     Weapon attack_source(app::Damage* hit){
         using D=app::DamageType__Enum;
         using A=app::AbilityType__Enum;
@@ -104,6 +118,9 @@ namespace {
             case D::ChargeShot:case D::Bow:return Weapon::Arc;
             case D::LightSpear:case D::SpiritSpear:return Weapon::Spike;
             case D::SpiritSentry:return Weapon::Sentry;
+            case D::SpiritFlame:
+                if(sentryImpact || hit->fields.m_abilityType==A::TurretSpell)return Weapon::Sentry;
+                break;
             case D::Projectile:case D::Explosion:
                 switch(hit->fields.m_abilityType){
                     case A::SpiritSentrySpell:case A::TurretSpell:return Weapon::Sentry;
@@ -173,7 +190,7 @@ namespace {
     constexpr auto mainColor = app::UberShaderProperty_Color__Enum::MainColor;
     // Each move can spawn a separate ribbon and a detached shockwave.
     // Work on their live instances only, never on the shared ShockWave prefab.
-    struct SlashTint { GCHandleId handle; app::Color original, applied; float until; };
+    struct SlashTint { GCHandleId handle; app::Color original, applied; float until; Weapon weapon; Affinity element; };
     std::unordered_map<app::Renderer*,SlashTint> slashes;
     void update_slashes(float now,bool all) {
         using namespace app::classes::UnityEngine;
@@ -184,7 +201,7 @@ namespace {
                 auto* go=Component::get_gameObject(reinterpret_cast<app::Component_1*>(r));
                 auto c=Shader::GetColor_1(r,mainColor);
                 bool ours=c.r==rec.applied.r && c.g==rec.applied.g && c.b==rec.applied.b;
-                if(!all && now<rec.until && go && GameObject::get_activeInHierarchy(go)) {
+                if(!all && arsenal.get(rec.weapon).element==rec.element && now<rec.until && go && GameObject::get_activeInHierarchy(go)) {
                     if(!ours) {
                         rec.original=c;
                         rec.applied.a=c.a;
@@ -202,26 +219,9 @@ namespace {
             it=slashes.erase(it);
         }
     }
-    void color_slash(app::Component_1* part,const char* kind,bool ground) {
-        using namespace app::classes;
-        if(!part || !il2cpp::unity::is_valid(part)) return;
-        auto* go=UnityEngine::Component::get_gameObject(part);
-        if(!go || !UnityEngine::GameObject::get_activeInHierarchy(go)) return;
-        auto list=il2cpp::unity::get_components_in_children<app::Renderer>(go,types::Renderer::get_class());
-        if(list.size()>32) return;
-        float until=UnityEngine::Time::get_unscaledTime()+.46f;
-        int n=0;
-        for(auto* r:list) {
-            if(!r || !il2cpp::unity::is_valid(r) || slashes.size()>=96) continue;
-            if(auto it=slashes.find(r);it!=slashes.end()) {it->second.until=until;continue;}
-            auto c=Shader::GetColor_1(r,mainColor);
-            auto hue=active.affinity=="ember"?app::Color{1.7f,.13f,.016f,c.a}:
-                active.affinity=="storm"?app::Color{.04f,.4f,1.9f,c.a}:active.affinity=="radiant"?app::Color{2.f,.76f,.032f,c.a}:app::Color{1.15f,.17f,1.65f,c.a};
-            Shader::SetColor_1(r,mainColor,hue);
-            slashes.emplace(r,SlashTint{il2cpp::gchandle_new(r),c,hue,until});
-            ++n;
-        }
-        if(n) modloader::info("Genesis",std::format("{} {} {} layers {}",active.affinity,ground?"ground":"air",kind,n));
+    #include "WeaponColors.inl"
+    void color_slash(app::Component_1* part,const char* kind,bool) {
+        color_component(Weapon::Edge,part,kind,.46f);
     }
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, SpawnEffects, app::MeleeComboMoveSword* self) {
         next::MeleeComboMoveSword::SpawnEffects(self);
@@ -367,19 +367,19 @@ namespace {
             if constexpr(std::is_same_v<T,app::Light>) Unity::Light::set_color(p,color);
             else Shader::SetColor_1(p,property,color);
         }
-        int apply(app::GameObject* root,void* klass,float expiry){
+        int apply(app::GameObject* root,void* klass,float expiry,const app::Color* overrideColor=nullptr){
             auto list=il2cpp::unity::get_components_in_children<T>(root,klass);
             if(list.size()>64) return 0;
             int count=0;
             for(auto* p:list){
                 if(!p || !il2cpp::unity::is_valid(p) || live.size()>=128) continue;
                 if(auto i=live.find(p);i!=live.end()){i->second.expires=expiry;continue;}
-                auto c=read(p),hue=regen_color();
+                auto c=read(p),hue=overrideColor?*overrideColor:regen_color();
                 float brightness=std::max({c.r,c.g,c.b,0.f});
                 if(brightness<=0) continue;
                 hue.r*=brightness;hue.g*=brightness;hue.b*=brightness;hue.a=c.a;
                 write(p,hue);
-                live.emplace(p,ColorRestore{il2cpp::gchandle_new(p),c,read(p),expiry,track_regen_tint()});
+                live.emplace(p,ColorRestore{il2cpp::gchandle_new(p),c,read(p),expiry,!overrideColor && track_regen_tint()});
                 ++count;
             }
             return count;
@@ -419,8 +419,27 @@ namespace {
     using LayerColor=app::UberShaderProperty_Color__Enum;
     NativeColors<app::Renderer,LayerColor::TintColor> regenTint;
     NativeColors<app::Renderer,LayerColor::AdditiveTintColor> regenGlow;
+    NativeColors<app::Renderer,LayerColor::TintColor> weaponTint;
+    NativeColors<app::Renderer,LayerColor::AdditiveTintColor> weaponGlow;
+    NativeColors<app::Renderer,LayerColor::EmissivityColor> weaponEmission;
+    NativeColors<app::Renderer,LayerColor::AdditiveLayerColor> weaponAdd;
+    NativeColors<app::Light> weaponLights;
+    void color_accents(app::GameObject* go,app::Color hue,float duration){
+        namespace types=app::classes::types;
+        float expiry=U::Time::get_time()+duration;
+        weaponTint.apply(go,types::Renderer::get_class(),expiry,&hue);
+        weaponGlow.apply(go,types::Renderer::get_class(),expiry,&hue);
+        weaponEmission.apply(go,types::Renderer::get_class(),expiry,&hue);
+        weaponAdd.apply(go,types::Renderer::get_class(),expiry,&hue);
+        weaponLights.apply(go,types::Light::get_class(),expiry,&hue);
+    }
     void clean_regen_colors(bool reset){
         float now=Unity::Time::get_time();
+        weaponTint.sweep(now,reset);
+        weaponGlow.sweep(now,reset);
+        weaponEmission.sweep(now,reset);
+        weaponAdd.sweep(now,reset);
+        weaponLights.sweep(now,reset);
         regenRenderers.sweep(now,reset);
         regenLights.sweep(now,reset);
         regenTint.sweep(now,reset);
@@ -659,6 +678,8 @@ namespace {
             hit->fields.m_force.x*=push;hit->fields.m_force.y*=push;
             if(!player)player=regen_player();
         }
+        if(review::running && review::arsenalCheck && review::index>=25 && weapon==Weapon::Sentry)
+            hit->fields.m_amount=std::min(hit->fields.m_amount,.1f);
         if(review::running && review::index>=31 && kind==Type::Sword)
             hit->fields.m_amount=std::min(hit->fields.m_amount,1.f); // Keep the visual test target alive.
         resolving = enemy;
@@ -768,7 +789,6 @@ namespace {
 
 #include <Modloader/app/methods/UnityEngine/GUI.h>
 #include <Modloader/app/methods/UnityEngine/Input.h>
-#include <Modloader/app/methods/UnityEngine/Screen.h>
 #include <Modloader/app/methods/UnityEngine/Texture2D.h>
 #include <Modloader/app/methods/UnityEngine/Camera.h>
 #include <Modloader/app/methods/UnityEngine/ScreenCapture.h>
@@ -1212,7 +1232,7 @@ namespace {
     #include "PracticeMenu.inl"
     IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
         next::GameController::Update(self);
-        release_effects(U::Time::get_unscaledTime(),stock);
+        release_effects(U::Time::get_unscaledTime(),!inWorld);
         if(!inWorld && pacedCharge) restore_charge();
         if(enabled) clean_regen_colors(!inWorld);
         if(!enabled) return;
@@ -1459,7 +1479,12 @@ void draw_genesis(bool title) {
         captureAt=-1;
     }
     if(!title && !review::playing()) draw_debug(width,height);
-    if(review::running && review::index<int(review::takes.size())){
+    if(review::running && review::arsenalCheck && review::index<30){
+        rect(16,16,430,36,{.01f,.03f,.06f,.82f});
+        label(27,22,std::format("{:02} / {}    {}    {}    {:.2f}s",review::index+1-(review::sentryCheck?25:0),review::sentryCheck?5:25,
+            genesis::weapons[int(review::testWeapon)][0].name,review::index%5?arsenal.get(review::testWeapon).name:"Original",
+            U::Time::get_unscaledTime()-review::origin));
+    }else if(review::running && review::index<int(review::takes.size())){
         auto take=review::takes[review::index];
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
         label(27,22,std::format("{:02} / 35    {}    {}    {}    {:.2f}s",review::index+1,

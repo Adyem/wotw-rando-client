@@ -44,6 +44,10 @@ Close Ori and stop any manual recording first. Leave Steam and the NVIDIA overla
 
 Each run copies practice slot 2 into its own slot 1 and checks the source hash after recording. Use `Review.cmd -Slot 0` for practice slot 1. The original ShadowPlay file stays in Videos. Open `build\phase1\runtime\review-...\review.html` beside its MP4. Select a row to loop the take with the original on the right. Adjust the time offset if the clock differs from the video. The report uses one-based take numbers. Raw timeline events are zero-based.
 
+Use `Review.cmd -ArsenalCheck` for 25 ground comparisons on an open ledge. Each group starts with the original move and then cycles through four affinities. The tester aims bow and spear along the ledge. It logs the native visual layers it sees in `timeline.csv`. Review the video for color and timing, especially for the brief flight between release and impact.
+
+Use `Review.cmd -SentryCheck` to look for nearby enemies and record all five sentries firing. This test restores player health and caps direct sentry damage in the disposable session. It retries at another site if it sees no projectile. The in-game camera and target movement can still put a shot out of frame.
+
 The 35 takes cover single, three and five sword inputs on the ground and in the air for Original, Ember, Radiant and Umbral, then original Regenerate and six practice modes, then four live enemy trials. Five airborne inputs use a double jump. The tester records actual ground and air swing counts and requires a heal completion event. It caps direct sword hits at one damage during enemy trials so a target can survive the seal delay. Enemy availability and camera framing depend on the copied checkpoint. A missing mark, missed hit or missing Radiant ready pulse needs another take. Use `Review.cmd -Retry` to replay the four long aerial takes, heals and enemy checks. Observed events still need visual review.
 
 ## Talent and weapon practice

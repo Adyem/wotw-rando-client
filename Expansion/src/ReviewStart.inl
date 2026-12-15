@@ -45,8 +45,11 @@
         return unsigned(std::chrono::steady_clock::now().time_since_epoch().count()%1000000000);
     }
     namespace review {
+        bool armedShot=false;
         using namespace genesis::review;
-        bool talentCheck=false;
+        bool talentCheck=false,arsenalCheck=false,sentryCheck=false;
+        Weapon testWeapon=Weapon::Edge;
+        int layers=0,visuals=0,shots=0;
         bool requested=false,stopped=false,running=false,stockHeal=false,loaded=false;
         bool playing(){return requested && !stopped;}
         float jumpUntil=-1,attackUntil=-1,healUntil=-1;
@@ -73,6 +76,8 @@
             seen=true;
             auto* flag=std::getenv("GENESIS_REVIEW");
             requested=enabled && flag && std::string(flag)=="1" && std::filesystem::exists(modloader::base_path()/"review.flag");
+            arsenalCheck=requested && std::filesystem::exists(modloader::base_path()/"arsenal.flag");
+            sentryCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"sentry.flag");
             standardCheck=requested && std::filesystem::exists(modloader::base_path()/"standard.flag");
             pickupCheck=requested && std::filesystem::exists(modloader::base_path()/"pickups.flag");
             worldCheck=requested && std::filesystem::exists(modloader::base_path()/"world.flag");
