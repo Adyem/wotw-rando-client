@@ -20,13 +20,15 @@ With Steam running and Ori closed, double-click **Practice.cmd** in Expansion af
 |---|---|
 | F1 | Restore original Spirit Edge appearance and damage after the current swing |
 | F7 | Select the profile affinity, then cycle Ember, Radiant and Umbral |
-| F4 | Grant the original sword and bind it to the X ability slot in the local practice campaign |
+| F4 | Grant all 22 tracked skills plus Wall Jump, Bow Charge and Weapon Charge in local practice. Empty X, Y and B slots get Spirit Edge, Regenerate and Bow respectively if the item is unbound. The panel reports how many ability flags are set. |
 | F2 | Place or dismiss a training orb on the left. Swing through it with the game's attack control |
 | F3 | Capture the next swing using Unity |
-| F6 | Hide or show the practice panel. Other function keys require the visible panel |
+| F6 | Hide or show the practice panel. F4 also opens the panel |
 | F8 / F9 | Strike a simulated target or switch targets |
 | F5 | Pause the target timers only |
 | F10 | Capture a screenshot |
+
+Press F4 after gaining control of Ori. Both Ancestral Light upgrades affect damage, so keep a separate pre-grant save for baseline measurements. F1 restores the sword visuals and affinity behavior only. Native Regenerate is on the ability wheel. G and H control elemental Regeneration separately.
 
 Screenshots, SwingSamples.csv and SandboxSaves are under Expansion/build/phase1/runtime/Practice. The panel's 10 damage test value is independent of Spirit Edge's measured base damage. The four equipment names are a profile readout. The full editor, Seeker tree and talent allocation are still browser prototypes.
 

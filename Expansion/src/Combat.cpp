@@ -246,7 +246,7 @@ namespace {
         next::MeleeWeaponSword::OnDestroy(self);
     }
 
-    // The exported profile selects practice rules. Only explicit F4 grants a sword.
+    // The exported profile selects practice rules. Only F4 grants abilities in the local practice slot.
     auto configure = modloader::event_bus().register_handler(ModloaderEvent::GameReady, [](auto) {
         const auto* path = std::getenv("GENESIS_PRACTICE");
         if (!path || !*path) return;
@@ -771,6 +771,80 @@ namespace {
         }
     }
 
+    // The WotW tracker uses ChargeJump for Launch and MeditateSpell for Regenerate.
+    // Avoid cut content, story flags and temporary equipment such as the torch.
+    void grant_practice_skills(app::GameController* game) {
+        using namespace app::classes;
+        using A=app::AbilityType__Enum;
+        using E=app::EquipmentType__Enum;
+        using B=app::SpellInventory_Binding__Enum;
+        struct Skill { A ability; E item; };
+        static constexpr Skill skills[]{
+            {A::Bash,E::Ability_Bash},
+            {A::DoubleJump,E::Ability_DoubleJump},
+            {A::ChargeJump,E::Spell_ChargeJump},
+            {A::Glide,E::AutoAbility_Glide},
+            {A::WaterBreath,E::AutoAbility_WaterBreath},
+            {A::Grenade,E::Spell_StickyMine},
+            {A::SpiritLeash,E::Ability_Leash},
+            {A::GlowSpell,E::Spell_Glow},
+            {A::SpiritSpearSpell,E::Spell_Spear},
+            {A::MeditateSpell,E::Spell_Meditate},
+            {A::Bow,E::Weapon_Bow},
+            {A::Hammer,E::Weapon_Hammer},
+            {A::Sword,E::Weapon_Sword},
+            {A::Digging,E::Ability_Digging},
+            {A::DashNew,E::AutoAbility_Dash},
+            {A::WaterDash,E::AutoAbility_WaterDash},
+            {A::ChakramSpell,E::Spell_Chakram},
+            {A::Blaze,E::Spell_Blaze},
+            {A::FeatherFlap,E::Ability_FeatherFlap},
+            {A::TurretSpell,E::Spell_Turret},
+            {A::DamageUpgradeA,E::AutoAbility_DamageUpgradeA},
+            {A::DamageUpgradeB,E::AutoAbility_DamageUpgradeB},
+            {A::WallJump,E::None},
+            {A::BowCharge,E::None},
+            {A::WeaponCharge,E::None},
+        };
+        static_assert([]{
+            for(size_t i=0;i<std::size(skills);i++)
+                for(size_t j=0;j<i;j++)
+                    if(skills[i].ability==skills[j].ability ||
+                       (skills[i].item!=E::None && skills[i].item==skills[j].item)) return false;
+            return true;
+        }());
+        auto* chars=types::Characters::get_class()->static_fields;
+        auto* p=chars->HasSein?chars->m_sein:nullptr;
+        auto* menu=Game::UI::get_Menu();
+        if(!inWorld || Grdk::Wrapper::get_InitializedOk() || !p || !il2cpp::unity::is_valid(p) ||
+           !p->fields.PlayerAbilities || !p->fields.PlayerSpells || (menu && menu->fields.m_isPaused) ||
+           GameController::get_InputLocked(game) || GameController::get_IsSuspended(game)) {
+            feedback="F4 requires local practice and player control.";
+            return;
+        }
+        auto* abilities=p->fields.PlayerAbilities;
+        auto* spells=p->fields.PlayerSpells;
+        int owned=0;
+        for(auto [ability,item]:skills) {
+            if(!PlayerAbilities::HasAbility(abilities,ability)){
+                PlayerAbilities::SetAbility(abilities,ability,true);
+                if(item!=E::None) SpellInventory::AddNewSpellToInventory(spells,item,true);
+            }
+            if(PlayerAbilities::HasAbility(abilities,ability)) ++owned;
+            else modloader::info("Genesis",std::format("Unconfirmed ability {}",int(ability)));
+        }
+        auto bind_empty=[&](B button,E item){
+            if(SpellInventory::GetBoundEquipmentType(spells,button)==E::None &&
+               !SpellInventory::IsItemBound(spells,item))
+                SpellInventory::UpdateBinding_2(spells,button,item);
+        };
+        bind_empty(B::ButtonX,E::Weapon_Sword);
+        bind_empty(B::ButtonY,E::Spell_Meditate);
+        bind_empty(B::ButtonB,E::Weapon_Bow);
+        feedback=std::format("{}/{} skills owned. Open the ability wheel.",owned,std::size(skills));
+        modloader::info("Genesis",feedback);
+    }
+
     IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
         next::GameController::Update(self);
         release_effects(U::Time::get_unscaledTime(),stock);
@@ -792,6 +866,10 @@ namespace {
         auto now = U::Time::get_unscaledTime();
         auto dt = std::clamp(now-last,0.f,.1f);
         last = now;
+        if(U::Input::GetKeyDown_1(Key::F4)){
+            open=true;
+            grant_practice_skills(self);
+        }
         if (!open) return;
         if (U::Input::GetKeyDown_1(Key::F1)) change(true);
         if (U::Input::GetKeyDown_1(Key::F2) && inWorld) {
@@ -806,24 +884,6 @@ namespace {
                 placed=true;
                 feedback="Strike the orb on your left.";
             }
-        }
-        if (U::Input::GetKeyDown_1(Key::F4) && inWorld && !app::classes::Grdk::Wrapper::get_InitializedOk()) {
-            using namespace app::classes;
-            auto* chars = types::Characters::get_class()->static_fields;
-            auto* player = chars->HasSein ? chars->m_sein : nullptr;
-            if (player && player->fields.PlayerAbilities && player->fields.PlayerSpells &&
-                !GameController::get_InputLocked(self) && !GameController::get_IsSuspended(self)) {
-                auto* abilities = player->fields.PlayerAbilities;
-                auto* spells = player->fields.PlayerSpells;
-                constexpr auto sword = app::EquipmentType__Enum::Weapon_Sword;
-                if (!PlayerAbilities::HasAbility(abilities, app::AbilityType__Enum::Sword)) {
-                    PlayerAbilities::SetAbility(abilities, app::AbilityType__Enum::Sword, true);
-                    SpellInventory::AddNewSpellToInventory(spells, sword, true);
-                }
-                SpellInventory::UpdateBinding_2(spells, app::SpellInventory_Binding__Enum::ButtonX, sword);
-                feedback = "Spirit Edge bound to X in practice.";
-                modloader::info("Genesis",feedback);
-            } else feedback = "Wait for player control to equip.";
         }
         if (U::Input::GetKeyDown_1(Key::F3)) {
             captureSwing = !captureSwing;
@@ -984,6 +1044,6 @@ void draw_genesis(bool title) {
         if(regen.shield>0) status+=std::format("    Barrier {:.1f}",regen.shield);
         label(x+20,y+395,status,white);
     }
-    label(x+20,y+344,"F2  Orb     F3  Swing shot     F4  Equip X     F10  Shot",blue);
+    label(x+20,y+344,"F2  Orb     F3  Swing shot     F4  All skills     F10  Shot",blue);
     U::GUI::set_color(old);
 }
