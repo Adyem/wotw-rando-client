@@ -155,7 +155,7 @@
         next::InstantiateUtility::HandleInstantiationHooks(prefab,instance,pooled,cost,fresh);
         if(!enabled || !instance || instance==prefab || !il2cpp::unity::is_valid(instance))return;
         if(firingProjectile && prefab==firingProjectile){
-            arsenal.shot();
+            arsenal.shot(lingering(Weapon::Sentry));
             if(review::arsenalCheck && review::running){if(review::armedShot)++review::shots;review::note("shot,"+il2cpp::unity::get_object_name(instance));}
             color_object(Weapon::Sentry,instance,"sentry shot",2.f);
             return;

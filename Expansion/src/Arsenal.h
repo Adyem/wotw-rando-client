@@ -35,7 +35,7 @@ struct Arsenal {
         slot[int(w)]=index;
         tempo=0;remaining=firing=0;spikeLanded=false;
     }
-    void shot(){if(get(Weapon::Sentry).element==Storm)firing=.42;}
+    void shot(bool linger=false){if(get(Weapon::Sentry).element==Storm)firing=linger?.82:.42;}
     void advance(double dt){
         if(dt<=0)return;
         double supported=std::min(dt,firing);
@@ -50,14 +50,14 @@ struct Arsenal {
         if(get(w).element!=Storm)return 1.f;
         return 1.f+tempo*(w==Weapon::Spike?.135f:w==Weapon::Hammer?.075f:0.f);
     }
-    void landed(Weapon w){
+    void landed(Weapon w,bool linger=false){
         if(get(w).element!=Storm || w==Weapon::Sentry)return;
         if(w==Weapon::Spike){
             if(spikeLanded)return;
             spikeLanded=true;
         }
         tempo=std::min(4.f,tempo+(w==Weapon::Spike?2.f/3.f:1.f));
-        remaining=w==Weapon::Spike?2.4:w==Weapon::Hammer?1.8:1.2;
+        remaining=(w==Weapon::Spike?2.4:w==Weapon::Hammer?1.8:1.2)+(linger?.4:0.);
     }
 };
 }

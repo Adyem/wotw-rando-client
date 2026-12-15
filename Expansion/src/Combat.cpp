@@ -242,6 +242,7 @@ namespace {
             it=slashes.erase(it);
         }
     }
+    bool lingering(Weapon w);
     #include "WeaponColors.inl"
     void color_slash(app::Component_1* part,const char* kind,bool) {
         color_component(Weapon::Edge,part,kind,.46f);
@@ -763,10 +764,9 @@ namespace {
             if(arrow)element=arrow->contact(element);
             record_contact(weapon,element,at,force,enemy,hammerSeal);
             if(weapon!=Weapon::Hammer || !hammerTempo){
-                arsenal.landed(weapon);
+                arsenal.landed(weapon,linger);
                 if(weapon==Weapon::Hammer)hammerTempo=true;
             }
-            if(linger && element==Affinity::Storm && arsenal.tempo)arsenal.remaining+=.4;
             if(element!=Affinity::Original) modloader::info("Genesis",std::format("{} hit {:.2f} tempo {}",arsenal.get(weapon).name,result.AmountReceived,arsenal.tempo));
         }
         if (result.AmountReceived > 0 && kind==Type::Sword) {
@@ -1417,9 +1417,36 @@ namespace {
             for(int i=1;i<=5;i++)talents.pickups.insert(i);
             talents.toggle(0,0);talents.toggle(0,4);
             talentNode=8;
+            if(!std::filesystem::exists(modloader::base_path()/"shop.flag"))change(1);
             save_talents();
         }
         menu_update();
+        if(review::talentCheck && open && talentPage && tabShot && !std::filesystem::exists(modloader::base_path()/"shop.flag")){
+            // Feed the same button edges the controller handler consumes on the next frame.
+            struct Step {int tree,node,spent;unsigned button;const char* picture;};
+            static constexpr Step steps[]={
+                {0,8,2,Accept,nullptr},{0,8,3,Up,"Allocated"},
+                {0,4,3,Accept,nullptr},{0,4,3,Down,"Required"},
+                {0,8,3,Accept,nullptr},{0,8,2,Up,nullptr},
+                {0,4,2,Up,nullptr},{0,0,2,Up,nullptr},{0,0,2,Right,nullptr},
+                {1,0,0,Down,nullptr},{1,0,0,Next,"SpikeBranch"},
+                {5,0,0,Next,"Utility"},{6,0,0,Next,"Movement"},{7,0,0,Next,"Seeker"},
+                {0,0,2,0,nullptr}
+            };
+            static size_t step=0;
+            static float due=now+.65f;
+            if(step<std::size(steps) && now>=due){
+                auto check=steps[step];
+                bool ok=talentTree==check.tree && talentNode==check.node && talents.spent(check.tree)==check.spent &&
+                        talents.unspent()==5-talents.spent(0) && talents.valid() && branchFocus==(step==8 || step==9);
+                if(step==3)ok=ok && feedback==talents.hint(0,4);
+                if(check.picture)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(std::string(check.picture)+".png")).wstring()));
+                if(!ok || !check.button){
+                    std::ofstream(modloader::base_path()/"allocation-result.txt")<<(ok?"pass":std::format("step {} tree {} node {} spent {}",step,talentTree,talentNode,talents.spent(talentTree)));
+                    step=std::size(steps);
+                }else{pending=check.button;step++;due=now+.36f;}
+            }
+        }
         if(review::talentCheck && book() && std::filesystem::exists(modloader::base_path()/"shop.flag"))
             check_store();
         if(!inWorld){grantOnResume=queuedCast=false;return;}

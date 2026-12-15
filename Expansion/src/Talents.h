@@ -24,7 +24,7 @@ inline constexpr Talent identity[][4]={
     {{"Quickshot","Hits within 0.6s refund 0.1 energy."},{"Draw Weight","Charged shots gain 25% damage."},{"Long Sight","Hits beyond 7m gain 15% damage."},{"Wingclip","Air shots stun for 0.15s longer."}}
 };
 inline constexpr Talent affinityNodes[]={
-    {"Lingering Element","Extend marks, tempo or wind stagger."},{"Catalyst","Elemental hits restore 0.1 energy."},
+    {"Lingering Element","Extends elemental effects while equipped."},{"Catalyst","Elemental hits restore 0.1 energy."},
     {"Resonance","Elemental hits extend stun by 0.12s."},{"Overflow","Elemental hits heal 0.4 at full energy."}
 };
 inline constexpr Talent patterns[][3]={
@@ -120,8 +120,35 @@ struct Talents {
         return pickups.size()<=22 && shrines.size()<=5 && selected[7]<16 && seekerFree()>=0 && unspent()>=0 &&
             std::all_of(selected.begin(),selected.end(),valid_tree);
     }
+    enum class Choice { Buy, Refund, Disabled, Prerequisite, Dependent, Capstone, Full, Shared, Exploration };
+    Choice choice(int tree,int i)const{
+        using enum Choice;
+        if(!enabled || tree<0 || tree>trees || i<0 || i>=(tree==trees?4:choices))return Disabled;
+        unsigned mask=selected[tree],bit=1u<<i;
+        if(mask&bit)return valid_tree(mask^bit)?Refund:Dependent;
+        if(tree==trees)return seekerFree()>0?Buy:Exploration;
+        if(i>=12 && (mask>>12))return Capstone;
+        if(spent(tree)>=limit)return Full;
+        if(!valid_tree(mask|bit))return Prerequisite;
+        return unspent()>0?Buy:Shared;
+    }
+    const char* hint(int tree,int i)const{
+        using enum Choice;
+        switch(choice(tree,i)){
+            case Buy:return tree==trees?"A   Spend 1 Seeker point":"A   Spend 1 shared point";
+            case Refund:return tree==trees?"A   Refund 1 Seeker point":"A   Refund 1 shared point";
+            case Dependent:return "Refund later tiers first.";
+            case Capstone:return "Refund your current capstone first.";
+            case Full:return "Branch full. Refund one of its 5 points.";
+            case Prerequisite:return "Choose a talent in the previous tier first.";
+            case Shared:return budget()==22?"All 22 points spent. Refund one to switch.":"Find a talent point or refund a choice.";
+            case Exploration:return "Find 3 unique ores per Seeker point.";
+            default:return "Talents unavailable.";
+        }
+    }
     bool toggle(int tree,int i){
-        if(!enabled || tree<0 || tree>trees || i<0 || i>=(tree==7?4:choices))return false;
+        auto action=choice(tree,i);
+        if(action!=Choice::Buy && action!=Choice::Refund)return false;
         auto& v=selected[tree];
         v^=1u<<i;
         if(valid())return true;

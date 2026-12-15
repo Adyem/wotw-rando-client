@@ -1,3 +1,6 @@
+    bool lingering(Weapon w){
+        return w!=Weapon::Count && talents.has(int(w),8) && talent_bound(int(w));
+    }
     using Field=genesis::Field;
     std::vector<Field> fields;
     std::unordered_map<int,float> fieldDamage;
@@ -45,7 +48,7 @@
     }
     void emit_field(Weapon w,Affinity a,app::Vector3 at,app::Vector2 dir={1,0},const void* ignore=nullptr){
         if(!enabled || !inWorld || fields.size()>=48)return;
-        auto f=Field::make(w,a,at.x,at.y,at.z,dir.x,dir.y);
+        auto f=Field::make(w,a,at.x,at.y,at.z,dir.x,dir.y,lingering(w));
         f.exclude=ignore;
         fields.push_back(f);
         if(review::running && review::testWeapon==w)++review::fieldsSeen;
@@ -118,10 +121,10 @@
     void affect_target(Field& f,app::DamageReceiver* receiver,app::SeinCharacter* p){
         using namespace app::classes;
         auto* enemy=receiver->fields.m_enemyEntity;
-        if(f.kind==Affinity::Ember){effects.hit(enemy,f.source,f.kind);return;}
+        if(f.kind==Affinity::Ember){effects.hit(enemy,f.source,f.kind,f.lingering);return;}
         if(f.kind==Affinity::Frost){
-            slows[enemy]={Moon::Entity::get_EntityRootPosition(reinterpret_cast<app::Entity*>(enemy))};
-            if(review::running)review::note("slow-applied,2");
+            slows[enemy]={Moon::Entity::get_EntityRootPosition(reinterpret_cast<app::Entity*>(enemy)),f.chillDuration()};
+            if(review::running)review::note(std::format("slow-applied,{}",f.chillDuration()));
         }
         auto* damage=types::Damage::create();
         auto type=f.kind==Affinity::Wind?app::DamageType__Enum::Sword:app::DamageType__Enum::Hammer;
@@ -272,7 +275,7 @@
     IL2CPP_INTERCEPT(void,SpiritTurret,FixedUpdate,app::SpiritTurret* self){
         bool wind=enabled && arsenal.get(Weapon::Sentry).element==Affinity::Wind;
         float distance=self->fields.AttackDistance;
-        if(wind)self->fields.AttackDistance*=1.2f;
+        if(wind)self->fields.AttackDistance*=lingering(Weapon::Sentry)?1.35f:1.2f;
         next::SpiritTurret::FixedUpdate(self);
         if(wind)self->fields.AttackDistance=distance;
     }

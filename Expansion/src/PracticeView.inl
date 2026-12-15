@@ -31,19 +31,32 @@
                 }
             }else label(57,106,seeker?"Exploration    /    1 point per 3 unique ore finds":genesis::treeNames[talentTree],cyan);
             auto selected=genesis::node(talentTree,talentNode);
+            if(talentTree<5 && talentNode==8){
+                auto w=Weapon(talentTree);
+                switch(arsenal.get(w).element){
+                    case Affinity::Wind:selected.tip=w==Weapon::Sentry?"Wind gains 15% base range and 0.2s stun.":"Gusts travel 25% farther. Hits add 0.2s stun.";break;
+                    case Affinity::Frost:selected.tip="Ice slows for 2.5 seconds instead of 2.";break;
+                    case Affinity::Ember:case Affinity::Umbral:selected.tip="Marks last 5 seconds instead of 4.";break;
+                    case Affinity::Storm:selected.tip=w==Weapon::Sentry?"Shots slow tempo decay for 0.4s longer.":"Each tempo window lasts 0.4s longer.";break;
+                    case Affinity::Radiant:selected.tip="Seals become ready 0.35s sooner.";break;
+                    default:selected.tip="Equip an elemental variant to use this talent.";break;
+                }
+            }
             const char* tiers[]={"I    RELIABILITY","II   SKILL IDENTITY","III  AFFINITY","IV  CAPSTONE"};
             for(int i=0;i<(seeker?4:15);i++){
                 int row=i/4;
                 float x=202+194*(i%4)+(row==3?97:0),y=156+82*row;
                 if(i%4==0)label(57,y+15,seeker?"DISCOVERIES":tiers[row],dim);
                 bool focus=!branchFocus && i==talentNode,bought=talents.has(talentTree,i);
+                bool available=talents.choice(talentTree,i)==genesis::Talents::Choice::Buy;
+                Color ink=bought?gold:focus?white:available?cyan:dim;
                 if(focus)selection(x,y,180,54);
                 else{
                     glow(x+85,y+28,241,86,bought?gold:cyan,bought?.21f:.08f);
                     filament(x+6,y+49,157,bought?gold:Color{.18f,.42f,.57f,1});
                 }
                 if(bought)leaf(x+5,y+26,gold,.64f);
-                label(x+12,y+14,std::string(bought?"  ":"")+genesis::node(talentTree,i).name,bought?gold:focus?white:dim);
+                label(x+12,y+14,std::string(bought?"  ":"")+genesis::node(talentTree,i).name,ink);
             }
             if(seeker){
                 label(202,269,"Seeker points stay separate from combat.",cyan);
@@ -58,8 +71,15 @@
             label(59,507,selected.name,white);
             U::GUIStyle::set_fontSize(style,14);
             label(59,544,selected.tip,cyan);
-            label(555,510,seeker?"Permanent exploration bonuses":talent_bound(talentTree)?"On hotbar    /    Active":"Bind this skill to activate talents",gold);
-            label(555,544,feedback,dim);
+            bool owned=talents.has(talentTree,talentNode);
+            bool needsElement=talentTree<5 && talentNode>=8 && talentNode<12 && arsenal.get(Weapon(talentTree)).element==Affinity::Original;
+            const char* status=seeker?(owned?"Exploration bonus active":"Exploration bonus"):
+                !talent_bound(talentTree)?"Bind this skill to activate talents":
+                needsElement?"On hotbar    /    Needs an element":
+                owned?"On hotbar    /    Active":"On hotbar    /    Unspent";
+            label(555,510,status,gold);
+            label(555,544,branchFocus?"Left / Right   Select weapon":talents.hint(talentTree,talentNode),cyan);
+            if(!branchFocus && !feedback.empty() && feedback!=talents.hint(talentTree,talentNode))label(555,573,feedback,dim);
             label(59,612,"D-pad   Move       A   Choose or refund",white);
             label(555,612,"LB / RB   Tree     Up   Branch     B   Close",white);
             if(!tabShot){screenshot();tabShot=true;}

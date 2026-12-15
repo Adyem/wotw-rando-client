@@ -12,9 +12,10 @@ struct Field {
     float x,y,z;
     float dx=0,dy=0;
     float age=0, delay=0, radius=0, power=0;
-    bool spent=false;
+    bool spent=false,lingering=false;
+    float chillDuration()const{return lingering?2.5f:2.f;}
     const void* exclude=nullptr;
-    static Field make(Weapon w,Affinity a,float x,float y,float z,float vx=1,float vy=0){
+    static Field make(Weapon w,Affinity a,float x,float y,float z,float vx=1,float vy=0,bool linger=false){
         Field f{w,a,x,y,z};
         switch(a){
             case Wind:{
@@ -35,6 +36,8 @@ struct Field {
             case Storm:f.radius=2.8f;f.power=5;break;
             default:break;
         }
+        f.lingering=linger;
+        if(linger && a==Wind)f.delay*=1.25f;
         return f;
     }
     bool advance(float dt){

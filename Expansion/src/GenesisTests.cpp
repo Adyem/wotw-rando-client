@@ -127,6 +127,29 @@ int main(int argc, char** argv) {
     forge.equipped[0]=6;CHECK(!forge.valid());
     CHECK(Forge::bit(0,5)==(1u<<20) && !Forge::bit(1,5));
     CHECK(rewardName(47)=="Tempest Fang" && rewardName(30)=="Storm Edge");
+    using Choice=Talents::Choice;
+    Talents preview;
+    preview.enabled=true;
+    CHECK(preview.choice(0,0)==Choice::Shared && preview.choice(7,0)==Choice::Exploration);
+    CHECK(preview.choice(0,4)==Choice::Prerequisite);
+    for(int id=0;id<22;++id)preview.pickups.insert(id);
+    for(unsigned mask=0;mask<=0x7fff;mask++){
+        if(!Talents::valid_tree(mask))continue;
+        preview.selected[0]=mask;
+        for(int i=0;i<15;i++){
+            auto action=preview.choice(0,i);
+            bool allowed=Talents::valid_tree(mask^(1u<<i));
+            CHECK((action==Choice::Buy || action==Choice::Refund)==allowed);
+            CHECK(preview.hint(0,i)[0]);
+            CHECK(preview.toggle(0,i)==allowed);
+            CHECK(preview.selected[0]==(allowed?(mask^(1u<<i)):mask));
+            preview.selected[0]=mask;
+        }
+    }
+    preview.selected[0]=0x1111;
+    CHECK(preview.choice(0,13)==Choice::Capstone && preview.choice(0,4)==Choice::Dependent);
+    preview.selected[0]|=2;
+    CHECK(preview.choice(0,2)==Choice::Full);
     Talents points;
     points.enabled=true;
     CHECK(!points.toggle(0,0));
@@ -181,6 +204,20 @@ int main(int argc, char** argv) {
     hammer.hit(1,Weapon::Hammer,Radiant);hammer.advance(2,false);hammer.hit(1,Weapon::Edge,Original);
     hammer.advance(2,false);CHECK(!hammer.ready(1));hammer.advance(1,false);CHECK(hammer.multiplier(1)==2.5);
     hammer.hit(1,Weapon::Edge,Original);CHECK(hammer.empty());
+    auto ice=Field::make(Weapon::Arc,Frost,0,0,0,1,0,true);
+    CHECK(ice.chillDuration()==2.5f && ice.delay==Field::make(Weapon::Arc,Frost,0,0,0).delay);
+    auto breeze=Field::make(Weapon::Edge,Wind,0,0,0,1,0,true);
+    CHECK(breeze.delay==.5f && breeze.dx==23.f);
+    Arsenal support;
+    support.select(Weapon::Sentry,4);support.select(Weapon::Spike,3);
+    support.landed(Weapon::Spike,true);
+    CHECK(std::abs(support.remaining-2.8)<.00001);
+    support.landed(Weapon::Spike,true);
+    CHECK(std::abs(support.remaining-2.8)<.00001);
+    for(int i=0;i<80;i++){
+        support.shot(true);support.landed(Weapon::Sentry,true);support.advance(.1);
+    }
+    CHECK(!support.tempo && !support.remaining);
     Arsenal gear;
     gear.select(Weapon::Sentry,4);gear.select(Weapon::Spike,3);
     gear.shot();gear.advance(.1);CHECK(!gear.tempo);

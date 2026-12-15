@@ -98,7 +98,8 @@ try {
         for($i=0;$i -lt 70;$i++){
             if($proc.HasExited -or [ReviewWindow]::Foreground() -ne $proc.Id -or (Test-Path "$run\stop.flag")){break}
             Start-Sleep -Milliseconds 200
-            if((!$ShopCheck -or (Test-Path "$run\shop-result.txt")) -and $i -ge 10){
+            $resultFile=if($ShopCheck){'shop-result.txt'}else{'allocation-result.txt'}
+            if((Test-Path (Join-Path $run $resultFile)) -and $i -ge 10){
                 Start-Sleep -Milliseconds 1500
                 break
             }
@@ -232,6 +233,15 @@ if($TalentCheck){
         if(!(Test-Path "$run\shop-result.txt")){throw 'Shop timed out'}
         Get-Content "$run\shop-result.txt"
         if((Get-Content "$run\shop-result.txt") -ne 'pass'){throw 'Shop transaction failed'}
+    }
+    if(!$ShopCheck){
+        if(!(Test-Path "$run\allocation-result.txt")){throw 'Controller allocation check timed out'}
+        $result=Get-Content "$run\allocation-result.txt"
+        if($result -ne 'pass'){throw "Talent navigation failed at $result"}
+        foreach($screen in 'Allocated','Required','SpikeBranch','Utility','Movement','Seeker'){
+            if(!(Test-Path "$run\$screen.png")){throw "Missing $screen screenshot"}
+        }
+        Write-Output 'Verified allocation, blocked refund, successful refund, weapon branches and all four tabs.'
     }
     if(!(Get-ChildItem "$run\Genesis-*.png")){throw 'No menu screenshot'}
     return
