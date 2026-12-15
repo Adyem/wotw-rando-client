@@ -52,6 +52,27 @@
     }
     IL2CPP_INTERCEPT(void, PlayerInput, FixedUpdate, app::PlayerInput* self){
         if(!enabled || !inWorld) return next::PlayerInput::FixedUpdate(self);
+        if(review::running){
+            using namespace app::classes;
+            using Cmd=app::Input_Command__Enum;
+            float t=U::Time::get_time();
+            isolate=true;
+            next::PlayerInput::FixedUpdate(self);
+            isolate=false;
+            auto drive=[](Cmd cmd,bool held,bool& was){
+                auto* b=Core::Input::GetCommand(cmd);
+                if(!b) return;
+                b->fields.WasPressed=was;
+                b->fields.IsPressed=held;
+                b->fields.Used=false;
+                was=held;
+            };
+            static bool jumping=false,swinging=false,healing=false;
+            drive(Cmd::Jump,t<review::jumpUntil,jumping);
+            drive(SpellInventory::BindingToButton(Slot::ButtonX),t<review::attackUntil,swinging);
+            drive(SpellInventory::BindingToButton(Slot::ButtonY),t<review::healUntil,healing);
+            return;
+        }
         float now=U::Time::get_unscaledTime();
         if(open && !book()) leave_debug();
         if(open){

@@ -1,4 +1,5 @@
 #include "Genesis.h"
+#include "ReviewPlan.h"
 #include "Regen.h"
 #include <cmath>
 #include <fstream>
@@ -7,6 +8,15 @@ using namespace genesis;
 #define CHECK(test) do { if (!(test)) { std::cerr << "Failed at " << __LINE__ << ": " #test << '\n'; return 1; } } while (false)
 
 int main(int argc, char** argv) {
+    for(int i=0;i<35;i++){
+        auto take=review::takes[i];
+        if(i<24){
+            CHECK(take.affinity==i%4 && take.air==(i>=12) && take.strikes==1+2*((i/4)%3));
+            CHECK(!review::press(take,take.strikes,5));
+            CHECK(review::press(take,take.strikes-1,review::duration(take)-1));
+        }else if(i<31) CHECK(take.recovery==i-25);
+        else CHECK(take.enemy && take.affinity==i-31);
+    }
     auto catalog = Json::parse(std::ifstream("skills.json"));
     Access a{Place::well, false, {"edge","arc","launch","blink","shield","regen","smash","radiant","ember","umbral","edge.recovery"}};
     if (argc == 2) {

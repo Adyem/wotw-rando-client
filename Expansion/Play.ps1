@@ -1,4 +1,4 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly)
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId)
 $ErrorActionPreference='Stop'
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
 $runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
@@ -18,7 +18,8 @@ foreach ($file in 'Modloader.dll','Expansion.dll','winhttp.dll') {
 }
 if ($PracticeBuild) {
     $sourceRuntime = $runtime
-    $runtime = Join-Path $sourceRuntime 'Practice'
+    if($ReviewId -and $ReviewId -notmatch '^review-[0-9-]+$'){throw 'Invalid review folder'}
+    $runtime = Join-Path $sourceRuntime $(if($ReviewId){$ReviewId}else{'Practice'})
     if (!(Test-Path -LiteralPath $runtime)) {New-Item -ItemType Directory -Path $runtime | Out-Null}
     if ((Get-Item -LiteralPath $runtime).LinkType) {throw 'Expected local practice directory'}
     foreach ($file in 'Modloader.dll','winhttp.dll','modloader_config.json','skills.json') {

@@ -1,4 +1,13 @@
+#include <Modloader/app/types/EnemyEntity.h>
 #include "Genesis.h"
+#include "ReviewPlan.h"
+#include <Modloader/app/methods/UnityEngine/Object.h>
+#include <Modloader/app/types/DamageReceiver.h>
+#include <Modloader/app/methods/TitleScreenManager.h>
+#include <Modloader/app/methods/TitleScreenPressStartLogic.h>
+#include <Modloader/app/methods/SaveSlotsUI.h>
+#include <Modloader/app/methods/SaveSlotUI.h>
+#include <filesystem>
 #include "Regen.h"
 #include <Modloader/app/methods/UnityEngine/Collider.h>
 #include <Modloader/app/methods/InstantiateUtility.h>
@@ -51,6 +60,7 @@ namespace {
     genesis::Build active;
     bool enabled = false;
     bool stock = true;
+    #include "ReviewStart.inl"
     void impact(app::Vector3 point);
     struct SwingSample {
         float start=0, segment=-1, end=-1, length=0, damage=0, radius=0;
@@ -70,6 +80,10 @@ namespace {
             sample.mode=stock?"stock":active.affinity;
             sample.start=app::classes::UnityEngine::Time::get_time();
             sample.ground=self->fields.IsGroundMove;
+            if(review::running){
+                if(sample.ground) ++review::ground; else ++review::air;
+                review::note(sample.ground?"swing,ground":"swing,air");
+            }
         }
         next::MeleeComboMoveSword::EnterMove(self);
         if(sample.move==self) sample.damage=app::classes::MeleeComboMoveSword::get_EffectiveDamage(self);
@@ -100,13 +114,6 @@ namespace {
     // Use the same per-renderer shader controls as the game.
     namespace Shader = app::classes::UberShaderAPI;
     constexpr auto mainColor = app::UberShaderProperty_Color__Enum::MainColor;
-    // Hide only the temporary impact renderers. Leave the actual sword, scenery,
-    // collision, audio and object lifetimes under the game's control.
-    struct HitLayer {
-        GCHandleId handle;
-        float until;
-    };
-    std::unordered_map<app::Renderer*,HitLayer> muted;
     // Each move can spawn a separate ribbon and a detached shockwave.
     // Work on their live instances only, never on the shared ShockWave prefab.
     struct SlashTint { GCHandleId handle; app::Color original, applied; float until; };
@@ -167,46 +174,11 @@ namespace {
     }
     void release_effects(float now, bool all) {
         update_slashes(now,all);
-        using namespace app::classes::UnityEngine;
-        for(auto it=muted.begin();it!=muted.end();) {
-            auto& record=it->second;
-            auto* r=reinterpret_cast<app::Renderer*>(il2cpp::gchandle_target(record.handle));
-            if(r && il2cpp::unity::is_valid(r)) {
-                if(!all && record.until>now) {
-                    auto* go=Component::get_gameObject(reinterpret_cast<app::Component_1*>(r));
-                    if(go && GameObject::get_activeInHierarchy(go)) {
-                        if(Renderer::get_enabled(r)) Renderer::set_enabled(r,false);
-                        ++it;
-                        continue;
-                    }
-                }
-                Renderer::set_enabled(r,true);
-            }
-            il2cpp::gchandle_free(record.handle);
-            it=muted.erase(it);
-        }
     }
-
-    void replace_hit(app::GameObject* go) {
-        using namespace app::classes;
-        if(!go || !il2cpp::unity::is_valid(go) || !UnityEngine::GameObject::get_activeInHierarchy(go)) return;
-        float now=UnityEngine::Time::get_unscaledTime();
-        auto renderers=il2cpp::unity::get_components_in_children<app::Renderer>(go,types::Renderer::get_class());
-        if(renderers.size()>48) return;
-        int count=0;
-        for(auto* r:renderers) {
-            if(!r || !il2cpp::unity::is_valid(r)) continue;
-            if(auto existing=muted.find(r);existing!=muted.end()) {
-                existing->second.until=now+.58f;
-            } else {
-                if(muted.size()>=128 || !UnityEngine::Renderer::get_enabled(r)) continue;
-                muted.emplace(r,HitLayer{il2cpp::gchandle_new(r),now+.58f});
-            }
-            UnityEngine::Renderer::set_enabled(r,false);
-            ++count;
-        }
-        static int logged=0;
-        if(count && logged++<4) modloader::info("Genesis", std::format("Replaced {} native impact layers",count));
+    void tint_contact(app::GameObject* go) {
+        if(!go || !il2cpp::unity::is_valid(go) || !app::classes::UnityEngine::GameObject::get_activeInHierarchy(go)) return;
+        auto* root=app::classes::UnityEngine::GameObject::get_transform(go);
+        color_slash(reinterpret_cast<app::Component_1*>(root),"impact",sample.ground);
     }
 
     struct Tint { app::Renderer* instance; app::Color original; app::Color applied; };
@@ -301,6 +273,7 @@ namespace {
     }
     void begin_regen(const char* source,bool queued=false){
         if(regen.phase!=Regen::Idle) return;
+        if(review::running){review::cast=true;review::note("cast");}
         regen.start(queued);
         lastCast=std::format("Last cast    /    {}    /    {}",regen.name(),source);
         modloader::info("Genesis",lastCast);
@@ -314,7 +287,7 @@ namespace {
     // Only change RGB on live Regenerate instances. Preserve the timeline's
     // animated transparency and restore pooled objects when their effect ends.
     app::Color regen_color(){
-        constexpr app::Color hues[]={{1.f,.46f,.23f,1},{1.f,.8f,.14f,1},{.12f,.78f,1.f,1},
+        constexpr app::Color hues[]={{1.38f,.21f,.052f,1},{1.68f,.63f,.055f,1},{.12f,.78f,1.f,1},
                                     {.72f,.22f,1.f,1},{.18f,1.f,.46f,1},{.13f,.83f,1.f,1}};
         return hues[regen.kind];
     }
@@ -382,24 +355,32 @@ namespace {
         int lights=regenLights.apply(go,types::Light::get_class(),expiry);
         if(n+lights) modloader::info("Genesis",std::format("Native {} {} tint: {} renderers {} lights",regen.name(),stage,n,lights));
     }
-    // Only match the active spell's end effect during its native state transition.
-    thread_local app::GameObject* endSource=nullptr;
-    IL2CPP_INTERCEPT(app::GameObject*, InstantiateUtility, InstantiateImmediate_4,app::GameObject* original,
-                     app::Vector3 position,app::Quaternion rotation,app::Object_1* owner,bool record){
-        auto* instance=next::InstantiateUtility::InstantiateImmediate_4(original,position,rotation,owner,record);
-        if(endSource && original==endSource) tint_regenerate(instance,.85f,"release");
-        return instance;
-    }
     void spell_state(app::SeinMeditateSpell* self,SpellState target){
-        auto* saved=endSource;
-        endSource=self->fields.HealEndEffect;
         Native::ChangeState(self,target);
-        endSource=saved;
+        // Vanilla plays the end effect in its healing logic. Our custom recovery
+        // bypasses that logic, so play the same visual once without a second heal.
+        if(target!=SpellState::Heal) return;
+        auto* source=self->fields.HealEndEffect;
+        if(!source || !il2cpp::unity::is_valid(source)) return;
+        auto* effect=app::classes::InstantiateUtility::InstantiateImmediate_4(
+            source,Native::get_EffectPosition(self),{0,0,0,1},reinterpret_cast<app::Object_1*>(self),false);
+        if(!effect || !il2cpp::unity::is_valid(effect)) return;
+        tint_regenerate(effect,1.25f,"release");
+        if(review::running) review::note("release-effect");
     }
     // Use Ori's animation states and their existing effects. Recovery amounts
     // and timing still come from Regen, so vanilla healing cannot stack.
     bool playingRegen=false;
     IL2CPP_INTERCEPT(void, SeinMeditateSpell, UpdateCharacterState,app::SeinMeditateSpell* self){
+        if(review::stockHeal){
+            next::SeinMeditateSpell::UpdateCharacterState(self);
+            if(self->fields.CurrentState==SpellState::Heal && !review::cast){review::cast=true;review::note("cast");}
+            if(self->fields.CurrentState==SpellState::Idle && review::cast && review::stockHeal){
+                review::note("heal-complete");
+                review::stockHeal=false;
+            }
+            return;
+        }
         if(!enabled || !active.equipped("regen")) return next::SeinMeditateSpell::UpdateCharacterState(self);
         auto& f=self->fields;
         auto state=f.CurrentState;
@@ -412,7 +393,7 @@ namespace {
         } else if(!playingRegen){
             return next::SeinMeditateSpell::UpdateCharacterState(self);
         }
-        if(regen.phase==Regen::Idle){
+        if(regen.phase==Regen::Idle && f.CurrentState!=SpellState::Heal){
             spell_state(self,SpellState::Idle);
             playingRegen=false;
             return;
@@ -428,8 +409,13 @@ namespace {
                 auto* go=Unity::Component::get_gameObject(reinterpret_cast<app::Component_1*>(charge));
                 tint_regenerate(go,.35f,"charge");
             }
-            if(regen.phase!=Regen::Casting) spell_state(self,SpellState::Heal);
+            // Match the original charge animation even when the gameplay benefit starts earlier.
+            if(regen.phase!=Regen::Casting && f.m_currentStateTime+f.IdleToChargingDuration>=1.25f){
+                spell_state(self,SpellState::Heal);
+                if(review::running) review::note(std::format("heal-release,{:.3f}",f.HealDuration));
+            }
         } else if(f.CurrentState==SpellState::Heal && f.m_currentStateTime>=f.HealDuration){
+            if(review::running) review::note("heal-complete");
             spell_state(self,SpellState::Idle);
             playingRegen=false;
         }
@@ -475,7 +461,7 @@ namespace {
         auto* menu = app::classes::Game::UI::get_Menu();
         if(!(menu && menu->fields.m_isPaused) && !app::classes::GameController::get_IsSuspended(self))
         {
-            if(active.equipped("regen")) wheel_cast(self);
+            if(active.equipped("regen") && !review::stockHeal) wheel_cast(self);
             tick_regen(app::classes::UnityEngine::Time::get_fixedDeltaTime());
         }
         effects.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime(), menu && menu->fields.m_isPaused);
@@ -493,12 +479,15 @@ namespace {
             return next::Moon::DamageReceiver::ResolveDamage(self, hit);
         auto amount = hit->fields.m_amount;
         hit->fields.m_amount *= static_cast<float>(effects.multiplier(enemy));
+        if(review::running && review::index>=31 && kind==Type::Sword)
+            hit->fields.m_amount=std::min(hit->fields.m_amount,1.f); // Keep the visual test target alive.
         resolving = enemy;
         auto result = next::Moon::DamageReceiver::ResolveDamage(self, hit);
         hit->fields.m_amount = amount;
         if(result.AmountReceived>0) regen.hit();
         if (result.AmountReceived > 0 && kind==Type::Sword) {
             if (sample.move) {
+                if(review::running){++review::hits;review::note("enemy-hit");}
                 sample.hits++;
                 sample.delivered+=result.AmountReceived;
             }
@@ -692,7 +681,7 @@ namespace {
             if(!stock && spawned && spawned!=sample.lastHit && il2cpp::unity::is_valid(spawned)) {
                 sample.lastHit=spawned;
                 if(!sample.hitTinted) impact(il2cpp::unity::get_position(spawned));
-                replace_hit(spawned);
+                tint_contact(spawned);
                 sample.hitTinted=true;
             }
         }
@@ -707,11 +696,11 @@ namespace {
             if(reinterpret_cast<app::MeleeComboMove*>(sample.move)!=self) return;
             if(sample.lastSurface!=self->fields.m_effectSpawnedThisFrame) {
                 sample.lastSurface=self->fields.m_effectSpawnedThisFrame;
-                replace_hit(sample.lastSurface);
+                tint_contact(sample.lastSurface);
             }
             if(sample.lastHit!=self->fields.m_hitEffectSpawnedThisFrame) {
                 sample.lastHit=self->fields.m_hitEffectSpawnedThisFrame;
-                replace_hit(sample.lastHit);
+                tint_contact(sample.lastHit);
             }
             if(sample.groundBurst) return;
             sample.groundBurst=true;
@@ -811,6 +800,8 @@ namespace {
             if(screen.z<=0 || screen.x<0 || screen.x>width || screen.y<0 || screen.y>height) return;
             float x=screen.x,y=height-screen.y-23*s;
             float t=static_cast<float>(seconds);
+            if(review::running && !review::marks){++review::marks;review::note("mark,"+kind);}
+            if(review::running && ready && !review::sealReady){review::sealReady=true;review::note("seal-ready");}
             bool seal=kind=="radiant",fire=kind=="ember";
             Color hue=fire?Color{1,.19f,.025f,1}:seal?Color{1,.72f,.04f,1}:Color{.69f,.24f,1,1};
             float fade=seal?1.f:std::clamp((4-t)*3,0.f,1.f);
@@ -855,40 +846,6 @@ namespace {
         });
     }
 
-    // Sample the blade in world space. Reproject the last 115 ms to follow camera motion.
-    struct SweepPoint {app::Vector3 tip; float time;};
-    std::array<SweepPoint,32> sweep{};
-    unsigned head=0;
-    void sweep_color(app::Camera* camera,app::Vector3 base,app::Vector3 tip,float height) {
-        float now=U::Time::get_time(),s=height/1080.f;
-        bool sun=active.affinity=="radiant";
-        Color c=sun?Color{1,.63f,.015f,1}:active.affinity=="ember"?Color{1,.18f,.035f,1}:Color{.66f,.22f,1,1};
-        if(!head || now>sweep[(head-1)%32].time) {
-            tip.x+=(tip.x-base.x)*.22f;
-            tip.y+=(tip.y-base.y)*.22f;
-            sweep[head++%32]={tip,now};
-        }
-        if(!head) return;
-        auto prev=U::Camera::WorldToScreenPoint_2(camera,sweep[(head-1)%32].tip);
-        for(unsigned i=1;i<std::min(head,32u);i++) {
-            auto& point=sweep[(head-i-1)%32];
-            float age=(now-point.time)/.115f;
-            if(age>=1 || age<0) break;
-            auto q=U::Camera::WorldToScreenPoint_2(camera,point.tip);
-            float len=std::hypot(q.x-prev.x,q.y-prev.y);
-            if(q.z<=0 || prev.z<=0 || len>height*.18f) break;
-            int steps=std::clamp(int(std::ceil(len/(5*s))),1,32);
-            for(int j=0;j<steps;j++) {
-                float f=float(j)/steps;
-                float x=prev.x+(q.x-prev.x)*f,y=height-prev.y-(q.y-prev.y)*f;
-                float a=(1-age)*std::min(1.f,len/(5*s*steps));
-                float w=s*(sun?52:41)*(1-.55f*age);
-                glow(x,y,w,w,c,a*.25f);
-                glow(x,y,w*.36f,w*.36f,sun?Color{1,.88f,.28f,1}:tone(),a*.59f);
-            }
-            prev=q;
-        }
-    }
     void blade(app::Camera* camera,app::MeleeWeaponSword* sword,float height) {
         auto* stick=sword->fields.WeaponCollider;
         if(!stick || !stick->fields.WeaponBase || !stick->fields.WeaponTop) return;
@@ -906,7 +863,6 @@ namespace {
         float s=height/1080.f;
         Color col=tone();
         if(!stock) {
-            sweep_color(camera,base,tip,height);
             // The native renderer supplies the sharp core. Keep the halo translucent
             // and continuous at different zoom levels and resolutions.
             int steps=std::clamp(static_cast<int>(std::ceil(len/(4*s))),8,64);
@@ -1032,6 +988,7 @@ namespace {
             auto path = modloader::base_path() / std::format("Genesis-{}-{}.png", stock?"stock":active.affinity, U::Time::get_frameCount());
             U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
         }
+    #include "ReviewRun.inl"
     #include "PracticeMenu.inl"
     IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
         next::GameController::Update(self);
@@ -1044,6 +1001,10 @@ namespace {
         last=now;
         if(!frozen) elapsed+=dt;
         practice.advance(dt,frozen);
+        if(review::playing()){
+            review::run(self);
+            return;
+        }
         menu_update();
         if(!inWorld){grantOnResume=queuedCast=false;return;}
         auto* menu=app::classes::Game::UI::get_Menu();
@@ -1085,13 +1046,13 @@ namespace {
 void draw_genesis(bool title) {
     if(!enabled) return;
     inWorld = !title;
+    if(title) review::title();
     auto old=U::GUI::get_color();
     const float width=static_cast<float>(U::Screen::get_width());
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
     if(title){placed=false;playingRegen=false;regen.reset();wheelHeld=regenHeld=false;}
     if(tints.empty()) touched=false;
-    if(stock || tints.empty() || title) head=0;
     if(!title && (regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
         auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
         auto* camera=current && il2cpp::unity::is_valid(current) ? app::classes::GameplayCamera::get_Camera(current) : U::Camera::get_main();
@@ -1138,7 +1099,13 @@ void draw_genesis(bool title) {
             float age=U::Time::get_unscaledTime()-hit.start;
             if(age<0 || age>.54f) continue;
             auto p=U::Camera::WorldToScreenPoint_2(camera,hit.point);
-            if(p.z>0) burst(p.x,height-p.y,age,hit.color,height/1080.f);
+            // Keep the native impact timing and shape. A low-intensity wash
+            // offsets the cool bloom in the original shader without a second burst.
+            if(p.z>0){
+                float scale=height/1080.f;
+                float fade=std::max(0.f,1.f-age/.29f);
+                glow(p.x,height-p.y,186*scale,146*scale,hit.color,.44f*fade*fade);
+            }
         }
     }
     if(captureAt>=0 && U::Time::get_unscaledTime()>=captureAt) {
@@ -1146,6 +1113,14 @@ void draw_genesis(bool title) {
         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
         captureAt=-1;
     }
-    if(!title) draw_debug(width,height);
+    if(!title && !review::playing()) draw_debug(width,height);
+    if(review::running && review::index<int(review::takes.size())){
+        auto take=review::takes[review::index];
+        rect(16,16,430,36,{.01f,.03f,.06f,.82f});
+        label(27,22,std::format("{:02} / 35    {}    {}    {}    {:.2f}s",review::index+1,
+            take.recovery==-1?"Original":take.recovery>=0?regen.name():stock?"Original":active.affinity,
+            take.enemy?"Enemy":take.recovery!=-2?"Regenerate":take.air?"Air":"Ground",
+            take.strikes?std::to_string(take.strikes)+" hits":"",U::Time::get_unscaledTime()-review::origin));
+    }
     U::GUI::set_color(old);
 }

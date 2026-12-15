@@ -37,3 +37,11 @@ The debugger includes two simulated targets, a timer toggle, the training orb, a
 ## Browser practice build
 
 Open [Genesis.html](Genesis.html) locally to try loadouts, attacks, talent allocation and a hidden discovery. See [the implementation ledger](docs/Progress.md) for verified scope, experimental launch instructions, open risks and remaining design work. The native practice DLL is separate from the default build.
+
+## ShadowPlay move review
+
+Close Ori and stop any manual recording first. Leave Steam and the NVIDIA overlay running. Double-click `Expansion\Review.cmd`. The launcher checks the configured Alt+F9 shortcut and uses the existing capture and audio settings. It needs ffprobe on PATH. Leave the game in front and avoid controller input. Escape stops the test. Allow the console to finish writing the report before closing it.
+
+Each run copies practice slot 2 into its own slot 1 and checks the source hash after recording. Use `Review.cmd -Slot 0` for practice slot 1. The original ShadowPlay file stays in Videos. Open `build\phase1\runtime\review-...\review.html` beside its MP4. Select a row to loop the take with the original on the right. Adjust the time offset if the clock differs from the video. The report uses one-based take numbers. Raw timeline events are zero-based.
+
+The 35 takes cover single, three and five sword inputs on the ground and in the air for Original, Ember, Radiant and Umbral, then original Regenerate and six practice modes, then four live enemy trials. Five airborne inputs use a double jump. The tester records actual ground and air swing counts and requires a heal completion event. It caps direct sword hits at one damage during enemy trials so a target can survive the seal delay. Enemy availability and camera framing depend on the copied checkpoint. A missing mark, missed hit or missing Radiant ready pulse needs another take. Use `Review.cmd -Retry` to replay the four long aerial takes, heals and enemy checks. Observed events still need visual review.
