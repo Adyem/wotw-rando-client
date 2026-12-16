@@ -59,7 +59,7 @@ inline std::string apply(Build& active, const Build& draft, const Access& now, c
 // One record per enemy, including enemies with multiple damage receivers.
 template<class Enemy>
 class Effects {
-    struct Mark { std::string kind; double time; double payoff=0; double duration=4; };
+    struct Mark { std::string kind; double time; double payoff=0; double duration=4; double headStart=0; };
     std::unordered_map<Enemy, Mark> marks;
     std::unordered_map<Enemy,double> sentry;
     double clock = 0;
@@ -73,6 +73,10 @@ public:
         });
     }
     bool marked(Enemy id)const{return marks.contains(id);}
+    double remaining(Enemy id)const{
+        auto i=marks.find(id);
+        return i==marks.end()?0.:std::max(0.,i->second.duration-(clock-i->second.time));
+    }
     bool empty() const { return marks.empty(); }
     template<class Visitor> void visit(Visitor visitor) const {
         for(const auto& [id,mark]:marks)
@@ -93,11 +97,18 @@ public:
         if (age >= it->second.duration) return 1;
         return it->second.kind == "ember" ? 1.25 : .75;
     }
-    void hit(Enemy id,Weapon w,Affinity element,bool linger=false){
-        if(ready(id)){forget(id);return;}
+    bool hammerBurst(Enemy id)const{return ready(id) && multiplier(id)==2.5;}
+    // Called only for accepted damage. Area hits can consume a seal without
+    // applying a second copy of their source weapon's on-hit effect.
+    bool resolveSeal(Enemy id){
         auto current=marks.find(id);
-
-        if(current!=marks.end() && current->second.kind=="radiant") current->second.time=clock;
+        if(current==marks.end() || current->second.kind!="radiant")return false;
+        if(ready(id)){forget(id);return true;}
+        current->second.time=clock-current->second.headStart;
+        return false;
+    }
+    void hit(Enemy id,Weapon w,Affinity element,bool linger=false){
+        if(resolveSeal(id))return;
         if(w==Weapon::Sentry && element==Ember && !sentry.erase(id)){sentry[id]=clock;return;}
         switch(element){
             case Ember: marks[id]={"ember",clock};break;
@@ -106,7 +117,7 @@ public:
             default: return;
         }
         if(linger){
-            if(element==Radiant)marks[id].time-=.35;
+            if(element==Radiant){marks[id].headStart=.35;marks[id].time-=.35;}
             else marks[id].duration=5;
         }
     }

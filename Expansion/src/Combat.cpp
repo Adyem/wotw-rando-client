@@ -675,9 +675,14 @@ namespace {
         if(review::sentryCheck && review::running && hit)
             review::note(std::format("resolve,{},enemy={},amount={:.2f}",int(hit->fields.m_damageType),enemy!=nullptr,hit->fields.m_amount));
         if(enemy && hit && fieldDamage.contains(hit->fields.ID)){
+            const bool burst=effects.hammerBurst(enemy);
+            const auto center=burst?enemy_center(self):app::Vector3{};
             auto result=next::Moon::DamageReceiver::ResolveDamage(self,hit);
             if(review::running)review::note(std::format("field-damage,{:.2f}",result.AmountReceived));
-            if(result.AmountReceived>0 && effects.ready(enemy)){effects.forget(enemy);seals.erase(enemy);}
+            if(result.AmountReceived>0){
+                if(effects.resolveSeal(enemy))seals.erase(enemy);
+                if(burst && sealBursts.size()<48)sealBursts.emplace_back(center,enemy);
+            }
             return result;
         }
         if (!enabled || resolving || !enemy || !hit || !(hit->fields.m_amount > 0))
@@ -698,7 +703,7 @@ namespace {
         auto* arrow=weapon==Weapon::Arc?arrow_rule(hit,charged):nullptr;
         if(arrow && (!arrow->charged || (arrow->hit && element!=Affinity::Radiant)))element=Affinity::Original;
         auto at=enemy_center(self);
-        bool hammerSeal=effects.ready(enemy) && effects.multiplier(enemy)==2.5;
+        bool hammerSeal=effects.hammerBurst(enemy);
         hit->fields.m_amount *= static_cast<float>(effects.multiplier(enemy)*arsenal.damage(weapon));
         int tree=int(weapon);
         bool boundWeapon=talent_bound(tree);
@@ -1123,7 +1128,7 @@ namespace {
             if(review::running && ready && !review::sealReady){review::sealReady=true;review::note("seal-ready");}
             bool seal=kind=="radiant",fire=kind=="ember";
             Color hue=kind=="frost"?Color{.45f,.92f,1,1}:fire?Color{1,.19f,.025f,1}:seal?Color{1,.72f,.04f,1}:Color{.69f,.24f,1,1};
-            float fade=seal?1.f:std::clamp((4-t)*3,0.f,1.f);
+            float fade=seal?1.f:std::clamp(float(effects.remaining(key))*3,0.f,1.f);
             if(seal){
                 float rx=36*s,ry=32*s;
                 if(auto i=seals.find(key);i!=seals.end()){

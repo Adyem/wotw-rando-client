@@ -3,6 +3,9 @@
     }
     using Field=genesis::Field;
     std::vector<Field> fields;
+    // A hit can break a hammer seal while tick_fields is iterating the vector.
+    // Emit secondary bursts after the current pass so no iterator is invalidated.
+    std::vector<std::pair<app::Vector3,const void*>> sealBursts;
     std::unordered_map<int,float> fieldDamage;
     bool hammerTempo=false,hammerPlaced=false;
     float sentryIce=0,spikeTime=-1;
@@ -39,7 +42,7 @@
     float refreshTargets=0;
     void clear_fields(){
         fieldTargets.clear();refreshTargets=0;fieldDamage.clear();
-        fields.clear();arrows.clear();slows.clear();sentryIce=0;spikeTime=-1;
+        fields.clear();sealBursts.clear();arrows.clear();slows.clear();sentryIce=0;spikeTime=-1;
     }
     app::Vector3 enemy_center(app::DamageReceiver* receiver){
         auto* col=app::classes::Moon::DamageReceiver::get_Collider(receiver);
@@ -145,7 +148,7 @@
         std::erase_if(arrows,[now](auto& it){return it.second.expires<=now;});
         sentryIce=std::max(0.f,sentryIce-dt);
         tick_chill(dt);
-        if(fields.empty())return;
+        if(fields.empty() && sealBursts.empty())return;
         auto* p=regen_player();if(!p){clear_fields();return;}
         auto player=SeinCharacter::get_Position(p);
 
@@ -183,6 +186,9 @@
             }
         }
         std::erase_if(fields,[](auto& f){return f.expired();});
+        for(auto& [center,enemy]:sealBursts)
+            emit_field(Weapon::Hammer,Affinity::Radiant,center,{},enemy);
+        sealBursts.clear();
     }
     struct HammerClock{app::MoonTimeline* timeline;float base,applied;};
     std::vector<HammerClock> hammerClocks;

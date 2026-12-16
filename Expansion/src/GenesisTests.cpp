@@ -343,6 +343,22 @@ int main(int argc, char** argv) {
     hammer.hit(1,Weapon::Hammer,Radiant);hammer.advance(2,false);hammer.hit(1,Weapon::Edge,Original);
     hammer.advance(2,false);CHECK(!hammer.ready(1));hammer.advance(1,false);CHECK(hammer.multiplier(1)==2.5);
     hammer.hit(1,Weapon::Edge,Original);CHECK(hammer.empty());
+    for(auto weapon:{Weapon::Hammer,Weapon::Edge,Weapon::Arc}){
+        Effects<int> marks;
+        marks.hit(7,weapon,Radiant,true);
+        marks.advance(2.6,false);
+        CHECK(!marks.resolveSeal(7));
+        marks.advance(2.6,false);
+        CHECK(!marks.ready(7) && !marks.hammerBurst(7));
+        marks.advance(.05,false);
+        CHECK(marks.ready(7) && marks.hammerBurst(7)==(weapon==Weapon::Hammer));
+        CHECK(marks.resolveSeal(7) && !marks.resolveSeal(7) && marks.empty());
+        marks.hit(7,weapon,Ember,true);
+        marks.advance(4.5,false);
+        CHECK(!marks.resolveSeal(7) && marks.remaining(7)>.49 && marks.multiplier(7)==1.25);
+        marks.advance(.5,false);
+        CHECK(marks.remaining(7)==0 && marks.empty());
+    }
     auto ice=Field::make(Weapon::Arc,Frost,0,0,0,1,0,true);
     CHECK(ice.chillDuration()==2.5f && ice.delay==Field::make(Weapon::Arc,Frost,0,0,0).delay);
     auto breeze=Field::make(Weapon::Edge,Wind,0,0,0,1,0,true);
