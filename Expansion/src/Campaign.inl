@@ -91,14 +91,20 @@
         }
         unsigned k=pending;pending=0;
         if(switchPrompt){
-            if(k&Back){close();campaignSlot=worldSlot;return;}
+            if(k&Back){
+                if(standardStart){standardStart=switchPrompt=false;campaignHint.clear();}
+                else{close();campaignSlot=worldSlot;}
+                return;
+            }
             if(!(k&Accept) || launchingWorld)return;
             if(!std::getenv("GENESIS_HANDOFF") || review::requested){
                 campaignHint="Reopen Launch.cmd to change campaigns.";return;
             }
             if(campaignSlot<0 || campaignSlot>9){campaignHint="Unavailable slot.";return;}
             std::ofstream out(modloader::base_path()/"next-world.txt");
-            out<<"return:"<<campaignSlot;out.close();
+            if(standardStart)out<<"standard:"<<campaignSlot<<":"<<c.difficulty<<int(c.talents)<<int(c.elements);
+            else out<<"return:"<<campaignSlot;
+            out.close();
             if(!out){campaignHint="Could not request restart.";return;}
             launchingWorld=true;
             campaignHint="Returning to your campaigns...";
@@ -267,7 +273,7 @@
                     }catch(...){campaignHint="Could not stage generated world.";}
                     return;
                 }
-                if(sharedWorld()){switchPrompt=true;campaignHint="Standard games use the main save list.";return;}
+                if(sharedWorld()){standardStart=switchPrompt=true;campaignHint="Standard games use the main save list.";return;}
                 auto* sequence=U::GameObject::Find(il2cpp::string_new("startGameSequence"));
                 auto* action=sequence?il2cpp::unity::get_component<app::ActionSequence>(sequence,types::ActionSequence::get_class()):nullptr;
                 if(!action){campaignHint="Start sequence unavailable. Please retry.";return;}

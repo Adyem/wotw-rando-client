@@ -15,12 +15,12 @@
         label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
         filament(65,91,900,cyan);leaf(515,91,cyan,.9f);
         if(switchPrompt){
-            label(83,159,"This seed uses a separate save list.",gold);
-            label(83,212,"Restart Ori to check the selected slot.",white);
+            label(83,159,standardStart?"Start a standard game":"This slot contains a standard save.",gold);
+            label(83,212,"Ori must restart to turn off the randomizer.",white);
             label(83,250,"Existing campaigns stay in their own slots.",dim);
-            label(83,314,"Empty slots open New Game setup.",cyan);
+            label(83,314,standardStart?"Your choices carry over to the Start button.":"Your standard save will be highlighted.",cyan);
             label(83,426,campaignHint,gold);
-            label(83,591,"A   Restart and check slot       B   Stay here",white);
+            label(83,591,"A   Restart in standard mode       B   Back",white);
         }else if(seedEditor.open){
             auto& e=seedEditor;
             if(auto* ev=U::Event::get_current();ev && U::Event::get_type(ev)==app::EventType__Enum::KeyDown){

@@ -34,7 +34,7 @@
 #include <Modloader/app/methods/GameWorld.h>
 #include <Modloader/app/methods/SeinLevel.h>
 #include <Modloader/app/methods/MenuScreenManager.h>
-#include "Talents.h"
+#include "Progress.h"
 #include <Modloader/app/methods/PlayerSpiritShards.h>
 #include <Modloader/app/methods/SeinSpiritMagnet.h>
 #include <Modloader/app/methods/SeinDoubleJump.h>

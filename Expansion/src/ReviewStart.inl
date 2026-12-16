@@ -36,7 +36,7 @@
     bool legacyRewards=false,fangReward=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1,returnSlot=-1;
-    bool switchPrompt=false;
+    bool switchPrompt=false,standardStart=false;
     bool sharedWorld(){return std::getenv("GENESIS_SHARED_WORLD")!=nullptr;}
     auto campaignRoot(){
         auto base=std::filesystem::weakly_canonical(modloader::base_path());
@@ -106,7 +106,7 @@
             if(!worldClient && !requested && std::getenv("GENESIS_HANDOFF")){
                 if(auto* value=std::getenv("GENESIS_RETURN_SLOT"))returnSlot=genesis::parseReturnSlot(value);
             }
-            if(worldClient && std::filesystem::exists(modloader::base_path()/"campaign.json")){
+            if(worldClient && !std::getenv("GENESIS_LOBBY") && std::filesystem::exists(modloader::base_path()/"campaign.json")){
                 try{
                     auto data=genesis::Json::parse(std::ifstream(modloader::base_path()/"campaign.json"));
                     fangReward=data.value("rewardVersion",1)>=3;
@@ -162,6 +162,7 @@
             if(worldBoot || !enabled || !slot || SaveSlotUI::get_HasSave(slot) ||
                Grdk::Wrapper::get_InitializedOk() || SaveSlotsUI::get_IsCopying(self))return;
             setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;
+            standardStart=false;
             switchPrompt=campaignOpen=campaignFresh=true;
             campaignHint.clear();
             return;
@@ -283,7 +284,21 @@
         if(returnSlot>=0){
             // A standard save hidden in the other runtime must never be treated as an empty slot.
             returnSlot=-1;
-            if(!SaveSlotUI::get_HasSave(slot))SaveSlotsUI::EmptySaveSlotSelected(self);
+            if(!SaveSlotUI::get_HasSave(slot)){
+                SaveSlotsUI::EmptySaveSlotSelected(self);
+                if(campaignOpen && !resumeWorld && !switchPrompt){
+                    if(auto* value=std::getenv("GENESIS_STANDARD_OPTIONS")){
+                        std::string_view options(value);
+                        if(options.size()==3 && options[0]>='0' && options[0]<='2' &&
+                           options.substr(1).find_first_not_of("01")==std::string_view::npos){
+                            campaign.difficulty=options[0]-'0';
+                            campaign.talents=options[1]=='1';campaign.elements=options[2]=='1';
+                            campaign.shuffle=false;campaign.row=7;
+                            campaignHint="Standard settings restored. A to start.";
+                        }
+                    }
+                }
+            }
             return;
         }
         if(worldBoot){

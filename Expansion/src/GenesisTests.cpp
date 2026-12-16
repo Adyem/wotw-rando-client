@@ -4,7 +4,7 @@
 #include <thread>
 #include "Campaign.h"
 #include "Forge.h"
-#include "Talents.h"
+#include "Progress.h"
 #include "Genesis.h"
 #include "ReviewPlan.h"
 #include "Regen.h"
@@ -15,6 +15,21 @@ using namespace genesis;
 #define CHECK(test) do { if (!(test)) { std::cerr << "Failed at " << __LINE__ << ": " #test << '\n'; return 1; } } while (false)
 
 int main(int argc, char** argv) {
+    if(argc==3 && std::string(argv[1])=="--check-save"){
+        auto data=Json::parse(std::ifstream(argv[2]));
+        Talents t;Forge f;SeedValue seed;
+        CHECK(decodeProgress(data,t,f,seed));
+        auto snapshot=encodeProgress(t,f,seed);
+        if(t.shrines.empty())t.shrines.insert("test-only");
+        for(size_t n=0;n<=t.shrines.size();n++)CHECK(t.nextBuild() && t.valid());
+        t.shrines.erase("test-only");
+        CHECK(snapshot==encodeProgress(t,f,seed));
+        Talents restored;Forge gear;SeedValue copy;
+        CHECK(decodeProgress(Json::parse(snapshot.dump()),restored,gear,copy));
+        CHECK(snapshot==encodeProgress(restored,gear,copy));
+        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 6\n";
+        return 0;
+    }
     if(argc==2 && std::string(argv[1])=="--seed-test"){
         Campaign c;c.shuffle=true;c.seed=12345;
         std::set<std::string> valid;
@@ -227,6 +242,23 @@ int main(int argc, char** argv) {
         std::string tip=talent.tip;
         CHECK(std::count(tip.begin(),tip.end(),'\n')<=1);
         if(i==6 && n>=12)CHECK(tip.find("damage")!=std::string::npos && tip.find("2s")!=std::string::npos);
+    }
+    {
+        Talents old;Forge gear;SeedValue seed;
+        old.enabled=true;old.shrines={"arena"};old.discoveries={"1","2","3"};
+        old.pickups={8,18}; old.selected[7]=2; old.selected[6]=17;
+        old.builds[1][4]=17;
+        auto legacy=encodeProgress(old,gear,seed);
+        legacy["schema"]=5;
+        legacy["trees"].get_ref<Json::array_t&>().resize(8);
+        for(auto& row:legacy["builds"])row.get_ref<Json::array_t&>().resize(7);
+        Talents migrated;
+        CHECK(decodeProgress(legacy,migrated,gear,seed));
+        CHECK(migrated.selected==old.selected && migrated.builds==old.builds);
+        CHECK(migrated.nextBuild() && migrated.has(4,4) && migrated.has(7,1) && migrated.unspent()==0);
+        auto before=encodeProgress(migrated,gear,seed);
+        legacy["builds"][1].erase(0);
+        CHECK(!decodeProgress(legacy,migrated,gear,seed) && before==encodeProgress(migrated,gear,seed));
     }
     TreeSelector selector;
     CHECK(selector.move(0,-1)==12 && selector.move(12,1)==0);

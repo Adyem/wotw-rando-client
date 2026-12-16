@@ -1,4 +1,4 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$LoaderOnly, [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$StandardOnly, [switch]$LoaderOnly, [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
 $ErrorActionPreference='Stop'
 # Ordinary launches and controller reviews share the same campaign-enabled DLL.
 if($LoaderOnly -and ($PracticeBuild -or $World -or $CampaignLauncher -or $ReviewId)){throw 'LoaderOnly cannot start a campaign or review.'}
@@ -7,6 +7,12 @@ if(!$LoaderOnly -and !$CheckStartup){
     if(!$World -and !$ReviewId){$CampaignLauncher=$true}
 }
 $returnSlot=$null
+$standardOptions=$null
+$preload=$CampaignLauncher -and !$ReviewId -and !$World -and !$StandardOnly -and !$CheckStartup
+if($preload -and (!(Test-Path "$env:LOCALAPPDATA\Programs\Ori and the Will of the Wisps Randomizer\randomizer\Randomizer.dll") -or !(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py"))){
+    Write-Warning 'Randomizer unavailable. Starting in standard mode.'
+    $preload=$false
+}
 # Run one process at a time. The randomized client and the campaign list use separate save roots.
 while($true){
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
@@ -29,9 +35,12 @@ if ($PracticeBuild) {
     $sourceRuntime = $runtime
     if($ReviewId -and $ReviewId -notmatch '^review-[0-9-]+$'){throw 'Invalid review folder'}
     $runtime = Join-Path $sourceRuntime $(if($ReviewId){$ReviewId}else{'Practice'})
-    if($World -and (!$ReviewId -or $ReviewCapture)){
-        if($World -notmatch '^[0-9]$'){throw 'Invalid campaign slot'}
-        $World=Join-Path $runtime "Worlds\$World"
+    if($preload -or ($World -and (!$ReviewId -or $ReviewCapture))){
+        if(!$preload){
+            if($World -notmatch '^[0-9]$'){throw 'Invalid campaign slot'}
+            $World=Join-Path $runtime "Worlds\$World"
+            if(!(Test-Path "$World\campaign.json")){throw 'Missing campaign settings'}
+        }
         if($ReviewId){$runtime=$World}
         else{
             foreach($n in 0..9){
@@ -47,7 +56,6 @@ if ($PracticeBuild) {
                 if(Test-Path "$runtime\$name"){Rename-Item -LiteralPath "$runtime\$name" -NewName ("old-"+[guid]::NewGuid()+".txt")}
             }
         }
-        if(!(Test-Path "$World\campaign.json")){throw 'Missing campaign settings'}
     }
     if (!(Test-Path -LiteralPath $runtime)) {New-Item -ItemType Directory -Path $runtime | Out-Null}
     if ((Get-Item -LiteralPath $runtime).LinkType) {throw 'Expected local practice directory'}
@@ -56,7 +64,7 @@ if ($PracticeBuild) {
     }
     Copy-Item -LiteralPath "$sourceRuntime\GenesisPractice.dll" -Destination "$runtime\Expansion.dll"
 }
-if($World){
+if($preload -or $World){
     if($ReviewCapture -and $ReviewId){
         Set-Content "$runtime\review.flag" $ReviewId
         Set-Content "$runtime\world.flag" 'test'
@@ -64,7 +72,7 @@ if($World){
     if(!$PracticeBuild){throw 'World requires the campaign runtime'}
     if(!(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py")){throw 'Install pyzmq as described in README before starting a randomized world.'}
     $python=(Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
-    & "$PSScriptRoot\StageWorld.ps1" -Runtime $runtime -World $World
+    & "$PSScriptRoot\StageWorld.ps1" -Runtime $runtime -World $World -Preload:$preload
 }
 $saves=Join-Path $runtime 'SandboxSaves'
 if (!(Test-Path -LiteralPath $saves)) {New-Item -ItemType Directory -Path $saves | Out-Null}
@@ -96,23 +104,29 @@ if ($PrepareOnly) {
 $oldPractice = $env:GENESIS_PRACTICE
 $previous = $env:GENESIS_CHECK_STARTUP
 $oldReturn=$env:GENESIS_RETURN_SLOT
+$oldPreload=$env:GENESIS_LOBBY
+$oldOptions=$env:GENESIS_STANDARD_OPTIONS
 $oldWorld=$env:GENESIS_WORLD
 $oldShared=$env:GENESIS_SHARED_WORLD
 $oldHandoff=$env:GENESIS_HANDOFF
 $request=Join-Path $runtime 'next-world.txt'
 if($CampaignLauncher -and (Test-Path -LiteralPath $request)){Rename-Item -LiteralPath $request -NewName ("old-request-"+[guid]::NewGuid()+".txt")}
 try {
+    $env:GENESIS_LOBBY=if($preload){'1'}else{$null}
+    $env:GENESIS_STANDARD_OPTIONS=$standardOptions
     $env:GENESIS_RETURN_SLOT=$returnSlot
     $env:GENESIS_HANDOFF=if($CampaignLauncher){'1'}else{$null}
-    $env:GENESIS_SHARED_WORLD=if($World -and !$ReviewId){'1'}else{$null}
-    $env:GENESIS_WORLD=if($World){'1'}else{$null}
+    $env:GENESIS_SHARED_WORLD=if(($preload -or $World) -and !$ReviewId){'1'}else{$null}
+    $env:GENESIS_WORLD=if($preload -or $World){'1'}else{$null}
     $env:GENESIS_PRACTICE = if ($PracticeBuild) {'1'} else {$null}
     if ($CheckStartup) { $env:GENESIS_CHECK_STARTUP='1' } else { $env:GENESIS_CHECK_STARTUP=$null }
     $process = Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru
-    if($World){
+    if($preload -or $World){
         $receiver=Start-Process -FilePath $python -WindowStyle Hidden -ArgumentList ('-I "'+$PSScriptRoot+'\WorldEvents.py" '+$process.Id+' 0 "'+$runtime+'"') -PassThru -RedirectStandardOutput "$runtime\events.log" -RedirectStandardError "$runtime\events-error.log"
     }
 } finally {
+    $env:GENESIS_LOBBY=$oldPreload
+    $env:GENESIS_STANDARD_OPTIONS=$oldOptions
     $env:GENESIS_RETURN_SLOT=$oldReturn
     $env:GENESIS_HANDOFF=$oldHandoff
     $env:GENESIS_SHARED_WORLD=$oldShared
@@ -124,8 +138,10 @@ if($ReviewCapture -and $ReviewId){& $ReviewCapture $process $runtime}
 else{$process | Select-Object Id,ProcessName}
 if($CampaignLauncher){
     $process.WaitForExit()
-    $route=& "$PSScriptRoot\CampaignRoute.ps1" -Runtime $runtime -FromWorld:([bool]$World) -Review:([bool]$ReviewId)
+    $route=& "$PSScriptRoot\CampaignRoute.ps1" -Runtime $runtime -FromWorld:($preload -or [bool]$World) -Review:([bool]$ReviewId)
     if(!$route){return}
+    $preload=$false
+    $standardOptions=$route.Options
     $World=$route.World
     $returnSlot=$route.ReturnSlot
     if($ReviewId){$CampaignLauncher=$false}
