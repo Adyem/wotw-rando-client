@@ -7,12 +7,14 @@
 #include <Modloader/app/methods/UnityEngine/GUI.h>
 #include <Modloader/modloader.h>
 #include <fstream>
+#include "WorldSlot.h"
 #include <chrono>
 #include <cstdlib>
 #include <Modloader/app/methods/UnityEngine/Application.h>
 
 #ifdef GENESIS_PANEL
 void draw_genesis(bool title);
+void genesis_title_entered();
 #endif
 namespace {
     bool gui_registered = false;
@@ -32,8 +34,10 @@ namespace {
     IL2CPP_INTERCEPT(void, SaveFileInfo, ctor, app::SaveFileInfo* self, app::String* folder,
                      app::String* name, int32_t slot, int32_t backup) {
         auto directory = modloader::base_path() / "SandboxSaves";
-        if(slot>=0 && slot<10 && std::getenv("GENESIS_SHARED_WORLD"))
-            directory=std::filesystem::weakly_canonical(modloader::base_path()).parent_path()/"Worlds"/std::to_string(slot)/"SandboxSaves";
+        if(slot>=0 && slot<10 && std::getenv("GENESIS_SHARED_WORLD")){
+            auto root=std::filesystem::weakly_canonical(modloader::base_path()).parent_path();
+            directory=genesis::useStandardFolder(root,slot)?root/"SandboxSaves":root/"Worlds"/std::to_string(slot)/"SandboxSaves";
+        }
         auto path = il2cpp::string_new(directory.wstring() + L"\\");
         next::SaveFileInfo::ctor(self, path, name, slot, backup);
         static bool checked = false;
@@ -48,6 +52,10 @@ namespace {
     bool reported = false;
     bool title = false;
     IL2CPP_INTERCEPT(void, TitleScreenManager, Start, app::TitleScreenManager* self) {
+        genesis::startingStandard=-1;
+#ifdef GENESIS_PANEL
+        if(genesis::unified())genesis_title_entered();
+#endif
         next::TitleScreenManager::Start(self);
         if (!gui_registered) app::classes::Moon::ImGuiManager::RegisterClient();
         gui_registered = true;

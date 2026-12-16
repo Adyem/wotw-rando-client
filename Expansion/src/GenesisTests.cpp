@@ -5,6 +5,7 @@
 #include "Campaign.h"
 #include "Forge.h"
 #include "LightGrant.h"
+#include "WorldSlot.h"
 #include "Progress.h"
 #include "Genesis.h"
 #include "ReviewPlan.h"
@@ -16,6 +17,32 @@ using namespace genesis;
 #define CHECK(test) do { if (!(test)) { std::cerr << "Failed at " << __LINE__ << ": " #test << '\n'; return 1; } } while (false)
 
 int main(int argc, char** argv) {
+    if(argc==3 && std::string(argv[1])=="--list-worlds"){
+        for(int i=0;i<10;i++)std::cout<<i+1<<"  "<<worldLabel(inspectSlot(argv[2],i))<<"\n";
+        return 0;
+    }
+    {
+        namespace fs=std::filesystem;
+        auto root=fs::temp_directory_path()/std::format("Genesis-slots-{}",std::chrono::steady_clock::now().time_since_epoch().count());
+        CHECK(fs::create_directory(root));
+        auto standard=root/"SandboxSaves";
+        auto random=root/"Worlds"/"4";
+        fs::create_directories(standard);
+        fs::create_directories(random/"SandboxSaves");
+        auto file="saveFile4.uberstate";
+        CHECK(inspectSlot(root,4)==WorldKind::Empty);
+        std::ofstream(standard/file,std::ios::binary).write("\x0c\0\0\0\x2d\0\0\0",8);
+        CHECK(inspectSlot(root,4)==WorldKind::Standard);
+        std::ofstream(random/"SandboxSaves"/file,std::ios::binary).write("\1\0\0\0\1\0\0\0",8);
+        CHECK(inspectSlot(root,4)==WorldKind::Conflict);
+        fs::remove(standard/file);
+        CHECK(inspectSlot(root,4)==WorldKind::Invalid);
+        std::ofstream(random/"campaign.json")<<"{\"slot\":4}";
+        CHECK(inspectSlot(root,4)==WorldKind::Randomized);
+        std::ofstream(random/"SandboxSaves"/file)<<"bad";
+        CHECK(inspectSlot(root,4)==WorldKind::Invalid);
+        fs::remove_all(root);
+    }
     if(argc==3 && std::string(argv[1])=="--check-save"){
         auto data=Json::parse(std::ifstream(argv[2]));
         Talents t;Forge f;SeedValue seed;
@@ -109,6 +136,14 @@ int main(int argc, char** argv) {
             CHECK(review::press(take,take.strikes-1,review::duration(take)-1));
         }else if(i<31) CHECK(take.recovery==i-25);
         else CHECK(take.enemy && take.affinity==i-31);
+    }
+    // Every occupancy pattern, including wraparound and the last free slot.
+    for(int current=0;current<10;current++)for(unsigned mask=0;mask<1024;mask++){
+        auto busy=[&](int slot){return mask&(1u<<slot);};
+        int found=nextFreeSlot(current,busy);
+        if(found<0){CHECK((mask|(1u<<current))==1023);continue;}
+        CHECK(found<10 && found!=current && !busy(found));
+        for(int i=(current+1)%10;i!=found;i=(i+1)%10)CHECK(busy(i));
     }
     for(int slot=0;slot<10;slot++)CHECK(parseReturnSlot(std::to_string(slot))==slot);
     for(auto invalid:{"","-1","/","10","0 ","01","1\n","return:0"})CHECK(parseReturnSlot(invalid)==-1);

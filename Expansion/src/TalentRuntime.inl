@@ -91,7 +91,7 @@
             if(!selectSavedWorld(selectedSlot)){retryAt=now+2;return;}
             retryAt=0;
         }
-        auto folder=sharedWorld()?worldFolder(selectedSlot):modloader::base_path();
+        auto folder=sharedWorld()?(worldClient?worldFolder(selectedSlot):campaignRoot()):modloader::base_path();
         auto path=folder/"SandboxSaves"/std::format("talents-{}-{}-{}-{}-{}.json",
             app::classes::SaveSlotsManager::get_CurrentSlotIndex(),id.A,id.B,id.C,id.D);
         try{

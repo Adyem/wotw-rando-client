@@ -8,6 +8,16 @@ Run `Expansion\build.cmd` from the repository root on this PC. It uses Visual St
 
 ## Running the local development build
 
+### Single-process world preview
+
+Run **WorldPreview.cmd** with Ori closed to try the combined client. Each launch makes a fresh copy of the practice saves in a new review folder. Progress stays in that copy. The preview does not take control of the game or start recording. **Launch.cmd** and **Practice.cmd** still use the previous client while the combined client awaits in-game verification.
+
+The highlighted slot shows Standard, Randomizer or New game. A conflict means that both save folders hold a world at that index. Selection is blocked in this case. A standard game uses native save data and disables the randomizer gameplay rules. Randomized games use their own seed metadata, reward version and client settings. Empty slots still use the combined setup screen.
+
+Build the preview with **build-world.cmd** after the normal expansion build. Use **build-world.cmd compile** for an offline rebuild with installed dependencies. The root manifest no longer requires MIDI. Generated gameplay sources live under build/unified/world-client. Run **WorldPreview.cmd -PrepareOnly** to check copies and runtime DLLs without opening Ori. The two recorded start checks are **Review.cmd -Unified -StandardCheck** and **Review.cmd -Unified -LiveCheck**. Each runs in a separate disposable directory. Also check loading both save types in sequence and returning to the title in the same process.
+
+### Existing launcher
+
 With Steam running and Ori closed, double-click **Launch.cmd** here or run `.\Expansion\Play.ps1` from the checkout root. Select an empty local slot to open **Begin a new journey**. Difficulty, Randomizer, Talent trees and Elemental weapons share this screen. Back returns to the slot list without creating a save. For this build the default Steam path is on C:. The script checks the game files, copies the required executable files into Expansion/play and points oriwotw_Data at the installed game data with a directory junction. Do not edit files through that junction. Use Steam normally for the original game.
 
 **Launch.cmd** and **Practice.cmd** preload the randomizer with an empty seed source. Selecting an empty slot opens the options menu. Starting a new randomized world sends the generated seed to the running client. An occupied randomized slot uses the existing seed and settings. The launcher falls back to standard mode when the client or local event receiver dependency is missing.

@@ -83,6 +83,8 @@
             std::ofstream meta(path);meta<<info.dump(2);meta.close();
             if(!meta){campaignHint="Could not save campaign.";return;}
             if(sharedWorld()){
+                genesis::startingStandard=-1;
+                setWorldRules(true);
                 if(!queueWorld(campaignSlot))campaignHint="Could not load seed. Check slot.";
             }else request_world(campaignSlot);
             return;
@@ -94,6 +96,17 @@
             close();campaignSlot=-1;return;
         }
         unsigned k=pending;pending=0;
+        auto openFreeSlot=[&]{
+            int target=freeCampaignSlot(campaignSlot);
+            if(target<0){campaignHint="All save slots are occupied.";return;}
+            SaveSlotsUI::SetCurrentItemAndScrollNow(setupUI,target);
+            auto* selected=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
+            if(!selected || selected->fields.SaveSlotIndex!=target || SaveSlotUI::get_HasSave(selected)){
+                campaignHint="Please select an empty save slot.";return;
+            }
+            campaignOpen=switchPrompt=false;
+            SaveSlotsUI::EmptySaveSlotSelected(setupUI);
+        };
         if(switchPrompt){
             if(k&Back){
                 if(standardStart){standardStart=switchPrompt=false;campaignHint.clear();}
@@ -144,9 +157,12 @@
             constexpr unsigned launch[]={Down,Accept,Down,Down,Down,Accept,Right,Left,Accept,Down,Down,Accept,Prev,Left,0,Prev,Accept,0,Back,Down,0,Accept};
             if(standardCheck){
                 constexpr unsigned standard[]={Right,Down,Down,Down,Accept,Down,0,Accept};
+                if(genesis::unified() && step==2 && c.shuffle){k=Accept;start+=.45f;}
+                else{
                 if(step>=int(std::size(standard))){review::finish("standard menu failed");return;}
                 if(step==6)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Standard.png").wstring()));
                 k=standard[step++];
+                }
             }else if(generate){
                 if(resumeWorld){
                     if(step==0)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Resume.png").wstring()));
@@ -248,15 +264,7 @@
             if(k&(Up|Down))c.row=c.row==7?6:7;
             if(k&Accept){
                 if(c.row==7){request_world(campaignSlot);return;}
-                int target=freeCampaignSlot(campaignSlot);
-                if(target<0){campaignHint="All save slots are occupied.";return;}
-                SaveSlotsUI::SetCurrentItemAndScrollNow(setupUI,target);
-                auto* selected=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
-                if(!selected || selected->fields.SaveSlotIndex!=target || SaveSlotUI::get_HasSave(selected)){
-                    campaignHint="Please select an empty save slot.";return;
-                }
-                campaignOpen=false;
-                SaveSlotsUI::EmptySaveSlotSelected(setupUI);
+                openFreeSlot();
             }
             return;
         }
@@ -272,6 +280,9 @@
                 if(!slot || slot->fields.SaveSlotIndex!=campaignSlot || SaveSlotUI::get_HasSave(slot))return;
                 if(c.shuffle){
                     auto folder=worldFolder(campaignSlot);
+                    if(genesis::unified() && genesis::inspectSlot(campaignRoot(),campaignSlot)!=genesis::WorldKind::Empty){
+                        campaignHint="Slot changed. Return to your saves.";return;
+                    }
                     if(std::filesystem::exists(folder/"SandboxSaves"/std::format("saveFile{}.uberstate",campaignSlot))){
                         request_world(campaignSlot);return;
                     }
@@ -280,10 +291,19 @@
                     }catch(...){campaignHint="Could not stage generated world.";}
                     return;
                 }
-                if(sharedWorld()){standardStart=switchPrompt=true;campaignHint="Standard games use the main save list.";return;}
+                if(sharedWorld() && !genesis::unified()){standardStart=switchPrompt=true;campaignHint="Standard games use the main save list.";return;}
                 auto* sequence=U::GameObject::Find(il2cpp::string_new("startGameSequence"));
                 auto* action=sequence?il2cpp::unity::get_component<app::ActionSequence>(sequence,types::ActionSequence::get_class()):nullptr;
                 if(!action){campaignHint="Start sequence unavailable. Please retry.";return;}
+                if(genesis::unified()){
+                    if(genesis::inspectSlot(campaignRoot(),campaignSlot)!=genesis::WorldKind::Empty ||
+                       !genesis::applyWorldSettings(modloader::base_path(),campaignRoot())){
+                        campaignHint="Check slot and standard settings.";return;
+                    }
+                    setWorldRules(false);
+                    worldSlot=genesis::startingStandard=campaignSlot;
+                    legacyRewards=fangReward=false;
+                }
                 close();
                 SaveSlotsManager::set_CurrentSlotIndex(campaignSlot);
                 confirmed=true;

@@ -154,7 +154,7 @@
             if(c.talents)label(600,219,"Seeker earns separate exploration points.",dim);
             label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
             label(600,353,resumeWorld?"This slot holds a randomized save.":c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
-            label(600,417,resumeWorld?"New game keeps this save intact.":sharedWorld()?(c.shuffle?"Start loads the seed here.":"Standard games restart Ori."):c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
+            label(600,417,resumeWorld?"New game keeps this save intact.":sharedWorld()?(c.shuffle?"Start loads the seed here.":genesis::unified()?"Standard world. Randomizer off.":"Standard games restart Ori."):c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
             if(c.row==7 && campaignHint.empty() && *c.setupWarning())label(600,467,c.setupWarning(),gold);
             else if(!c.textSeed.empty() && c.shuffle && campaignHint.empty()){
                 label(600,467,c.textSeed.substr(0,16),white);

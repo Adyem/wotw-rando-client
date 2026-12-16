@@ -25,6 +25,10 @@
 #include <chrono>
 #include "Forge.h"
 #include "LightGrant.h"
+#include "WorldSlot.h"
+#ifdef GENESIS_WORLD_CLIENT
+#include "WorldRules.h"
+#endif
 #include <Modloader/app/methods/SeinInventory.h>
 #include <Modloader/app/methods/Moon/uberSerializationWisp/PlayerUberStateInventory.h>
 #include <Modloader/app/methods/SpiritShardsShopScreen.h>
@@ -1536,6 +1540,12 @@ namespace {
     #include "PracticeView.inl"
 }
 
+void genesis_title_entered(){
+    worldSlot=-1;highlightedSlot=-1;
+    legacyRewards=fangReward=false;
+    setWorldRules(true);
+}
+
 void draw_genesis(bool title) {
     if(!enabled) return;
     inWorld = !title;
@@ -1545,6 +1555,18 @@ void draw_genesis(bool title) {
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
     if(title && campaignOpen)draw_campaign(width,height);
+    if(title && !campaignOpen && highlightedSlot>=0 && worldOpened<0 &&
+       app::classes::TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::SaveSlots){
+        auto* style=U::GUISkin::get_label(U::GUI::get_skin());
+        int size=U::GUIStyle::get_fontSize(style);
+        float scale=std::min(width/1030.f,height/680.f);
+        U::GUIStyle::set_fontSize(style,std::max(14,int(17*scale)));
+        float x=width*.5f-157*scale,y=height*.046f;
+        rect(x,y,314*scale,36*scale,{.008f,.035f,.067f,.91f});
+        rect(x,y+35*scale,314*scale,scale,{.25f,.76f,.9f,.8f});
+        label(x+16*scale,y+6*scale,std::format("SAVE  {:02}     /     {}",highlightedSlot+1,genesis::worldLabel(highlightedMode)),{.78f,.95f,1,1});
+        U::GUIStyle::set_fontSize(style,size);
+    }
     if(title && (worldOpened>=0 || transitionEnd>U::Time::get_unscaledTime())){
         rect(0,0,width,height,{.007f,.019f,.05f,1});
         glow(width*.5f,height*.5f,width*.7f,height*.6f,{.025f,.24f,.32f,1},.6f);

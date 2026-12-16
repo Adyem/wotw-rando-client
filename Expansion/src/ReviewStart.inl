@@ -36,7 +36,15 @@
     bool legacyRewards=false,fangReward=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1,returnSlot=-1;
+    void setWorldRules(bool randomized){
+#ifdef GENESIS_WORLD_CLIENT
+        if(genesis::unified())genesis::setRandomizerRules(randomized);
+#endif
+        worldClient=randomized;
+    }
     bool switchPrompt=false,standardStart=false;
+    int highlightedSlot=-1;
+    genesis::WorldKind highlightedMode=genesis::WorldKind::Empty;
     bool sharedWorld(){return std::getenv("GENESIS_SHARED_WORLD")!=nullptr;}
     auto campaignRoot(){
         auto base=std::filesystem::weakly_canonical(modloader::base_path());
@@ -47,11 +55,9 @@
         return std::filesystem::exists(root/"SandboxSaves"/std::format("saveFile{}.uberstate",slot));
     }
     int freeCampaignSlot(int current){
-        for(int i=1;i<10;i++){
-            int slot=(current+i)%10;
-            if(!savedAt(campaignRoot(),slot) && !savedAt(worldFolder(slot),slot))return slot;
-        }
-        return -1;
+        return genesis::nextFreeSlot(current,[](int slot){
+            return savedAt(campaignRoot(),slot) || savedAt(worldFolder(slot),slot);
+        });
     }
     bool navigatingTitle(){return worldBoot || returnSlot>=0;}
     float worldOpened=-1,transitionEnd=-1;
@@ -158,7 +164,11 @@
             return;
         }
         auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
-        if(worldClient && (!sharedWorld() || (slot && savedAt(campaignRoot(),slot->fields.SaveSlotIndex)))){
+        if(genesis::unified() && slot){
+            auto mode=genesis::inspectSlot(campaignRoot(),slot->fields.SaveSlotIndex);
+            if(mode!=genesis::WorldKind::Empty)return;
+        }
+        if(!genesis::unified() && worldClient && (!sharedWorld() || (slot && savedAt(campaignRoot(),slot->fields.SaveSlotIndex)))){
             if(worldBoot || !enabled || !slot || SaveSlotUI::get_HasSave(slot) ||
                Grdk::Wrapper::get_InitializedOk() || SaveSlotsUI::get_IsCopying(self))return;
             setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;
@@ -197,12 +207,26 @@
     bool selectSavedWorld(int id){
         if(!sharedWorld())return true;
         if(id<0 || id>=10)return false;
-        if(id==worldSlot)return true;
+        if(genesis::unified()){
+            auto kind=genesis::inspectSlot(campaignRoot(),id);
+            if(kind==genesis::WorldKind::Standard){
+                if(!worldClient && id==worldSlot)return true;
+                if(!genesis::applyWorldSettings(modloader::base_path(),campaignRoot()))return false;
+                setWorldRules(false);
+                worldSlot=genesis::startingStandard=id;legacyRewards=fangReward=false;
+                modloader::info("Genesis",std::format("Standard save selected in slot {}",id));
+                return true;
+            }
+            if(kind!=genesis::WorldKind::Randomized)return false;
+        }
+        if(id==worldSlot && worldClient)return true;
         try{
             auto folder=worldFolder(id);
             auto data=genesis::Json::parse(std::ifstream(folder/"campaign.json"));
             int version=genesis::worldRewardVersion(data,id);
             if(version && genesis::applyWorldSettings(modloader::base_path(),folder)){
+                genesis::startingStandard=-1;
+                setWorldRules(true);
                 fangReward=version==3;
                 legacyRewards=version==1;
                 worldSlot=id;
@@ -236,6 +260,17 @@
             self->fields.Active && !Grdk::Wrapper::get_InitializedOk() &&
             TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::SaveSlots &&
             !SaveSlotsUI::get_IsCopying(self) && !SaveSlotsUI::get_PromptIsOpen(self);
+        if(sharedWorld() && local){
+            auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
+            int id=slot?slot->fields.SaveSlotIndex:-1;
+            static float refresh=-1;
+            float now=U::Time::get_unscaledTime();
+            if(id!=highlightedSlot || now>=refresh){
+                highlightedSlot=id;
+                highlightedMode=genesis::inspectSlot(campaignRoot(),id);
+                refresh=now+.65f;
+            }
+        }else highlightedSlot=-1;
         const bool wasSelecting=local && SaveSlotsUI::get_SelectingDifficulty(self);
         auto handleSlot=[&]{
             if(local && !wasSelecting && !self->fields.m_isLockedDownloadingSaves){

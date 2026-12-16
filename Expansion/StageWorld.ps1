@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Runtime,[string]$World,[switch]$Preload)
+param([Parameter(Mandatory)][string]$Runtime,[string]$World,[switch]$Preload,[switch]$Unified)
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:LOCALAPPDATA 'Programs\Ori and the Will of the Wisps Randomizer\randomizer'
 if((Get-Content -Raw "$root\client.revision").Trim() -ne '39be8facb50032c96da73d99b735328b0ebab444'){throw 'Unsupported client revision'}
@@ -9,7 +9,8 @@ $seed=Join-Path $World 'world.wotwr'
 if(!(Test-Path -LiteralPath $seed -PathType Leaf)){throw 'Missing generated world'}
 }
 foreach($file in 'Core.dll','Randomizer.dll','seedgen_interop.dll','areas.wotw','loc_data.csv','state_data.csv','VERSION','credits','controller_bindings.json','keyboard_bindings.json'){
-    Copy-Item -LiteralPath "$root\$file" -Destination $Runtime -ErrorAction Stop
+    $bin=if($Unified -and $file -in 'Core.dll','Randomizer.dll'){Join-Path $PSScriptRoot 'build\unified\runtime'}else{$root}
+    Copy-Item -LiteralPath "$bin\$file" -Destination $Runtime -ErrorAction Stop
 }
 foreach($folder in 'assets','headers','world_presets'){
     if(!(Test-Path "$Runtime\$folder")){Copy-Item -Recurse -LiteralPath "$root\$folder" -Destination $Runtime}

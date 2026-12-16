@@ -1,4 +1,4 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$LiveReview,[switch]$StandardOnly, [switch]$LoaderOnly, [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$LiveReview,[switch]$Unified,[switch]$StandardOnly, [switch]$LoaderOnly, [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
 $ErrorActionPreference='Stop'
 # Ordinary launches and controller reviews share the same campaign-enabled DLL.
 if($LoaderOnly -and ($PracticeBuild -or $World -or $CampaignLauncher -or $ReviewId)){throw 'LoaderOnly cannot start a campaign or review.'}
@@ -17,6 +17,7 @@ if($preload -and (!(Test-Path "$env:LOCALAPPDATA\Programs\Ori and the Will of th
     Write-Warning 'Randomizer unavailable. Starting in standard mode.'
     $preload=$false
 }
+if($Unified -and !$preload){throw 'Unified mode requires the local world client and seed generator.'}
 # Run one process at a time. The randomized client and the campaign list use separate save roots.
 while($true){
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
@@ -37,8 +38,15 @@ foreach ($file in 'Modloader.dll','Expansion.dll','winhttp.dll') {
 }
 if ($PracticeBuild) {
     $sourceRuntime = $runtime
+    if($Unified){
+        $sourceRuntime=Join-Path $PSScriptRoot 'build\unified\runtime'
+        foreach($file in 'Modloader.dll','GenesisPractice.dll','Core.dll','Randomizer.dll','winhttp.dll'){
+            if(!(Test-Path "$sourceRuntime\$file" -PathType Leaf)){throw "Run build-world.cmd first. Missing $file"}
+        }
+    }
     if($ReviewId -and $ReviewId -notmatch '^review-[0-9-]+$'){throw 'Invalid review folder'}
-    $runtime = Join-Path $sourceRuntime $(if($ReviewId){$ReviewId}else{'Practice'})
+    # Save roots are independent of which client supplies the binaries.
+    $runtime = Join-Path $runtime $(if($ReviewId){$ReviewId}else{'Practice'})
     if($preload -or ($World -and (!$ReviewId -or $ReviewCapture))){
         if(!$preload){
             if($World -notmatch '^[0-9]$'){throw 'Invalid campaign slot'}
@@ -76,7 +84,7 @@ if($preload -or $World){
     if(!$PracticeBuild){throw 'World requires the campaign runtime'}
     if(!(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py")){throw 'Install pyzmq as described in README before starting a randomized world.'}
     $python=(Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
-    & "$PSScriptRoot\StageWorld.ps1" -Runtime $runtime -World $World -Preload:$preload
+    & "$PSScriptRoot\StageWorld.ps1" -Runtime $runtime -World $World -Preload:$preload -Unified:$Unified
 }
 $saves=Join-Path $runtime 'SandboxSaves'
 if (!(Test-Path -LiteralPath $saves)) {New-Item -ItemType Directory -Path $saves | Out-Null}
@@ -111,11 +119,13 @@ $oldReturn=$env:GENESIS_RETURN_SLOT
 $oldPreload=$env:GENESIS_LOBBY
 $oldOptions=$env:GENESIS_STANDARD_OPTIONS
 $oldWorld=$env:GENESIS_WORLD
+$oldUnified=$env:GENESIS_UNIFIED
 $oldShared=$env:GENESIS_SHARED_WORLD
 $oldHandoff=$env:GENESIS_HANDOFF
 $request=Join-Path $runtime 'next-world.txt'
 if($CampaignLauncher -and (Test-Path -LiteralPath $request)){Rename-Item -LiteralPath $request -NewName ("old-request-"+[guid]::NewGuid()+".txt")}
 try {
+    $env:GENESIS_UNIFIED=if($Unified){'1'}else{$null}
     $env:GENESIS_LOBBY=if($preload){'1'}else{$null}
     $env:GENESIS_STANDARD_OPTIONS=$standardOptions
     $env:GENESIS_RETURN_SLOT=$returnSlot
@@ -129,6 +139,7 @@ try {
         $receiver=Start-Process -FilePath $python -WindowStyle Hidden -ArgumentList ('-I "'+$PSScriptRoot+'\WorldEvents.py" '+$process.Id+' 0 "'+$runtime+'"') -PassThru -RedirectStandardOutput "$runtime\events.log" -RedirectStandardError "$runtime\events-error.log"
     }
 } finally {
+    $env:GENESIS_UNIFIED=$oldUnified
     $env:GENESIS_LOBBY=$oldPreload
     $env:GENESIS_STANDARD_OPTIONS=$oldOptions
     $env:GENESIS_RETURN_SLOT=$oldReturn
@@ -144,6 +155,7 @@ if($CampaignLauncher){
     $process.WaitForExit()
     $route=& "$PSScriptRoot\CampaignRoute.ps1" -Runtime $runtime -FromWorld:($preload -or [bool]$World) -Review:([bool]$ReviewId)
     if(!$route){return}
+    if($Unified){throw 'Unexpected restart request from the per-world client'}
     $preload=$false
     $standardOptions=$route.Options
     $World=$route.World

@@ -7,6 +7,15 @@
 #include <vector>
 
 namespace genesis {
+template<class Occupied>
+constexpr int nextFreeSlot(int current,Occupied occupied){
+    if(current<0 || current>=10)return -1;
+    for(int offset=1;offset<10;offset++){
+        int slot=(current+offset)%10;
+        if(!occupied(slot))return slot;
+    }
+    return -1;
+}
 inline constexpr int parseReturnSlot(std::string_view value){
     return value.size()==1 && value[0]>='0' && value[0]<='9'?value[0]-'0':-1;
 }
