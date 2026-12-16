@@ -277,6 +277,28 @@ struct Campaign : SeedValue {
         spawn=0;customSpawn=name;
     }
     bool applyPreset(int index);
+    const char* setupWarning()const{
+        if(!shuffle)return "";
+        auto enabled=[&](std::string_view name){
+            auto it=std::find(std::begin(headers),std::end(headers),name);
+            return it!=std::end(headers) && header[it-std::begin(headers)];
+        };
+        if(enabled("no_quests") && (quests || enabled("quests")))
+            return "All quests conflicts with no_quests.";
+        if(enabled("launch_fragments")){
+            int count=0,required=0;
+            for(size_t i=0;i<values.size();i++){
+                auto& p=parameters[i];
+                if(std::string_view(headers[p.header])!="launch_fragments")continue;
+                if(std::string_view(p.key)=="count")count=values[i];
+                if(std::string_view(p.key)=="required")required=values[i];
+            }
+            if(required>count)return "Too few Launch fragments. Raise count.";
+        }
+        if(enabled("bingo") || enabled("launch_from_bingo"))
+            return "Bingo needs an online session.";
+        return "";
+    }
     bool spawnSupport()const{return header[0] && header[40] && header[41];}
     int count()const{
         if(page==6)return int(mapValues.size());

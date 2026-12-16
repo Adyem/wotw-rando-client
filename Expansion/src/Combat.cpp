@@ -24,6 +24,7 @@
 #include "Campaign.h"
 #include <chrono>
 #include "Forge.h"
+#include "LightGrant.h"
 #include <Modloader/app/methods/SeinInventory.h>
 #include <Modloader/app/methods/Moon/uberSerializationWisp/PlayerUberStateInventory.h>
 #include <Modloader/app/methods/SpiritShardsShopScreen.h>

@@ -149,16 +149,17 @@
                 mp=app::classes::SeinEnergy::get_Current(p->fields.Energy);
                 limit=app::classes::SeinEnergy::get_MaxEnergy(p->fields.Energy);
             }
-            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Regeneration","Cast on resume","Grant all skills","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode"};
-            std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",name(),arsenal.get(Weapon::Spike).name,arsenal.get(Weapon::Sentry).name,arsenal.get(Weapon::Hammer).name,arsenal.get(Weapon::Arc).name,regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save",talents.enabled?"On":"Off"};
+            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Add Spirit Light","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Regeneration","Cast on resume","Grant all skills","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode"};
+            std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",lightGrant.labels[lightGrant.choice],name(),arsenal.get(Weapon::Spike).name,arsenal.get(Weapon::Sentry).name,arsenal.get(Weapon::Hammer).name,arsenal.get(Weapon::Arc).name,regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save",talents.enabled?"On":"Off"};
+            static_assert(std::size(names)==Rows);
             for(int i=0;i<Rows;i++){
-                float y=99+23*i+6*(i>=6)+6*(i>=14);
+                float y=99+22*i+6*(i>=Edge)+6*(i>=Choose);
                 bool focus=cursor==i;
                 if(focus)selection(58,y,495,22);
                 label(75,y+2,names[i],focus?white:dim);
                 auto col=i==Edge?tone():i==Element?regen_color():focus?white:cyan;
                 label(355,y+2,values[i],col);
-                if(focus && ((i>=Life&&i<=MaxEnergy)||(i>=Edge&&i<=Element)||i==Choose)){
+                if(focus && ((i>=Life&&i<=MaxEnergy)||(i>=Edge&&i<=Element)||i==GrantLight||i==Choose)){
                     label(333,y+2,"<",white); label(531,y+2,">",white);
                 }
             }
@@ -169,6 +170,28 @@
                 if(max>0 && value>0) rect(599,y+27,353*std::clamp(value/max,0.f,1.f),6,c);
             };
             bar(109,"HEALTH",life,cap,jade);bar(160,"ENERGY",mp,limit,cyan);
+            if(cursor==GrantLight){
+                label(597,223,"SPIRIT LIGHT",gold);
+                label(597,257,std::format("Balance      {}",light_balance()),white);
+                if(lightGrant.isCustom()){
+                    label(597,301,"Custom amount",cyan);
+                    auto digits=std::format("{:06}",lightGrant.custom);
+                    for(int i=0;i<6;i++){
+                        float x=600+41*i;
+                        bool activeDigit=lightGrant.editing && lightGrant.digit==i;
+                        if(activeDigit)selection(x,337,34,32);
+                        label(x+12,343,digits.substr(i,1),activeDigit?gold:white);
+                    }
+                    label(597,405,lightGrant.editing?"Left / right   Choose digit":"A   Edit amount",cyan);
+                    if(lightGrant.editing)label(597,435,"Up / down   Change digit",cyan);
+                }else{
+                    label(597,301,std::format("A   Add {} Spirit Light",lightGrant.amount()),cyan);
+                    label(597,343,"Left / right   Choose a preset or Custom",dim);
+                }
+                if(lightGrant.canAdd(light_balance()))
+                    label(597,491,std::format("New balance      {}",light_balance()+lightGrant.amount()),gold);
+                label(597,535,"Adds to this save immediately.",dim);
+            }else{
             auto focusWeapon=cursor>=Edge&&cursor<=ArcRow?Weapon(cursor-Edge):Weapon::Edge;
             const auto& variant=arsenal.get(focusWeapon);
             label(597,218,std::format("{}     /     Tempo {} of 4",variant.name,arsenal.tempo),cyan);
@@ -191,10 +214,11 @@
             label(597,496,std::format("{}    /    {}    /    {}    /    {}",active.slots[0],active.slots[1],active.slots[2],active.slots[3]));
             label(597,535,regen_binding_hint(p),gold);
             label(597,562,lastCast,dim);
+            }
             rect(58,601,913,1,{.26f,.58f,.71f,.55f});
             label(58,611,feedback,gold);
-            label(58,642,"D-pad   Move / change       A   Apply       B   Back",white);
-            label(598,642,"Arrows   Adjust      Enter   Apply      Esc   Back",dim);
+            label(58,642,lightGrant.editing?"D-pad   Edit digits       A   Add       B   Cancel":"D-pad   Move / change       A   Apply       B   Back",white);
+            label(598,642,lightGrant.editing?"Arrows   Edit      Enter   Add      Esc   Cancel":"Arrows   Adjust      Enter   Apply      Esc   Back",dim);
             if(!tabShot){screenshot();tabShot=true;}
         }
         U::GUIStyle::set_fontSize(style,oldSize);

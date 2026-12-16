@@ -122,6 +122,7 @@
                 label(83,507,browser.feedback.empty()?"Presets add to your current settings.":browser.feedback,cyan);
                 label(585,507,std::format("{}   /   {}",genesis::logicNames[c.logic],c.spawnName()),gold);
             }
+            if(c.page==1 || c.page==3 || c.page==5)label(83,531,c.setupWarning(),gold);
             if(c.page>=6)label(83,531,"These settings apply only to this world.",dim);
             label(65,588,c.page==4?"LB / RB   Page       A   Apply       B   Return":"LB / RB   Page      D-pad   Adjust      B   Return",cyan);
             label(826,588,std::format("{} / {}",c.option+1,c.count()),gold);
@@ -154,7 +155,8 @@
             label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
             label(600,353,resumeWorld?"This slot holds a randomized save.":c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
             label(600,417,resumeWorld?"New game keeps this save intact.":sharedWorld()?(c.shuffle?"Start loads the seed here.":"Standard games restart Ori."):c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
-            if(!c.textSeed.empty() && c.shuffle && campaignHint.empty()){
+            if(c.row==7 && campaignHint.empty() && *c.setupWarning())label(600,467,c.setupWarning(),gold);
+            else if(!c.textSeed.empty() && c.shuffle && campaignHint.empty()){
                 label(600,467,c.textSeed.substr(0,16),white);
                 if(c.textSeed.size()>16)label(600,492,c.textSeed.substr(16),white);
             }else label(600,467,campaignHint,dim);

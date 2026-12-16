@@ -194,22 +194,32 @@
         campaignSlot=-1;confirmed=false;
         next::SaveSlotsUI::CancelDifficultyScreen(self);
     }
+    bool selectSavedWorld(int id){
+        if(!sharedWorld())return true;
+        if(id<0 || id>=10)return false;
+        if(id==worldSlot)return true;
+        try{
+            auto folder=worldFolder(id);
+            auto data=genesis::Json::parse(std::ifstream(folder/"campaign.json"));
+            int version=genesis::worldRewardVersion(data,id);
+            if(version && genesis::applyWorldSettings(modloader::base_path(),folder)){
+                fangReward=version==3;
+                legacyRewards=version==1;
+                worldSlot=id;
+                modloader::info("Genesis",std::format("Applied saved settings for slot {} reward version {}",id,version));
+                return true;
+            }
+        }catch(const std::exception& e){
+            modloader::info("Genesis",std::format("Cannot read campaign for slot {} ({})",id,e.what()));
+            return false;
+        }
+        modloader::info("Genesis",std::format("Cannot apply campaign settings for slot {}",id));
+        return false;
+    }
     IL2CPP_INTERCEPT(void, SaveSlotsUI, UsedSaveSlotSelected,app::SaveSlotsUI* self){
         if(sharedWorld()){
             auto* slot=app::classes::SaveSlotsUI::get_CurrentSaveSlot(self);
-            if(!slot)return;
-            int id=slot->fields.SaveSlotIndex;
-            if(id<0 || id>=10)return;
-            if(id!=worldSlot){
-                try{
-                    auto folder=worldFolder(id);
-                    auto data=genesis::Json::parse(std::ifstream(folder/"campaign.json"));
-                    if(data.at("slot").get<int>()!=id || !genesis::applyWorldSettings(modloader::base_path(),folder))return;
-                    fangReward=data.value("rewardVersion",1)>=3;
-                    legacyRewards=data.value("rewardVersion",1)==1;
-                    worldSlot=id;
-                }catch(...){modloader::info("Genesis","Unable to read selected campaign");return;}
-            }
+            if(!slot || !selectSavedWorld(slot->fields.SaveSlotIndex))return;
         }
         campaignSlot=-1;confirmed=false;
         next::SaveSlotsUI::UsedSaveSlotSelected(self);
@@ -232,8 +242,17 @@
                 auto* selected=SaveSlotsUI::get_CurrentSaveSlot(self);
                 auto* button=Core::Input::GetCommand(app::Input_Command__Enum::MenuSelect);
                 bool accept=button && button->fields.IsPressed && !button->fields.WasPressed && !button->fields.Used;
-                if(selected && SaveSlotUI::get_IsReady(selected) && !SaveSlotUI::get_HasSave(selected) &&
+                if(selected && SaveSlotUI::get_IsReady(selected) &&
                    (accept || SaveSlotsUI::get_ClickedCurrentItem(self))){
+                    // Some controller paths skip UsedSaveSlotSelected. Keep native save
+                    // and backup navigation intact after applying this slot's settings.
+                    if(SaveSlotUI::get_HasSave(selected)){
+                        if(!selectSavedWorld(selected->fields.SaveSlotIndex)){
+                            if(accept)button->fields.Used=true;
+                            return;
+                        }
+                        return next::SaveSlotsUI::FixedUpdate(self);
+                    }
                     if(accept)button->fields.Used=true;
                     modloader::info("Genesis","Opening campaign before profile selection");
                     SaveSlotsUI::EmptySaveSlotSelected(self);

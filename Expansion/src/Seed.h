@@ -38,6 +38,15 @@ inline void loadSeed(SeedValue& c,const nlohmann::json& value){
         c.seed=value.get<unsigned>();c.textSeed.clear();
     }
 }
+// Validate the selected save before replacing the current session's preferences.
+inline int worldRewardVersion(const nlohmann::json& metadata,int slot){
+    if(slot<0 || slot>=10 || !metadata.contains("slot") || !metadata["slot"].is_number_integer() ||
+       metadata["slot"]!=slot)return 0;
+    if(!metadata.contains("rewardVersion"))return 1;
+    auto& version=metadata["rewardVersion"];
+    if(!version.is_number_integer() || version<1 || version>3)return 0;
+    return version.get<int>();
+}
 inline nlohmann::json clientPreferences(const Campaign& c){
     nlohmann::json settings;
     auto append=[&](const auto& options,const auto& values){

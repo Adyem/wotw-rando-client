@@ -4,6 +4,7 @@
 #include <thread>
 #include "Campaign.h"
 #include "Forge.h"
+#include "LightGrant.h"
 #include "Progress.h"
 #include "Genesis.h"
 #include "ReviewPlan.h"
@@ -135,6 +136,56 @@ int main(int argc, char** argv) {
     prefs.option=2;prefs.disableFilter=true;prefs.configure(1);
     CHECK(clientPreferences(prefs)["Flags"]["SelectInLogicFilterByDefault"]==false && prefs.mapValues[2]==1);
     prefs.turnPage(1);prefs.turnPage(1);CHECK(prefs.page==1 && prefs.option==0);
+    {
+        Campaign warning;
+        warning.header[22]=true;warning.quests=true;
+        CHECK(!*warning.setupWarning());
+        warning.shuffle=true;CHECK(*warning.setupWarning());
+        warning.quests=false;CHECK(!*warning.setupWarning());
+        warning.header[30]=true;CHECK(*warning.setupWarning());
+        warning.header[30]=false;warning.header[15]=true;
+        CHECK(!*warning.setupWarning());
+        warning.values[warning.parameterIndex(0)]=2;
+        CHECK(*warning.setupWarning());
+        warning.values[warning.parameterIndex(0)]=3;
+        CHECK(!*warning.setupWarning());
+        warning.header[16]=true;CHECK(*warning.setupWarning());
+    }
+    {
+        LightGrant grant;
+        CHECK(grant.amount()==1000);
+        for(int expected:{10000,100000,1000,1000}){
+            grant.move(1);CHECK(grant.amount()==expected);
+        }
+        grant.move(-1);
+        CHECK(grant.isCustom());
+        grant.editing=true;
+        grant.move(1);CHECK(grant.digit==0);
+        grant.change(-1);CHECK(grant.amount()==901000);
+        grant.change(1);grant.move(1);grant.move(1);grant.change(-1);
+        CHECK(!grant.canAdd(0));
+        grant.move(1);grant.move(1);grant.move(1);grant.change(1);
+        CHECK(grant.amount()==1 && grant.canAdd(0));
+        CHECK(!grant.canAdd((std::numeric_limits<int>::max)()));
+        CHECK(grant.canAdd((std::numeric_limits<int>::max)()-1));
+    }
+    {
+        Json metadata={{"slot",7}};
+        CHECK(worldRewardVersion(metadata,7)==1);
+        CHECK(!worldRewardVersion(metadata,0));
+        for(int version=1;version<=3;version++){
+            metadata["rewardVersion"]=version;
+            CHECK(worldRewardVersion(metadata,7)==version);
+        }
+        for(auto invalid:Json::array({0,-1,4,2.5,"3",false,nullptr})){
+            metadata["rewardVersion"]=invalid;
+            CHECK(!worldRewardVersion(metadata,7));
+        }
+        CHECK(!worldRewardVersion(Json{{"slot",10}},10));
+        CHECK(!worldRewardVersion(Json{{"slot",-1}},-1));
+        CHECK(!worldRewardVersion(Json{{"slot","7"}},7));
+        CHECK(!worldRewardVersion(Json::object(),0));
+    }
     Campaign setup;
     setup.row=3;setup.move(1);CHECK(setup.row==7);
     setup.row=1;setup.adjust(1);CHECK(setup.shuffle);

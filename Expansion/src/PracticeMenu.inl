@@ -9,7 +9,8 @@
         auto s=m->fields.CurrentScreen;
         return s==ScreenId::Inventory || s==ScreenId::WorldMap || s==ScreenId::Shards || s==ScreenId::Spells;
     }
-    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,Element,Cast,Unlock,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,Rows};
+    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,GrantLight,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,Element,Cast,Unlock,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,Rows};
+    genesis::LightGrant lightGrant;
     int cursor=0;
     bool tabShot=false, queuedCast=false,grantOnResume=false;
     float suppressUntil=0,repeatAt=0;
@@ -25,7 +26,7 @@
         modloader::info("Genesis","Debugger tab opened");
     }
     void leave_debug(){
-        clear_shop();talentPage=false;open=false;pending=0;
+        lightGrant.editing=false;clear_shop();talentPage=false;open=false;pending=0;
         suppressUntil=U::Time::get_unscaledTime()+.16f;
     }
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenNextTab, app::MenuTabManager* self){
@@ -124,6 +125,20 @@
     #include "Campaign.inl"
     #include "Shop.inl"
     void clear_shop(){shopPage=shopConfirm=false;}
+    bool add_debug_light(const genesis::LightGrant& grant){
+        using namespace app::classes;
+        auto* inv=currency_inventory();
+        if(!inv || Grdk::Wrapper::get_InitializedOk()){feedback="Local practice only.";return false;}
+        int balance=inv->fields.m_experience;
+        if(!grant.canAdd(balance)){
+            feedback=grant.amount()?"Spirit Light limit reached.":"Choose an amount above zero.";
+            return false;
+        }
+        inv->fields.m_experience=balance+grant.amount();
+        Moon::uberSerializationWisp::PlayerUberStateInventory::RunSetDirtyCallback(inv);
+        feedback=std::format("Added {} Spirit Light. Balance  {}",grant.amount(),light_balance());
+        return true;
+    }
     void debug_action(int row,int dir){
         using namespace app::classes;
         auto* p=regen_player();
@@ -264,6 +279,13 @@
             return;
         }
         unsigned k=pending;pending=0;
+        if(lightGrant.editing && !toggle && !(k&(Prev|Next))){
+            if(k&Back){lightGrant.editing=false;feedback="Grant cancelled.";}
+            else if(k&(Left|Right))lightGrant.move(k&Left?-1:1);
+            else if(k&(Up|Down))lightGrant.change(k&Up?1:-1);
+            else if((k&Accept) && add_debug_light(lightGrant))lightGrant.editing=false;
+            return;
+        }
         if(toggle || (k&(Back|Prev|Next))){
             leave_debug();
             if(!toggle && !(k&Back) && enteredFrom && tabs && il2cpp::unity::is_valid(tabs)){
@@ -274,6 +296,13 @@
         }
         if(k&Up) cursor=(cursor+Rows-1)%Rows;
         else if(k&Down) cursor=(cursor+1)%Rows;
+        else if(cursor==GrantLight){
+            if(k&(Left|Right)){lightGrant.move(k&Left?-1:1);feedback.clear();}
+            else if(k&Accept){
+                if(lightGrant.isCustom()){lightGrant.editing=true;feedback="Choose the amount to add.";}
+                else add_debug_light(lightGrant);
+            }
+        }
         else if((k&Accept)||((k&(Left|Right)) && ((cursor>=Life&&cursor<=MaxEnergy)||(cursor>=Edge&&cursor<=Element)||cursor==Choose)))
             debug_action(cursor,(k&Left)?-1:1);
     }
@@ -290,9 +319,12 @@
         if(step==1){
             auto* inv=currency_inventory();
             if(!inv)return;
-            // Synthetic currency exists only on the explicit disposable shop test.
-            before=inv->fields.m_experience=1200;
-            app::classes::Moon::uberSerializationWisp::PlayerUberStateInventory::RunSetDirtyCallback(inv);
+            // Exercise the same wallet path as the debugger in the disposable shop test.
+            before=light_balance();
+            if(!add_debug_light(genesis::LightGrant{}) || light_balance()!=before+1000){
+                std::ofstream(modloader::base_path()/"shop-result.txt")<<"grant failed";step=4;return;
+            }
+            before=light_balance();
             leave_debug();
             app::classes::MenuScreenManager::ChangeScreen(menu,ScreenId::ShardsShop);
             step=2;due=now+.9f;return;

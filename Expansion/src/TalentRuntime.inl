@@ -82,7 +82,16 @@
         auto id=slot->fields.Identifier->fields;
         if(!(id.A||id.B||id.C||id.D))return;
         if(standardCheck)modloader::info("Genesis",std::format("Standard selected {} expected {} confirmed {}",app::classes::SaveSlotsManager::get_CurrentSlotIndex(),campaignSlot,confirmed));
-        auto folder=sharedWorld()?worldFolder(app::classes::SaveSlotsManager::get_CurrentSlotIndex()):modloader::base_path();
+        int selectedSlot=app::classes::SaveSlotsManager::get_CurrentSlotIndex();
+        // Continue and backup loads can bypass the save-list callbacks entirely.
+        if(sharedWorld() && selectedSlot!=worldSlot){
+            static float retryAt=0;
+            auto now=U::Time::get_unscaledTime();
+            if(now<retryAt)return;
+            if(!selectSavedWorld(selectedSlot)){retryAt=now+2;return;}
+            retryAt=0;
+        }
+        auto folder=sharedWorld()?worldFolder(selectedSlot):modloader::base_path();
         auto path=folder/"SandboxSaves"/std::format("talents-{}-{}-{}-{}-{}.json",
             app::classes::SaveSlotsManager::get_CurrentSlotIndex(),id.A,id.B,id.C,id.D);
         try{
