@@ -177,7 +177,17 @@ struct Talents {
     }
     int spent(int tree) const {return std::popcount(selected[tree]);}
     int budget()const{return std::min(22,int(pickups.size()));}
-    int unspent()const{int n=budget();for(int i=0;i<trees;i++)n-=spent(branchOrder[i]);return n;}
+    static constexpr int branchCount(int section){
+        int count=0;
+        for(int tree=0;tree<=trees;tree++)if(group(tree)==section)++count;
+        return count;
+    }
+    int allocated(int section)const{
+        int total=0;
+        for(int tree=0;tree<=trees;tree++)if(group(tree)==section)total+=spent(tree);
+        return total;
+    }
+    int unspent()const{return budget()-allocated(0)-allocated(1)-allocated(2);}
     // Older randomized saves used coordinates. Keep their credit as a floor.
     // The total collected is monotonic across purchases, unlike the wallet balance.
     int syncOre(int total){
@@ -401,5 +411,11 @@ struct Talents {
         return r;
     }
 };
+static_assert(std::size(branchOrder)==Talents::trees+1);
+static_assert([]{
+    unsigned seen=0;
+    for(int tree:branchOrder)seen|=1u<<tree;
+    return std::popcount(seen)==Talents::trees+1;
+}());
 static_assert(Talents::choices==Talents::limit*3 && Talents::trees*Talents::limit>=22);
 }

@@ -293,8 +293,13 @@ int main(int argc, char** argv) {
         if(branch!=7)CHECK(branches.toggle(branch,0));
     }
     CHECK(current==12 && branches.unspent()==8);
+    CHECK(Talents::trees*Talents::choices==210);
+    CHECK(branches.allocated(0)==6 && branches.allocated(1)==2 && branches.allocated(2)==6);
+    CHECK(branches.allocated(3)==0 && branches.branchCount(3)==1);
+    branches.discoveries={"one","two","three"};
+    CHECK(branches.toggle(7,0) && branches.allocated(3)==1 && branches.unspent()==8);
     auto activeTrees=branches.selected;
-    CHECK(branches.nextBuild() && branches.unspent()==22);
+    CHECK(branches.nextBuild() && branches.unspent()==22 && branches.allocated(3)==1);
     CHECK(branches.nextBuild() && branches.selected==activeTrees);
     for(int branch=8;branch<=11;branch++){
         CHECK(branches.toggle(branch,5));
