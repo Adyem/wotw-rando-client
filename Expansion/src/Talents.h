@@ -1,4 +1,5 @@
 #pragma once
+#include "Skulls.h"
 #include <array>
 #include <algorithm>
 #include <bit>
@@ -10,7 +11,7 @@ struct Talent { const char* name; const char* tip; };
 inline constexpr const char* treeNames[]={"Spirit Edge","Spike","Sentry","Spirit Smash","Spirit Arc","Regenerate","Launch","Seeker","Double Jump","Bash","Dash","Grapple","Offense","General Utility","General Movement"};
 // Each weapon has its own four triggers. The response is defined alongside
 // the description so the controller UI and combat use the same thresholds.
-struct Contact {float gap=100,range=0; bool air=false,charged=false,marked=false,elemental=false;};
+struct Contact {float gap=100,range=0; bool air=false,charged=false,marked=false,elemental=false,baseOnly=false;};
 struct Response {float power=1,force=1,stun=0,life=0,energy=0;};
 inline constexpr Talent comfort[]={
     {"Steady Hand","Each hit adds 0.06s of stun."},{"Firm Grip","Hits with this weapon add 15% knockback."},
@@ -19,7 +20,7 @@ inline constexpr Talent comfort[]={
 inline constexpr Talent identity[][4]={
     {{"Follow Through","Hit again within 0.55s to deal 15% more damage."},{"Rising Cut","Hits while Ori is airborne add 0.2s of stun."},{"Inside Guard","Hits within 2m restore 0.5 life."},{"Crosscut","Hits within 0.55s of the last hit\nrestore 0.12 energy."}},
     {{"Impale","Charged spikes gain 25% damage."},{"Pinning Point","Hits beyond 4m add 0.25s of stun."},{"Risky Throw","Hits within 4m restore 0.3 energy."},{"Sky Lance","Hits while Ori is airborne add 40% knockback."}},
-    {{"Crossfire","Shots deal 20% more damage when Ori\nis within 5m of the enemy."},{"Suppress","Hits within 0.65s of the last hit\nadd 0.08s of stun."},{"Watchtower","Hits beyond 5m restore 0.08 energy."},{"Relay","Hits while Ori is airborne restore 0.25 life."}},
+    {{"Crossfire","Sentry shots deal 20% more damage to\nenemies within 5m of Ori."},{"Suppress","Hits within 0.65s of the last hit\nadd 0.08s of stun."},{"Watchtower","Hits beyond 5m restore 0.08 energy."},{"Relay","Hits while Ori is airborne restore 0.25 life."}},
     {{"Fracture","Each hammer hit adds 0.2s of stun."},{"Aftershock","Wait at least 1s between hammer hits\nto deal 20% more damage."},{"Earthbound","Ground hits restore 0.5 life."},{"Launchpad","Air hits gain 60% knockback."}},
     {{"Quickshot","Hit again within 0.6s to restore 0.1 energy."},{"Draw Weight","Charged shots gain 25% damage."},{"Long Sight","Hits beyond 7m gain 15% damage."},{"Wingclip","Hits while Ori is airborne add 0.15s of stun."}}
 };
@@ -132,7 +133,39 @@ inline constexpr Talent general[][15]={
         {"Wind Rider","Airborne hits restore 0.3 energy\nbut deal 10% less damage."}
     }
 };
-inline Talent node(int tree,int i){
+// Preserve the same node IDs and tier costs in worlds without affinities.
+inline Talent node(int tree,int i,bool elements=true){
+    if(!elements){
+        if(i>=8 && i<12){
+            static constexpr Talent strikes[]={
+                {"Opening Strike","Your first hit with this weapon deals 12% more\ndamage. Wait 1s between hits to repeat."},
+                {"Close Current","Hits within 4m restore 0.1 energy."},
+                {"Distant Echo","Hits beyond 4m add 0.12s of stun."},
+                {"Overflow","At full energy, hits restore 0.4 life."}
+            };
+            static constexpr Talent afterLaunch[]={
+                {"Wake","Your first hit within 2s of Launch\ndeals 12% more damage."},
+                {"Momentum","Your first hit within 2s of Launch\nadds 0.15s of stun."},
+                {"Flow","Your first hit within 2s of Launch\nrestores 0.15 energy."},
+                {"Air Current","Your first hit within 2s of Launch\nadds 50% knockback."}
+            };
+            static constexpr Talent afterMove[]={
+                {"Spark","Your first hit deals 12% more damage."},
+                {"Ripple","Your first hit adds 0.15s of stun."},
+                {"Surge","Your first hit adds 40% knockback."},
+                {"Current","Your first hit restores 0.2 energy."}
+            };
+            if(tree<5)return strikes[i-8];
+            if(tree==6)return afterLaunch[i-8];
+            if(tree>=8 && tree<=11)return afterMove[i-8];
+        }
+        if(tree==12 && i==7)return {"Hunter","Hit again with the same weapon in under 1s\nto deal 12% more damage."};
+        if(tree==12 && i==8)return {"Wild Spark","The first hit with each weapon deals 8% more\ndamage. Wait 1s between hits to repeat."};
+        if(tree==13 && i==8)return {"Conversion","Airborne hits restore 0.06 energy."};
+        if(tree==13 && i==10)return {"Reclaim","Hit again with the same weapon in under 1s\nto restore 0.1 energy."};
+        if(tree==14 && i==8)return {"Updraft","Airborne hits add 0.16s of stun."};
+        if(tree==14 && i==9)return {"Conduit","Grounded hits restore 0.1 energy."};
+    }
     if(tree>=12)return general[tree-12][i];
     if(tree>=8)return i<4?motionBase[i]:i<8?motionSkill[tree-8][i-4]:motionFinish[i-8];
     if(tree==7)return seeker[i];
@@ -146,7 +179,7 @@ inline Talent node(int tree,int i){
 inline constexpr Talent lessons[]={
     {"Follow Through","Hit again within 0.55s to gain 0.1 energy."},
     {"Impale","Charged spikes gain 50% knockback."},
-    {"Crossfire","Hits within 5m of Ori restore 0.2 life."},
+    {"Crossfire","Each hit on a foe within 5m of Ori heals 0.2 life."},
     {"Fracture","Hammer impacts return 0.12 energy."},
     {"Quickshot","Hit again within 0.6s to add 0.08s of stun."},
     {"Last Light","Release below 30% life to gain 0.5 energy."},
@@ -154,6 +187,7 @@ inline constexpr Talent lessons[]={
     {"Prospector","Each new Gorlek Ore pickup restores 2 life."}
 };
 struct Talents {
+    Skulls skulls; // Independent of the talent system toggle.
     static constexpr int trees=14, choices=15, limit=5;
     bool enabled=false;
     std::array<unsigned,trees+1> selected{};
@@ -199,6 +233,19 @@ struct Talents {
     int seekerFree()const{return std::min(4,int(discoveries.size())/3)-spent(7);}
     bool has(int tree,int i)const{return enabled && (selected[tree] & (1u<<i));}
     float pickupRange(float base)const{return base*(has(7,1)?2.f:1.f)*(has(13,0)?1.25f:1.f);}
+    float revealRange()const{return has(7,0)?3.f:0.f;}
+    struct OreReward {float energy,life;int light;};
+    OreReward oreReward(float elapsed)const{
+        const bool prospector=has(7,2);
+        return {prospector?1.f:0.f,prospector && trained(7)?2.f:0.f,
+                has(7,3) && elapsed>=0 && elapsed<=90?50:0};
+    }
+    float motionScale(int tree)const{return tree>=8 && tree<=11 && has(tree,4)?1.1f:1.f;}
+    float launchCooldown(float base)const{return has(6,0)?base*.9f:base;}
+    struct LaunchReward {float energy,life,tempo;};
+    LaunchReward launchReward(float vertical,bool activeTempo)const{
+        return {vertical>0 && has(6,2)?.1f:0.f,has(6,3)?.3f:0.f,activeTempo && has(6,7)?.6f:0.f};
+    }
     static bool valid_tree(unsigned v){
         if(v>0x7fff || std::popcount(v)>limit || std::popcount(v>>12)>1)return false;
         for(int i=1;i<4;i++) if((v>>(4*i)) && !(v&(15u<<(4*(i-1)))))return false;
@@ -248,6 +295,31 @@ struct Talents {
         if(valid())return true;
         v^=1u<<i;return false;
     }
+    float regenGuard(bool aura)const{
+        return (has(5,1)?.04f:0.f)+(aura && has(5,5)?.15f:0.f);
+    }
+    float launchGuard(float elapsed)const{
+        if(elapsed<0 || elapsed>2)return 0;
+        return (elapsed<=1 && has(6,1)?.15f:0.f)+(has(6,12)?.35f:0.f);
+    }
+    Response launchHit(float elapsed,float vertical,bool elemental,bool baseOnly=false)const{
+        Response r;
+        if(elapsed<0 || elapsed>2)return r;
+        auto on=[&](int n){return has(6,n);};
+        if((vertical<0 && on(4)) || (vertical>0 && on(5)))r.power*=1.2f;
+        if(vertical<0 && on(4) && trained(6))r.life+=1;
+        if(on(6))r.energy+=.2f;
+        if(elemental || baseOnly){
+            if(on(8))r.power*=1.12f;
+            if(on(9))r.stun+=.15f;
+            if(on(10))r.energy+=.15f;
+            if(on(11))r.force+=.5f;
+        }
+        if(on(12))r.power*=.8f;
+        if(on(13))r.power*=elapsed<=.7f?1.5f:.85f;
+        if(on(14)){r.force*=2;r.power*=.85f;}
+        return r;
+    }
     float motionWindow(int tree)const{return has(tree,1)?3.f:2.f;}
     float motionGuard(int tree,float elapsed)const{
         if(tree<8 || tree>11 || elapsed<0 || elapsed>1)return 0;
@@ -276,7 +348,7 @@ struct Talents {
             if(on(6)&&c.range<=5)r.stun+=.25f;
             if(on(7)&&c.air)r.energy+=.25f;
         }
-        if(c.elemental){
+        if(c.elemental || c.baseOnly){
             if(on(8))r.power+=.12f;
             if(on(9))r.stun+=.15f;
             if(on(10))r.force+=.4f;
@@ -301,8 +373,8 @@ struct Talents {
         if(o(4)&&c.range<=3)r.power+=.12f;
         if(o(5)&&c.gap<=.5f)r.power+=.1f;
         if(o(6)&&c.charged)r.power+=.12f;
-        if(o(7)&&c.marked)r.power+=.12f;
-        if(o(8)&&c.elemental)r.power+=.08f;
+        if(o(7)&&(c.baseOnly?c.gap<1:c.marked))r.power+=.12f;
+        if(o(8)&&(c.baseOnly?c.gap>=1:c.elemental))r.power+=.08f;
         if(o(9)&&!c.elemental)r.power+=.1f;
         if(o(10)&&full)r.power+=.1f;
         if(o(11)&&c.charged)r.stun+=.2f;
@@ -315,9 +387,9 @@ struct Talents {
         if(u(5)&&!c.elemental)r.energy+=.08f;
         if(u(6)&&c.gap>=1)r.energy+=.15f;
         if(u(7)&&c.range<=3)r.life+=.25f;
-        if(u(8)&&c.elemental)r.energy+=.06f;
+        if(u(8)&&(c.baseOnly?c.air:c.elemental))r.energy+=.06f;
         if(u(9)&&c.charged)r.life+=.5f;
-        if(u(10)&&c.marked)r.energy+=.1f;
+        if(u(10)&&(c.baseOnly?c.gap<1:c.marked))r.energy+=.1f;
         if(u(11)&&c.range>6)r.life+=.3f;
         if(u(12)){r.energy+=.2f;r.power-=.12f;}
         if(u(13)){r.life+=.8f;r.power-=.15f;}
@@ -328,18 +400,23 @@ struct Talents {
             if(m(4))r.life+=.2f;
             if(m(6)&&c.range<=3)r.power+=.12f;
             if(m(7)&&c.range>5)r.energy+=.1f;
-            if(m(8)&&c.elemental)r.stun+=.16f;
+            if(m(8)&&(c.elemental || c.baseOnly))r.stun+=.16f;
             if(m(10)&&c.charged)r.power+=.15f;
             if(m(14)){r.energy+=.3f;r.power-=.1f;}
         }else{
             if(m(1))r.stun+=.08f;
             if(m(3))r.energy+=.04f;
             if(m(5))r.power+=.08f;
-            if(m(9)&&c.elemental)r.energy+=.1f;
+            if(m(9)&&(c.elemental || c.baseOnly))r.energy+=.1f;
             if(m(11)&&c.charged)r.force+=.5f;
         }
         if(m(12))r.power+=c.air?.25f:-.15f;
         if(m(13))r.power+=c.air?-.15f:.25f;
+    }
+    Response weaponHit(int tree,Contact c,bool full,bool bound)const{
+        Response result=bound?contact(tree,c,full):Response{};
+        generalHit(result,c,full);
+        return result;
     }
     Response contact(int tree,Contact c,bool full)const{
         Response r;
@@ -356,7 +433,12 @@ struct Talents {
         if(on(1))r.force+=.15f;
         if(on(2))r.energy+=.04f;
         if(on(3))r.life+=.2f;
-        if(c.elemental){
+        if(c.baseOnly){
+            if(on(8)&&c.gap>=1)r.power+=.12f;
+            if(on(9)&&c.range<=4)r.energy+=.1f;
+            if(on(10)&&c.range>4)r.stun+=.12f;
+            if(on(11)&&full)r.life+=.4f;
+        }else if(c.elemental){
             if(on(9))r.energy+=.1f;
             if(on(10))r.stun+=.12f;
             if(on(11)&&full)r.life+=.4f;

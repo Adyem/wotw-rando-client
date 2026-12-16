@@ -5,11 +5,19 @@
 #include <Modloader/app/methods/InstantLoadScenesController.h>
 #include <Modloader/app/types/InstantLoadScenesController.h>
 #include <Modloader/app/types/ScenesManager.h>
+#include <Modloader/app/methods/ScenesManager.h>
+#include <Modloader/app/methods/UnityEngine/ScreenCapture.h>
 #include <Modloader/app/methods/UnityEngine/Application.h>
 #include "Seed.h"
+#include "ReviewPreferences.h"
+#include "WorldPreferences.h"
+#include "Checkout.h"
+#include "ProjectileVariants.h"
 #include "Elemental.h"
 #include <Modloader/app/types/Damage.h>
 #include <Modloader/app/methods/CharacterPlatformMovement.h>
+#include <Modloader/app/methods/PlatformMovement.h>
+#include <Modloader/app/methods/UnityEngine/Rigidbody.h>
 #include <Modloader/app/methods/UnityEngine/Physics.h>
 #include <Modloader/app/methods/UnityEngine/LayerMask.h>
 #include "Generator.h"
@@ -32,6 +40,10 @@
 #include <Modloader/app/methods/SeinInventory.h>
 #include <Modloader/app/methods/Moon/uberSerializationWisp/PlayerUberStateInventory.h>
 #include <Modloader/app/methods/SpiritShardsShopScreen.h>
+#include <Modloader/app/methods/SeinInteraction.h>
+#include <Modloader/app/types/ShardTraderEntity.h>
+#include <Modloader/app/types/ShardTraderNPC.h>
+#include <Modloader/app/types/SpiritShardsShopScreen.h>
 #include <Modloader/app/types/SpellUIExperience.h>
 #include <Modloader/app/types/UI.h>
 #include <Modloader/app/methods/SpellUIExperience.h>
@@ -40,7 +52,19 @@
 #include <Modloader/app/methods/SeinLevel.h>
 #include <Modloader/app/methods/MenuScreenManager.h>
 #include "Progress.h"
+#include <Modloader/app/methods/EntityPlaceholder.h>
+#include <Modloader/app/methods/HealthBar.h>
+#include <Modloader/app/methods/CrabEntity.h>
+#include <Modloader/app/methods/LizardEntity.h>
+#include <Modloader/app/methods/SavePedestal.h>
+#include <Modloader/app/methods/RestoreCheckpointController.h>
 #include <Modloader/app/methods/PlayerSpiritShards.h>
+#include <Modloader/app/types/ShrineCombat.h>
+#include <Modloader/app/types/CollectablePlaceholder.h>
+#include <Modloader/app/methods/CollectablePlaceholder.h>
+#include <Modloader/app/types/ShardSlotUpgradePickup.h>
+#include <Modloader/app/structs/ShrineCombat.h>
+#include <Modloader/app/structs/PlayerUberStateShards.h>
 #include <Modloader/app/methods/SeinSpiritMagnet.h>
 #include <Modloader/app/methods/SeinDoubleJump.h>
 #include <Modloader/app/methods/SeinBashAttack.h>
@@ -55,9 +79,14 @@
 #include <Modloader/app/methods/UnityEngine/Object.h>
 #include <Modloader/app/types/DamageReceiver.h>
 #include <Modloader/app/methods/TitleScreenManager.h>
+#include <Modloader/app/types/TitleScreenManager.h>
+#include <Modloader/app/methods/LegacyTransparencyAnimator.h>
+#include <Modloader/app/methods/MoonTimelineUiFader.h>
+#include <Modloader/app/methods/Moon/Timeline/MoonTimeline.h>
 #include <Modloader/app/methods/TitleScreenPressStartLogic.h>
 #include <Modloader/app/methods/SaveSlotsUI.h>
 #include <Modloader/app/methods/SaveSlotUI.h>
+#include <Modloader/app/methods/MessageBox.h>
 #include <filesystem>
 #include "Regen.h"
 #include <Modloader/app/methods/UnityEngine/Collider.h>
@@ -68,6 +97,7 @@
 #include <Modloader/app/methods/Core/Input.h>
 #include <Modloader/app/methods/PlayerInput.h>
 #include <Modloader/app/methods/MenuTabManager.h>
+#include <Modloader/app/types/MenuTabManager.h>
 #include <Modloader/app/methods/SmartInput/CompoundButtonInput.h>
 #include <Modloader/app/methods/SmartInput/CompoundAxisInput.h>
 #include <Modloader/app/methods/UnityEngine/GUIStyle.h>
@@ -95,6 +125,7 @@
 #include <Modloader/app/methods/MeleeComboMoveHammerChargeable.h>
 #include <Modloader/app/methods/SeinSpiritSpearSpell.h>
 #include <Modloader/app/methods/BowArrow.h>
+#include <Modloader/app/methods/SpiritGrenade.h>
 #include <Modloader/app/methods/SpiritTurret.h>
 #include <Modloader/app/methods/SpiritFlameProjectile.h>
 #include <Modloader/app/methods/SpiritSentry.h>
@@ -109,9 +140,13 @@
 #include <Modloader/app/methods/Grdk/Wrapper.h>
 #include <Modloader/app/methods/Moon/DamageReceiver.h>
 #include <Modloader/app/methods/Moon/EnemyEntity.h>
+#include <Modloader/app/methods/MantisGrayboxEntity.h>
 #include <Modloader/app/methods/Moon/Entity.h>
+#include <Modloader/app/methods/Moon/Vitals.h>
+#include <Modloader/app/methods/DamageDealer.h>
 #include <Modloader/app/methods/SeinDamageReciever.h>
 #include <Modloader/app/methods/GameController.h>
+#include <Modloader/app/types/GameController.h>
 #include <Modloader/app/methods/ActionSequence.h>
 #include <Modloader/app/types/ActionSequence.h>
 #include <Modloader/app/methods/Game/UI.h>
@@ -128,7 +163,9 @@ namespace {
     using Weapon=genesis::Weapon;
     using Affinity=genesis::Affinity;
     genesis::Arsenal arsenal;
+    genesis::ProjectileVariants projectiles;
     thread_local bool sentryImpact=false;
+    thread_local bool burstImpact=false;
     Weapon attack_source(app::Damage* hit){
         using D=app::DamageType__Enum;
         using A=app::AbilityType__Enum;
@@ -138,11 +175,16 @@ namespace {
             case D::ChargeShot:case D::Bow:return Weapon::Arc;
             case D::LightSpear:case D::SpiritSpear:return Weapon::Spike;
             case D::SpiritSentry:return Weapon::Sentry;
+            case D::Grenade:
+                if(burstImpact || hit->fields.m_abilityType==A::Grenade)return Weapon::Burst;
+                break;
             case D::SpiritFlame:
                 if(sentryImpact || hit->fields.m_abilityType==A::TurretSpell)return Weapon::Sentry;
                 break;
             case D::Projectile:case D::Explosion:
+                if(burstImpact)return Weapon::Burst;
                 switch(hit->fields.m_abilityType){
+                    case A::Grenade:return Weapon::Burst;
                     case A::SpiritSentrySpell:case A::TurretSpell:return Weapon::Sentry;
                     case A::SpiritSpearSpell:case A::LightSpearSpell:return Weapon::Spike;
                     case A::Bow:case A::BowCharge:return Weapon::Arc;
@@ -223,7 +265,7 @@ namespace {
     constexpr auto mainColor = app::UberShaderProperty_Color__Enum::MainColor;
     // Each move can spawn a separate ribbon and a detached shockwave.
     // Work on their live instances only, never on the shared ShockWave prefab.
-    struct SlashTint { GCHandleId handle; app::Color original, applied; float until; Weapon weapon; Affinity element; };
+    struct SlashTint { GCHandleId handle; app::Color original, applied; float until; Weapon weapon; Affinity element; bool projectile; };
     std::unordered_map<app::Renderer*,SlashTint> slashes;
     void update_slashes(float now,bool all) {
         using namespace app::classes::UnityEngine;
@@ -234,7 +276,7 @@ namespace {
                 auto* go=Component::get_gameObject(reinterpret_cast<app::Component_1*>(r));
                 auto c=Shader::GetColor_1(r,mainColor);
                 bool ours=c.r==rec.applied.r && c.g==rec.applied.g && c.b==rec.applied.b;
-                if(!all && arsenal.get(rec.weapon).element==rec.element && now<rec.until && go && GameObject::get_activeInHierarchy(go)) {
+                if(!all && (rec.projectile || arsenal.get(rec.weapon).element==rec.element) && now<rec.until && go && GameObject::get_activeInHierarchy(go)) {
                     if(!ours) {
                         rec.original=c;
                         rec.applied.a=c.a;
@@ -308,7 +350,7 @@ namespace {
                          : active.affinity == "wind" ? app::Color{.15f,1.52f,.62f,original.a}
                          : active.affinity == "storm" ? app::Color{.12f,.58f,1.8f,original.a}
                          : active.affinity == "umbral" ? app::Color{.64f, .26f, 1.f, original.a}
-                         : app::Color{1.95f, .92f, .065f, original.a};
+                         : weapon_color(Affinity::Radiant,original.a);
         Shader::SetColor_1(renderer, mainColor, color);
         tints[self] = { renderer, original, Shader::GetColor_1(renderer, mainColor) };
         static bool logged = false;
@@ -354,7 +396,8 @@ namespace {
     Regen regen;
     void combat_action(){if(enabled)regen.action();}
     bool regenHeld=false,wheelHeld=false;
-    std::string lastCast="Last cast    /    None";
+    constexpr const char* noCast="Last cast    /    None";
+    std::string lastCast=noCast;
     using Slot=app::SpellInventory_Binding__Enum;
     Slot regen_binding(app::SeinCharacter* p){
         if(!p || !p->fields.PlayerSpells) return Slot::None;
@@ -369,8 +412,16 @@ namespace {
         return std::format("Cast    /    Regenerate on {} or H",slot==Slot::ButtonX?"X":slot==Slot::ButtonY?"Y":"B");
     }
     bool playingRegen=false;
+    float regenHealDuration=.4f;
+    Regen::RecastInput recast;
+    void reset_regen_input(){
+        regenHeld=wheelHeld=false;
+        recast={};
+    }
+    bool hollow();
     void begin_regen(const char* source,bool queued=false){
-        if(playingRegen || !regen.start(queued)) return;
+        if(hollow() || playingRegen || !regen.start(queued)) return;
+        recast={};
         if(review::running){review::cast=true;review::note("cast");}
         lastCast=std::format("Last cast    /    {}    /    {}",regen.name(),source);
         modloader::info("Genesis",lastCast);
@@ -382,6 +433,7 @@ namespace {
         return p;
     }
     #include "TalentRuntime.inl"
+    #include "SkullRuntime.inl"
     // Only change RGB on live Regenerate instances. Preserve the timeline's
     // animated transparency and restore pooled objects when their effect ends.
     bool track_regen_tint(){
@@ -562,6 +614,10 @@ namespace {
             }
             return;
         }
+        if(hollow()){
+            if(self->fields.CurrentState!=SpellState::Idle)spell_state(self,SpellState::Idle);
+            playingRegen=false;return;
+        }
         if(!enabled || !active.equipped("regen")) return next::SeinMeditateSpell::UpdateCharacterState(self);
         auto& f=self->fields;
         auto state=f.CurrentState;
@@ -570,6 +626,7 @@ namespace {
             if(regen.phase!=Regen::Casting) return;
             clean_regen_colors(true);
             playingRegen=true;
+            regenHealDuration=f.HealDuration;
             spell_state(self,SpellState::IdleToLoop);
         } else if(!playingRegen){
             return next::SeinMeditateSpell::UpdateCharacterState(self);
@@ -592,7 +649,7 @@ namespace {
                 tint_regenerate(go,.35f,"charge");
             }
             // Match the original charge animation even when the gameplay benefit starts earlier.
-            if(regen.phase!=Regen::Casting && f.m_currentStateTime+f.IdleToChargingDuration>=(regen.kind==Regen::Wind?.875f:1.25f)){
+            if(regen.phase!=Regen::Casting && f.m_currentStateTime+f.IdleToChargingDuration>=regen.releaseTime()){
                 spell_state(self,SpellState::Heal);
                 if(review::running) review::note(std::format("heal-release,{:.3f}",f.HealDuration));
             }
@@ -607,50 +664,48 @@ namespace {
         auto* p=regen_player();
         Slot slot=regen_binding(p);
         auto* menu=Game::UI::get_Menu();
-        if(slot==Slot::None || (menu && menu->fields.m_equipmentWhellVisible) ||
+        if(!p || (menu && menu->fields.m_equipmentWhellVisible) ||
            GameController::get_InputLocked(game) || SeinCharacter::get_IsSuspended(p)){
+            wheelHeld=false;recast={};
+            return;
+        }
+        if(slot==Slot::None){
             wheelHeld=false;
+            if(recast.source==Regen::RecastInput::Wheel)recast={};
             return;
         }
         auto* button=Core::Input::GetCommand(SpellInventory::BindingToButton(slot));
         bool held=button && button->fields.IsPressed;
-        if(held && !wheelHeld && !button->fields.WasPressed && !button->fields.Used) begin_regen("Ability wheel");
+        if(held && !wheelHeld && !button->fields.WasPressed && !button->fields.Used){
+            if(playingRegen)recast.press(Regen::RecastInput::Wheel,regen,regenHealDuration);
+            else begin_regen("Ability wheel");
+        }
         wheelHeld=held;
+    }
+    void reset_regen_player(){
+        regen.reset();
+        reset_regen_input();
+        playingRegen=false;
+        restore_charge();
     }
     void tick_regen(float dt){
         using namespace app::classes;
         if(regen.phase==Regen::Idle) return;
         auto* p=regen_player();
-        if(!p){regen.reset();return;}
+        if(!p){reset_regen_player();return;}
         if(SeinCharacter::get_IsSuspended(p)) return;
         auto* hp=p->fields.Mortality->fields.Health;
         auto* mp=p->fields.Energy;
         float life=SeinHealthController::get_Amount(hp);
-        if(life<=0){regen.reset();return;}
+        if(life<=0){reset_regen_player();return;}
         float cap=SeinHealthController::get_MaxHealth(hp);
         auto prev=regen.phase;
         const bool fullyCharged=regen.fullRadiant(dt);
         regen.advance(dt,regenHeld || wheelHeld,cap);
         if(talent_bound(5)){
-            auto on=[](int n){return talents.has(5,n);};
-            const bool released=regen.releasedFrom(prev);
-            if(released){
-                if(on(0)) regen.heal+=1;
-                if(on(2)) regen.gain+=.15;
-                if(on(6) && SeinEnergy::get_Current(mp)>=.25f){
-                    SeinEnergy::set_Current(mp,SeinEnergy::get_Current(mp)-.25f);regen.heal+=3;
-                }
-                if(on(7) && life>=cap) regen.gain+=.5;
-                if(on(9) && regen.kind==Regen::Frost) regen.shield+=cap*.05;
-                if(on(11) && regen.kind==Regen::Radiant && fullyCharged) regen.heal+=cap*.05;
-                if(on(12)) regen.gain+=1;
-            }
-            if(on(14) && prev==Regen::Aura && regen.phase==Regen::Release) regen.heal+=cap*.05;
-            if(on(8) && regen.kind==Regen::Fire) regen.heal*=1.2;
-            if(on(3)) regen.heal*=1.1;
-            if(on(4) && life<cap*.3f){regen.heal*=1.4;if(talents.trained(5) && released)regen.gain+=.5;}
-            if(on(12)) regen.heal*=.5;
-            if(on(13)){regen.heal*=1.25;regen.gain*=.5;}
+            const float energy=SeinEnergy::get_Current(mp);
+            const float cost=regen.applyTalents(talents,prev,fullyCharged,life,cap,energy);
+            if(cost>0)SeinEnergy::set_Current(mp,energy-cost);
         }
         float heal=std::min(float(regen.heal),cap-life);
         float mana=std::min(float(regen.gain),SeinEnergy::get_MaxEnergy(mp)-SeinEnergy::get_Current(mp));
@@ -660,20 +715,33 @@ namespace {
         if(prev!=regen.phase) modloader::info("Genesis",std::format("Regen {} phase {} HP {:.2f} energy {:.2f}",regen.name(),int(regen.phase),SeinHealthController::get_Amount(hp),SeinEnergy::get_Current(mp)));
     }
     #include "Fields.inl"
+    #include "TrainingEnemy.inl"
     IL2CPP_INTERCEPT(void, GameController, FixedUpdate, app::GameController* self) {
         next::GameController::FixedUpdate(self);
         if (!enabled) return;
         auto* menu = app::classes::Game::UI::get_Menu();
         if(!(menu && menu->fields.m_isPaused) && !app::classes::GameController::get_IsSuspended(self))
         {
-            if(active.equipped("regen") && !review::stockHeal) wheel_cast(self);
+            if(inWorld && active.equipped("regen") && !review::stockHeal){
+                wheel_cast(self);
+                using Input=Regen::RecastInput;
+                bool held=recast.source==Input::Wheel?wheelHeld:regenHeld;
+                auto input=recast.consume(regen,U::Time::get_fixedDeltaTime(),playingRegen,held);
+                if(input!=Input::None){
+                    if(review::running && input==Input::Wheel)review::note("wheel-buffered");
+                    begin_regen(input==Input::Wheel?"Ability wheel (buffered)":"Keyboard (buffered)");
+                }
+            }else recast={};
             tick_regen(app::classes::UnityEngine::Time::get_fixedDeltaTime());
             if(inWorld)tick_fields(U::Time::get_fixedDeltaTime());
-        }
+            if(inWorld)skull_tick(self,U::Time::get_fixedDeltaTime());
+            trainingEnemy.tick();
+        }else recast={};
         if(!menu || !menu->fields.m_isPaused) arsenal.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime());
         effects.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime(), menu && menu->fields.m_isPaused);
     }
 
+    std::array<float,Forge::weaponCount> lastContact{-100,-100,-100,-100,-100,-100};
     IL2CPP_INTERCEPT(app::DamageResult, Moon::DamageReceiver, ResolveDamage,
                      app::DamageReceiver* self, app::Damage* hit) {
         auto* enemy = self->fields.m_enemyEntity;
@@ -682,7 +750,10 @@ namespace {
         if(enemy && hit && fieldDamage.contains(hit->fields.ID)){
             const bool burst=effects.hammerBurst(enemy);
             const auto center=burst?enemy_center(self):app::Vector3{};
+            const auto force=hit->fields.m_force;
+            if(enemy==trainingEnemy.get())hit->fields.m_force={0,0};
             auto result=next::Moon::DamageReceiver::ResolveDamage(self,hit);
+            hit->fields.m_force=force;
             if(review::running)review::note(std::format("field-damage,{:.2f}",result.AmountReceived));
             if(result.AmountReceived>0){
                 if(effects.resolveSeal(enemy))seals.erase(enemy);
@@ -700,7 +771,7 @@ namespace {
         if(weapon==Weapon::Count){
             // Include other player weapons such as Spirit Star and Blaze without
             // attributing environmental or enemy damage to Ori's weapons.
-            if(!effects.sealed(enemy))return next::Moon::DamageReceiver::ResolveDamage(self,hit);
+            if(!effects.sealed(enemy) && !talents.skulls.has(Skull::BloodPact))return next::Moon::DamageReceiver::ResolveDamage(self,hit);
             auto* ori=regen_player();
             const bool owned=ori && hit->fields.DamageOwner &&
                 hit->fields.DamageOwner==app::classes::SeinCharacter::get_DamageOwner(ori);
@@ -710,7 +781,7 @@ namespace {
             const float base=hit->fields.m_amount;
             const bool burst=effects.hammerBurst(enemy);
             const auto center=burst?enemy_center(self):app::Vector3{};
-            hit->fields.m_amount*=float(effects.multiplier(enemy));
+            hit->fields.m_amount*=float(effects.multiplier(enemy))*talents.skulls.outgoing(false);
             resolving=enemy;
             auto result=next::Moon::DamageReceiver::ResolveDamage(self,hit);
             hit->fields.m_amount=base;
@@ -721,22 +792,27 @@ namespace {
             }
             return result;
         }
+        auto flight=projectiles.resolve(arsenal,weapon,hit->fields.ID,weapon==Weapon::Arc || weapon==Weapon::Spike);
         auto amount = hit->fields.m_amount;
         auto element=arsenal.get(weapon).element;
         auto force=hit->fields.m_force;
         auto charged=hit->fields._Charged_k__BackingField || kind==Type::ChargeShot ||
             (collidingArrow && collidingArrow->fields._Charged_k__BackingField);
-        auto* arrow=weapon==Weapon::Arc?arrow_rule(hit,charged):nullptr;
-        if(arrow && (!arrow->charged || (arrow->hit && element!=Affinity::Radiant)))element=Affinity::Original;
+        auto* arrow=weapon==Weapon::Arc?arrow_rule(hit):nullptr;
+        // A collision may already have spawned a crystal. Only suppress a
+        // duplicate effect after damage, never the hit's equipped affinity.
         auto at=enemy_center(self);
         bool hammerSeal=effects.hammerBurst(enemy);
-        hit->fields.m_amount *= static_cast<float>(effects.multiplier(enemy)*arsenal.damage(weapon));
+        const bool readyBefore=effects.ready(enemy);
+        const float effectFactor=static_cast<float>(effects.multiplier(enemy)*arsenal.damage(weapon));
+        hit->fields.m_amount*=effectFactor;
         int tree=int(weapon);
-        bool boundWeapon=talent_bound(tree);
+        bool boundWeapon=weapon!=Weapon::Burst && talent_bound(tree);
         auto* player=talents.enabled?regen_player():nullptr;
-        static float lastContact[5]={-100,-100,-100,-100,-100};
         auto now=Unity::Time::get_time();
         auto stun=hit->fields.m_stunDuration;
+        const float skullFactor=talents.skulls.outgoing(resisted(enemy,element,now));
+        hit->fields.m_amount*=skullFactor;
         bool linger=player && boundWeapon && talents.has(tree,8);
         genesis::Response bonus;
         if(player){
@@ -748,9 +824,8 @@ namespace {
             auto gap=now-lastContact[tree];
             genesis::Contact contact{gap<0?100:gap,std::hypot(target.x-pos.x,target.y-pos.y),
                 !SeinCharacter::get_IsOnGround(player),charged,
-                effects.marked(enemy),element!=Affinity::Original};
-            if(boundWeapon)bonus=talents.contact(tree,contact,full);
-            talents.generalHit(bonus,contact,full);
+                effects.marked(enemy),element!=Affinity::Original,!forge.enabled};
+            bonus=talents.weaponHit(tree,contact,full,boundWeapon);
             if(movement.pending){
                 auto extra=talents.motionHit(movement.tree,now-movement.start,contact);
                 bonus.power+=extra.power-1;bonus.force*=extra.force;
@@ -758,44 +833,44 @@ namespace {
             }
             hit->fields.m_amount*=bonus.power;
             hit->fields.m_force.x*=bonus.force;hit->fields.m_force.y*=bonus.force;
-            hit->fields.m_stunDuration+=bonus.stun+((linger && element==Affinity::Wind)?.2f:0.f);
+            hit->fields.m_stunDuration+=bonus.stun+(element==Affinity::Wind?genesis::Arsenal::windStun(linger):0.f);
         }
         combatUntil=U::Time::get_time()+5;
         auto since=now-lastLaunch;
         bool routing=followUp && since>=0 && since<=2 && talent_bound(6);
+        float launchFactor=1;
         if(routing){
-            auto has=[](int n){return talents.has(6,n);};
-            if((verticalLaunch<0&&has(4))||(verticalLaunch>0&&has(5)))hit->fields.m_amount*=1.2f;
-            if(verticalLaunch<0 && has(4) && talents.trained(6))bonus.life+=1;
-            if(has(6))bonus.energy+=.2f;
-            float push=1;
-            if(element!=Affinity::Original){
-                if(has(8))hit->fields.m_amount*=1.12f;
-                if(has(9))hit->fields.m_stunDuration+=.15f;
-                if(has(10))bonus.energy+=.15f;
-                if(has(11))push+=.5f;
-            }
-            if(has(12))hit->fields.m_amount*=.8f;
-            if(has(13))hit->fields.m_amount*=since<=.7f?1.5f:.85f;
-            if(has(14)){push*=2;hit->fields.m_amount*=.85f;}
-            hit->fields.m_force.x*=push;hit->fields.m_force.y*=push;
+            auto launch=talents.launchHit(since,verticalLaunch,element!=Affinity::Original,!forge.enabled);
+            launchFactor=launch.power;
+            bonus.life+=launch.life;bonus.energy+=launch.energy;
+            hit->fields.m_amount*=launch.power;
+            hit->fields.m_stunDuration+=launch.stun;
+            hit->fields.m_force.x*=launch.force;hit->fields.m_force.y*=launch.force;
             if(!player)player=regen_player();
         }
+        const bool measure=review::running && review::combatLog.is_open();
+        const auto modified=hit->fields.m_amount;
+        const auto requestedForce=hit->fields.m_force;
+        const bool practiceHit=enemy==trainingEnemy.get();
         if(review::running && review::sentryCheck && weapon==Weapon::Sentry)
             hit->fields.m_amount=std::min(hit->fields.m_amount,.25f);
+        if(practiceHit)hit->fields.m_force={0,0};
         if(review::running && review::index>=31 && kind==Type::Sword)
             hit->fields.m_amount=std::min(hit->fields.m_amount,1.f); // Keep the visual test target alive.
+        const auto sent=hit->fields.m_amount,sentStun=hit->fields.m_stunDuration;
+        const auto sentForce=hit->fields.m_force;
+        float lifeGained=0,energyGained=0;
         resolving = enemy;
         auto result = next::Moon::DamageReceiver::ResolveDamage(self, hit);
         hit->fields.m_amount = amount;
         hit->fields.m_force=force;
         hit->fields.m_stunDuration=stun;
         if(result.AmountReceived>0){
+            if(talents.skulls.has(Skull::Resistance) && resolving==enemy && element!=Affinity::Original)
+                lastElement[enemy]={element,now};
             if(routing)followUp=false;
             movement.pending=false;
-            auto beforeGain=regen.gain;
-            regen.hit();
-            if(regen.gain>beforeGain && talent_bound(5) && talents.has(5,10))regen.gain+=.1;
+            regen.hit(talents.has(5,10) && talent_bound(5));
             if(player && player==regen_player()){
                 using namespace app::classes;
                 auto* hp=player->fields.Mortality->fields.Health;
@@ -803,9 +878,14 @@ namespace {
                 float life=SeinHealthController::get_Amount(hp);
                 lastContact[tree]=now;
                 float reward=bonus.life;
+                const float energyBefore=measure?SeinEnergy::get_Current(mp):0;
                 if(life>0 && reward>0)SeinHealthController::set_Amount(hp,std::min(life+reward,SeinHealthController::get_MaxHealth(hp)));
                 float energy=bonus.energy;
                 if(energy>0)SeinEnergy::Gain(mp,energy);
+                if(measure){
+                    lifeGained=SeinHealthController::get_Amount(hp)-life;
+                    energyGained=SeinEnergy::get_Current(mp)-energyBefore;
+                }
             }
             if(review::running && review::sentryCheck && review::armedShot && weapon==Weapon::Sentry)++review::hits;
             if(arrow)element=arrow->contact(element);
@@ -815,6 +895,15 @@ namespace {
                 if(weapon==Weapon::Hammer)hammerTempo=true;
             }
             if(element!=Affinity::Original) modloader::info("Genesis",std::format("{} hit {:.2f} tempo {}",arsenal.get(weapon).name,result.AmountReceived,arsenal.tempo));
+        }
+        if(measure){
+            review::combatLog<<std::format("{:.3f},{},{},{},{},{},{},",
+                U::Time::get_unscaledTime()-review::origin,review::index,tree,arsenal.slot[tree],
+                int(charged),int(practiceHit),talents.skulls.mask)
+                <<std::format("{},{},{},{},{},{},{},{},",amount,effectFactor,skullFactor,
+                    bonus.power,launchFactor,modified,sent,result.AmountReceived)
+                <<std::format("{},{},{},{},{}",std::hypot(requestedForce.x,requestedForce.y),
+                    std::hypot(sentForce.x,sentForce.y),sentStun,lifeGained,energyGained)<<std::endl;
         }
         if (result.AmountReceived > 0 && kind==Type::Sword) {
             if (sample.move) {
@@ -838,6 +927,17 @@ namespace {
                 }
             }
             effects.hit(enemy,weapon,element,linger);
+            if(enemy==trainingEnemy.get())++trainingEnemy.hits;
+            if(review::running && review::bowTargets && enemy==trainingEnemy.get() && weapon==Weapon::Arc && result.AmountReceived>0){
+                auto expected=arsenal.get(weapon).element;
+                bool applied=expected==Affinity::Ember?effects.multiplier(enemy,true)==1.25:
+                    expected==Affinity::Radiant?(review::holdBow?
+                        readyBefore && !effects.sealed(enemy) && result.AmountReceived>amount:
+                        !readyBefore && effects.sealed(enemy)):review::fieldsSeen>0;
+                if(expected==Affinity::Radiant)review::note(std::format("seal before {} after {} damage {:.1f} received {:.1f}",readyBefore,effects.sealed(enemy),amount,result.AmountReceived));
+                if(applied)++review::hits;
+                review::note(std::format("bow hit,{},effect {}",arsenal.get(weapon).name,applied));
+            }
         }
         resolving = nullptr;
         return result;
@@ -845,23 +945,19 @@ namespace {
 
     IL2CPP_INTERCEPT(void, SeinDamageReciever, OnRecieveDamage, app::SeinDamageReciever* self, app::Damage* hit) {
         auto* owner = enabled && hit ? hit->fields.DamageOwner : nullptr;
+        if(owner && owner->fields.m_Entity && owner->fields.m_Entity==reinterpret_cast<app::Entity*>(trainingEnemy.get()))return;
         if(!enabled || !hit || hit->fields.m_amount<=0) return next::SeinDamageReciever::OnRecieveDamage(self,hit);
         auto amount=hit->fields.m_amount;
         combatUntil=U::Time::get_time()+5;
         auto* hp=app::classes::SeinDamageReciever::get_HealthController(self);
         float before=hp?app::classes::SeinHealthController::get_Amount(hp):0;
         if(owner && owner->fields.m_Entity) hit->fields.m_amount*=float(effects.multiplier(owner->fields.m_Entity,true));
+        hit->fields.m_amount*=talents.skulls.incoming(owner && owner->fields.m_Entity);
         if(talents.enabled){
             float factor=talents.incoming()-talents.motionGuard(movement.tree,Unity::Time::get_time()-movement.start);
             auto since=Unity::Time::get_time()-lastLaunch;
-            if(since>=0 && since<=2 && talent_bound(6)){
-                if(since<=1 && talents.has(6,1))factor-=.15f;
-                if(talents.has(6,12))factor-=.35f;
-            }
-            if(talent_bound(5)){
-                if(talents.has(5,1))factor-=.04f;
-                if(talents.has(5,5)&&regen.phase==Regen::Aura)factor-=.15f;
-            }
+            if(talent_bound(6))factor-=talents.launchGuard(since);
+            if(talent_bound(5))factor-=talents.regenGuard(regen.phase==Regen::Aura);
             hit->fields.m_amount*=std::max(.1f,factor);
         }
         double shield=regen.shield;
@@ -869,27 +965,36 @@ namespace {
         bool partial=hit->fields.m_amount>0;
         next::SeinDamageReciever::OnRecieveDamage(self, hit);
         hit->fields.m_amount=amount;
-        if(hp && il2cpp::unity::is_valid(hp) && app::classes::SeinHealthController::get_Amount(hp)<before) regen.interrupt();
+        if(hp && il2cpp::unity::is_valid(hp) && app::classes::SeinHealthController::get_Amount(hp)<before){regen.interrupt();recast={};}
         else if(partial && regen.phase==Regen::Aura) regen.shield=shield;
     }
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnDisable, app::EnemyEntity* self) {
+        lastElement.erase(self);
         if (resolving == self) resolving = nullptr;
         effects.forget(self);
         seals.erase(self);forget_slow(self);
         next::Moon::EnemyEntity::OnDisable(self);
     }
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnDied, app::EnemyEntity* self, app::DamageResult result) {
+        if(enabled && inWorld && talents.skulls.has(Skull::Volatile) && self!=trainingEnemy.get() && explosions.size()<48){
+            const auto at=app::classes::Moon::Entity::get_EntityRootPosition(reinterpret_cast<app::Entity*>(self));
+            if(std::isfinite(at.x) && std::isfinite(at.y))explosions.push_back({at});
+        }
+        lastElement.erase(self);
         if (resolving == self) resolving = nullptr;
         effects.forget(self);
         seals.erase(self);forget_slow(self);
         next::Moon::EnemyEntity::OnDied(self, result);
     }
     IL2CPP_INTERCEPT(void, SeinDamageReciever, OnKill, app::SeinDamageReciever* self, app::Damage* hit) {
+        ironDeath=enabled && inWorld && talents.skulls.has(Skull::Iron) && talents.skulls.wellSaved;
+        ironReturn=false;explosions.clear();lastElement.clear();
         resolving = nullptr;
         effects.clear();
         clear_fields();arsenal.advance(10);
+        lastContact.fill(-100);movement={};followUp=false;lastLaunch=-100;
         seals.clear();
-        regen.reset();
+        reset_regen_player();
         next::SeinDamageReciever::OnKill(self, hit);
     }
 }
@@ -899,7 +1004,6 @@ namespace {
 #include <Modloader/app/methods/UnityEngine/Input.h>
 #include <Modloader/app/methods/UnityEngine/Texture2D.h>
 #include <Modloader/app/methods/UnityEngine/Camera.h>
-#include <Modloader/app/methods/UnityEngine/ScreenCapture.h>
 #include <cmath>
 #include <format>
 
@@ -925,7 +1029,7 @@ namespace {
         if(stock) return {.54f,.91f,1,1};
         if(active.affinity=="wind") return {.17f,1,.65f,1};
         if(active.affinity=="storm") return {.09f,.48f,1,1};
-        return active.affinity == "radiant" ? Color{1,.72f,.14f,1} :
+        return active.affinity == "radiant" ? Color{1,.85f,.14f,1} :
                active.affinity == "ember" ? Color{1,.45f,.13f,1} : Color{.79f,.54f,1,1};
     }
     void clear_bursts();
@@ -1103,8 +1207,8 @@ namespace {
         }
         float fade=(1-u)*(1-u);
         if(color.r>.99f) {
-            // Amber corona with a short sunburst and a small ivory center.
-            glow(x,y,274*scale,190*scale,{1,.51f,.035f,1},.72f*fade);
+            // Gold corona with a short sunburst and a small ivory center.
+            glow(x,y,274*scale,190*scale,{1,.84f,.07f,1},.72f*fade);
             for(int i=0;i<8;i++) {
                 float a=i*.785398f+.23f;
                 for(int j=0;j<10;j++) {
@@ -1152,7 +1256,7 @@ namespace {
             if(review::running && !review::marks){++review::marks;review::note("mark,"+kind);}
             if(review::running && ready && !review::sealReady){review::sealReady=true;review::note("seal-ready");}
             bool seal=kind=="radiant",fire=kind=="ember";
-            Color hue=kind=="frost"?Color{.45f,.92f,1,1}:fire?Color{1,.19f,.025f,1}:seal?Color{1,.72f,.04f,1}:Color{.69f,.24f,1,1};
+            Color hue=kind=="frost"?Color{.45f,.92f,1,1}:fire?Color{1,.19f,.025f,1}:seal?Color{1,.85f,.04f,1}:Color{.69f,.24f,1,1};
             float fade=seal?1.f:std::clamp(float(effects.remaining(key))*3,0.f,1.f);
             if(seal){
                 float rx=36*s,ry=32*s;
@@ -1174,7 +1278,7 @@ namespace {
                     U::GUI::set_color(color);
                     U::GUI::DrawTexture_1({x-w,y-h,2*w,2*h},halo);
                 };
-                light(2,{1,.69f,.12f,ready?.36f:.22f});
+                light(2,{1,.84f,.12f,ready?.36f:.22f});
                 if(flash>0) light(5+10*flash,{1,.9f,.46f,.68f*flash});
             } else for(int i=0;i<12;i++) {
                 float phase=std::fmod(t*(fire?1.27f:.71f)+i*.618034f,1.f);
@@ -1339,6 +1443,50 @@ namespace {
         }
     #include "ReviewRun.inl"
     #include "PracticeMenu.inl"
+    // Disposable StandardCheck world only. Use the same input paths and
+    // persistence as the debugger, then leave via the native title screen.
+    void review_skull_edits(app::GameController* self,float now){
+        using namespace app::classes;
+        static int step=0;
+        static float due=0;
+        if(now<due)return;
+        auto* menu=Game::UI::get_Menu();
+        if(!menu || worldClient || SaveSlotsManager::get_CurrentSlotIndex()!=1){
+            review::finish("unexpected skull test world");return;
+        }
+        if(step==0){
+            if(talents.skulls.mask!=3){review::finish("new game lost skulls");return;}
+            if(GameController::get_InputLocked(self) || GameController::get_IsSuspended(self))return;
+            MenuScreenManager::ShowMenuScreen(menu,ScreenId::Inventory,true,false,true);
+        }else if(step==1){
+            if(!book()){review::finish("inventory did not open");return;}
+            enter_debug(0);cursor=Preset;
+        }else if(step<=8){
+            constexpr unsigned keys[]={Up,Accept,Accept,Down,Down,Accept,0};
+            pending=keys[step-2];menu_update();
+            if(step==8){
+                if(!open || debugSkull!=Skull::Famine || talents.skulls.mask!=6){
+                    review::finish("debugger skull selection failed");return;
+                }
+                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"SkullDebug.png").wstring()));
+            }
+        }else if(step==9){
+            pending=Back;menu_update();
+            if(debugSkull>=0 || !open){review::finish("debugger skull back failed");return;}
+            leave_debug();MenuScreenManager::HideMenuScreen(menu,false,true);
+        }else{
+            if(GameController::get_InputLocked(self) || GameController::get_IsSuspended(self))return;
+            setupCheck=false;standardCheck=false;
+            review::profiles=review::switchCheck=true;
+            review::visits=review::profileIndex=1;
+            review::loaded=review::continuing=false;
+            review::profileSince=-1;
+            GameController::GoBackToMainMenu(self,false,app::RestartReason__Enum::Quit);
+            return;
+        }
+        due=now+(step==0 || step==8 || step==9?1.f:.35f);
+        ++step;
+    }
     IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
         next::GameController::Update(self);
         release_effects(U::Time::get_unscaledTime(),!inWorld);
@@ -1353,6 +1501,192 @@ namespace {
         practice.advance(dt,frozen);
         if(campaignOpen){update_campaign(self);return;}
         if(!inWorld && worldOpened>=0)dispatch_world();
+        if(review::profiles && review::playing()){
+            using namespace app::classes;
+            if(review::switchCheck && !inWorld)load_talents(false);
+            if(U::Input::GetKeyDown_1(Key::Escape) || std::filesystem::exists(modloader::base_path()/"stop.flag")){
+                review::finish("profiles interrupted");return;
+            }
+            static int vendor=0,balance=0,vendorPrice=0;
+            static float vendorDeadline=0;
+            static float due=0;
+            if(vendor){
+                if(now<due)return;
+                auto* menu=Game::UI::get_Menu();
+                auto* player=regen_player();
+                if(!menu || !player || !worldClient || SaveSlotsManager::get_CurrentSlotIndex()!=1){
+                    review::finish("vendor context lost");return;
+                }
+                auto* shards=player->fields.PlayerSpiritShards;
+                constexpr auto triple=app::SpiritShardType__Enum::TripleJump;
+                if(!shards){review::finish("vendor inventory unavailable");return;}
+                if(vendor==-2){
+                    // The NPC supplies the inventory. Opening the panel directly
+                    // bypasses the interaction and can leave an empty grid.
+                    if(now>vendorDeadline){review::finish("Twillen interaction unavailable");return;}
+                    due=now+.25f;
+                    auto* loader=types::InstantLoadScenesController::get_class()->static_fields->Instance;
+                    if(!loader || InstantLoadScenesController::get_IsLoading(loader) ||
+                       GameController::get_InputLocked(self) || !player->fields.Abilities)return;
+                    auto* wrapper=player->fields.Abilities->fields.InteractionWrapper;
+                    auto* state=wrapper?wrapper->fields.State:nullptr;
+                    if(!state || state->fields.m_isInNPCInteraction)return;
+                    auto* target=SeinInteraction::GetAvailableInteractable(state);
+                    if(!target)return;
+                    const void* type=target->klass;
+                    if(type!=types::ShardTraderEntity::get_class() && type!=types::ShardTraderNPC::get_class()){
+                        review::finish("interaction target is not Twillen");return;
+                    }
+                    auto* stock=type==types::ShardTraderEntity::get_class()
+                        ?reinterpret_cast<app::ShardTraderEntity*>(target)->fields.ShardsInStock
+                        :reinterpret_cast<app::ShardTraderNPC*>(target)->fields.ShardsInStock;
+                    review::note(std::format("Twillen interaction stock {}",stock?stock->fields._size:-1));
+                    vendor=-1;vendorDeadline=now+20.f;
+                    SeinInteraction::StartInteraction(state,target);
+                    return;
+                }
+                if(vendor==-1){
+                    if(menu->fields.CurrentScreen!=ScreenId::ShardsShop){
+                        if(now>vendorDeadline)review::finish("Twillen interaction did not open shop");
+                        return;
+                    }
+                    vendor=1;due=now+1.f;return;
+                }
+                if(vendor==4){
+                    sync_world();
+                    const bool shard=PlayerSpiritShards::HasShard(shards,triple);
+                    bool flagsMatch=true;
+                    for(int i=0;i<genesis::rewardCount;++i){
+                        const bool expected=i==1 || i==26 || i==42 || i==47 || i==51;
+                        if(world_flag(i)!=expected){
+                            flagsMatch=false;
+                            review::note(std::format("Unexpected post-purchase reward flag {}",i));
+                        }
+                    }
+                    review::note(std::format("Twillen spent {} expected {} flags match {} owned {} points {} shard {}",balance-light_balance(),vendorPrice,flagsMatch,forge.owned,talents.budget(),shard));
+                    const bool ok=balance-light_balance()==vendorPrice && flagsMatch && !shard && talents.budget()==1 &&
+                        talents.pickups.contains(genesis::mapShards[1]) && talents.shrines.size()==1 && talents.shrines.contains("seed-4") &&
+                        forge.owned==(Forge::bit(0,5)|Forge::bit(5,4)|Forge::bit(3,4));
+                    review::finish(ok?"vendor ready":"vendor reward mismatch");return;
+                }
+                if(menu->fields.CurrentScreen!=ScreenId::ShardsShop){review::finish("vendor closed");return;}
+                auto* screens=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::SpiritShardsShopScreen::get_class()));
+                if(!screens || screens->max_length!=1){review::finish("vendor screen missing");return;}
+                auto* screen=reinterpret_cast<app::SpiritShardsShopScreen*>(screens->vector[0]);
+                auto* stock=shards->fields.InventoryItemsAvailableToBuy;
+                auto* grid=screen->fields.Grid;
+                auto* items=grid?grid->fields.m_itemsCache:nullptr;
+                if(vendor==1){
+                    review::note(std::format("Twillen offers {} grid {}",stock?stock->fields._size:-1,items?items->fields._size:-1));
+                    if(!stock || !stock->fields._size){review::finish("vendor stock empty");return;}
+                    bool offered=false;
+                    for(auto id:il2cpp::ListIterator(stock))offered|=id==triple;
+                    if(!offered){review::finish("vendor Triple Jump not offered");return;}
+                    if(!items || !items->fields._size){review::finish("vendor grid empty");return;}
+                }
+                auto* item=SpiritShardsShopScreen::GetActualInventoryItem(screen,triple);
+                if(!item){review::finish("vendor slot missing");return;}
+                if(vendor==1)SpiritShardsShopScreen::FocusOnShard(screen,item);
+                if(vendor==2)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"TwillenRandom.png").wstring()));
+                if(vendor==3){
+                    auto* selected=SpiritShardsShopScreen::get_SelectedSpiritShard(screen);
+                    review::note(std::format("Twillen initialized {} selected {} target {}",screen->fields.m_isInited,
+                        selected?int(selected->fields.m_type):-1,int(item->fields.m_type)));
+                    if(!selected || selected->fields.m_type!=triple){review::finish("vendor wrong item");return;}
+                    if(!SpiritShardsShopScreen::CanPurchase(screen)){review::finish("vendor cannot purchase");return;}
+                    SpiritShardsShopScreen::CompletePurchase(screen);
+                    MenuScreenManager::HideMenuScreen(menu,false,true);
+                }
+                ++vendor;due=now+1.f;return;
+            }
+            if(!review::switchCheck || !review::continuing || !inWorld || !regen_player() ||
+               GameController::get_InputLocked(self) || GameController::get_IsRestarting(self))return;
+            static float since=-1;
+            if(since<0)since=now;
+            if(now-since<3)return;
+            load_talents(true);
+            int slot=SaveSlotsManager::get_CurrentSlotIndex();
+            review::note(std::format("Gameplay visit {} slot {} randomizer {} forge {} file {}",review::visits,slot,worldClient,forge.randomized,talentFile.string()));
+            if(review::skullCheck){
+                if(slot!=1 || worldClient || forge.randomized || forge.enabled || !talents.enabled ||
+                   talentFile.empty() || talents.skulls.mask!=6 || int(GameController::get_GameDifficultyMode(self))!=2){
+                    review::finish("skull reload mismatch");return;
+                }
+                review::note("skull overrides restored");
+                review::finish("standard ready");return;
+            }
+            if(slot!=review::profileIndex || worldClient!=(slot!=0) || forge.randomized!=worldClient || talentFile.empty() ||
+               (worldClient && savedCampaign.seedValue()!=(slot==2?"67897":"12345"))){
+                review::finish("gameplay mismatch");return;
+            }
+            if(worldClient){
+                sync_world();
+                const bool second=slot==2;
+                const auto folder=worldFolder(slot),session=modloader::base_path();
+                auto bytes=[](const std::filesystem::path& path){
+                    // FileSeedSource reads the generated seed in Windows text mode.
+                    std::ifstream in(path);
+                    return std::string(std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>());
+                };
+                const auto parsed=bytes(session/"parsed-seed.txt");
+                const bool seed=!parsed.empty() && parsed==bytes(folder/"world.wotwr");
+                const auto settings=bytes(session/"settings.json");
+                const auto snapshot=session/"loaded-client.json";
+                const auto mismatch=genesis::preferenceMismatch(
+                    genesis::Json::parse(settings,nullptr,false),genesis::Json::parse(bytes(snapshot),nullptr,false));
+                if(!mismatch.empty()){
+                    review::note("Client preference mismatch: "+mismatch);
+                    review::finish("client settings mismatch");return;
+                }
+                std::error_code ec;
+                std::filesystem::rename(snapshot,session/std::format("client-visit-{}.json",review::visits),ec);
+                if(ec){review::finish("could not archive settings snapshot");return;}
+                review::note("All 22 client preferences, controller mode and cursor confinement matched");
+                int minimap=-1;
+                float shake=-1;
+                std::ifstream(session/"loaded-options.txt")>>minimap>>shake;
+                const int difficulty=int(GameController::get_GameDifficultyMode(self));
+                const bool options=!settings.empty() && genesis::Json::parse(settings,nullptr,false)==
+                    genesis::Json::parse(bytes(folder/"settings.json"),nullptr,false) &&
+                    difficulty==(second?2:1) && minimap==int(!second) && std::abs(shake-(second?.65f:.95f))<.001f;
+                const bool rewards=burstRewards && forge.enabled && talents.enabled==!second &&
+                    (second ? talents.pickups.empty() && talents.shrines.empty() && forge.owned==Forge::bit(0,3) :
+                     talents.budget()==1 && talents.pickups.contains(genesis::mapShards[1]) &&
+                     talents.shrines.size()==1 && talents.shrines.contains("seed-4") &&
+                     forge.owned==(Forge::bit(0,5)|Forge::bit(int(Weapon::Burst),4)));
+                bool flags=true;
+                for(int i=0;i<genesis::rewardCount;++i){
+                    const bool expected=second?i==29:i==1 || i==26 || i==47 || i==51;
+                    if(world_flag(i)!=expected){flags=false;review::note(std::format("unexpected reward flag {}",i));}
+                }
+                review::note(std::format("Seed {} parsed match {} settings {} difficulty {} minimap {} shake {} rewards {} native flags {}",
+                    savedCampaign.seedValue(),seed,options,difficulty,minimap,shake,rewards,flags));
+                if(!seed || !options || !rewards || !flags){review::finish("resume state mismatch");return;}
+                if(!second && review::visits==1 && std::filesystem::exists(session/"vendor.flag")){
+                    genesis::LightGrant grant;grant.move(1);
+                    std::ifstream priceFile(session/"vendor.flag");
+                    if(!(priceFile>>vendorPrice) || vendorPrice<=0 || vendorPrice>grant.amount()){
+                        review::finish("vendor price missing or invalid");return;
+                    }
+                    auto* menu=Game::UI::get_Menu();
+                    if(!menu || !add_debug_light(grant)){review::finish("vendor setup failed");return;}
+                    balance=light_balance();
+                    auto* player=regen_player();
+                    const auto pos=SeinCharacter::get_Position(player);
+                    review::visit_point(player,{-281.3f,-4236.4f,pos.z});
+                    vendor=-2;due=now+1.f;vendorDeadline=now+12.f;return;
+                }
+            }else if(talents.budget()!=0 || !talents.shrines.empty() || forge.owned!=0 || talents.enabled){
+                review::finish("unexpected vanilla rewards");return;
+            }
+            constexpr int twoSeeds[]={0,1,2,1,2,0};
+            if(++review::visits==(review::secondSeed?int(std::size(twoSeeds)):3)){review::finish("switches ready");return;}
+            review::profileIndex=review::secondSeed?twoSeeds[review::visits]:1-slot;
+            review::continuing=review::loaded=false;
+            review::profileSince=since=-1;
+            GameController::GoBackToMainMenu(self,false,app::RestartReason__Enum::Quit);
+            return;
+        }
         if(standardCheck && review::playing() && review::loaded){
             static float since=U::Time::get_unscaledTime();
             float t=U::Time::get_unscaledTime()-since;
@@ -1360,7 +1694,22 @@ namespace {
             if(inWorld && regen_player()){
                 load_talents(true);
                 if(!talentFile.empty() && t>7){
+                    if(genesis::unified() && !savedAt(campaignRoot(),1)){
+                        static float attempt=-1;
+                        if(t>attempt+3 && app::classes::SaveSlotsManager::get_CurrentSlotIndex()==1 &&
+                           !worldClient && app::classes::GameController::IsOriInSafeSpotForCheckpoint(self)){
+                            attempt=t;
+                            app::classes::GameController::CreateCheckpointWithSave(self);
+                        }
+                        return;
+                    }
                     int difficulty=int(app::classes::GameController::get_GameDifficultyMode(self));
+                    if(review::skullCheck){
+                        if(difficulty!=2 || !talents.enabled || forge.enabled || forge.randomized){
+                            review::finish("skull world options mismatch");return;
+                        }
+                        review_skull_edits(self,now);return;
+                    }
                     review::note(std::format("Standard difficulty {} talents {} elements {} randomized {}",difficulty,talents.enabled,forge.enabled,forge.randomized));
                     review::finish(difficulty==2 && talents.enabled && !forge.enabled && !forge.randomized?"standard ready":"standard mismatch");
                 }
@@ -1374,7 +1723,7 @@ namespace {
                 if(now-start>70){review::finish("world timeout");return;}
                 if(inWorld && regen_player() && !app::classes::GameController::get_InputLocked(self)){
                     load_talents(true);sync_world();
-                    if(!talentFile.empty() && forge.randomized && talents.enabled){
+                    if(!talentFile.empty() && forge.randomized && (talents.enabled || review::secondSeed)){
                         static auto since=now;
                         using namespace app::classes;
                         float t=now-since;
@@ -1386,12 +1735,21 @@ namespace {
                             phase=1;
                         }
                         static bool resuming=std::filesystem::exists(modloader::base_path()/"resume.flag");
-                        // Version 3 adds Fang and changes placements for the same seed.
+                        // Seed 12345 has different placements for each reward table.
+                        const int slotIndex=burstRewards?26:fangReward?23:26;
+                        const int returnPhase=review::secondSeed?2:burstRewards?5:4;
                         auto verify=[&](){
+                            if(review::secondSeed){
+                                review::note(std::format("seed {} Umbral Edge {} mask {} talents {}",savedCampaign.seedValue(),world_flag(29),forge.owned,talents.enabled));
+                                return savedCampaign.seedValue()=="67897" && !talents.enabled && forge.enabled &&
+                                    int(GameController::get_GameDifficultyMode(self))==2 &&
+                                    world_flag(29) && !world_flag(51) && forge.owned==Forge::bit(0,3);
+                            }
                             bool intact=(fangReward?forge.unlocked(0,5) && world_flag(47):forge.unlocked(3,1) && world_flag(39)) && talents.budget()==1 && talents.pickups.contains(genesis::mapShards[1]) &&
-                                talents.shrines.size()==1 && savedCampaign.seedValue()=="12345" && world_flag(1) && world_flag(fangReward?23:26);
+                                talents.shrines.size()==1 && savedCampaign.seedValue()=="12345" && world_flag(1) && world_flag(slotIndex);
                             review::note(std::format("seed {} points {} weapon {} build slots {} flags {} {} {}",savedCampaign.seedValue(),talents.budget(),
-                                fangReward?forge.unlocked(0,5):forge.unlocked(3,1),talents.shrines.size(),world_flag(fangReward?47:39),world_flag(1),world_flag(fangReward?23:26)));
+                                fangReward?forge.unlocked(0,5):forge.unlocked(3,1),talents.shrines.size(),world_flag(fangReward?47:39),world_flag(1),world_flag(slotIndex)));
+                            if(burstRewards)intact=intact && forge.unlocked(int(Weapon::Burst),4) && world_flag(51);
                             return intact;
                         };
                         if(resuming){
@@ -1406,14 +1764,15 @@ namespace {
                         }
                         if(t<4)return;
                         static float moved=0;
-                        if(phase>=1 && phase<=3){
-                            const int indices[]={fangReward?23:26,1,fangReward?47:39};
-                            app::Vector3 sites[]={{-851.85f,-4403.19f,home.z},{-439.52f,-4461.38f,home.z},{-332.26f,-4437.58f,home.z}};
-                            if(fangReward){sites[0]={-282.5f,-4012.5f,home.z};sites[2]={567.34f,-4443.36f,home.z};}
-                            auto target=sites[phase-1];
-                            auto index=indices[phase-1];
+                        if(phase>=1 && phase<returnPhase){
+                            const int indices[]={slotIndex,1,fangReward?47:39,51};
+                            app::Vector3 sites[]={{-851.85f,-4403.19f,home.z},{-439.52f,-4461.38f,home.z},{-332.26f,-4437.58f,home.z},{955.73f,-4147.91f,home.z}};
+                            if(burstRewards){sites[0]={-231.5f,-3868.9f,home.z};sites[2]={-597.37f,-4548.30f,home.z};}
+                            else if(fangReward){sites[0]={-282.5f,-4012.5f,home.z};sites[2]={567.34f,-4443.36f,home.z};}
+                            auto target=sites[review::secondSeed?3:phase-1];
+                            auto index=review::secondSeed?29:indices[phase-1];
                             if(!moved){
-                                if(fangReward && phase==1){
+                                if(!burstRewards && fangReward && phase==1){
                                     auto* spells=player->fields.PlayerSpells;
                                     auto* skills=player->fields.PlayerAbilities;
                                     if(!PlayerAbilities::HasAbility(skills,app::AbilityType__Enum::Sword)){
@@ -1425,7 +1784,7 @@ namespace {
                                 review::visit_point(player,target);
                                 moved=now;
                             }else if(!world_flag(index) && now-moved<6){
-                                if(fangReward && phase!=2){
+                                if(!burstRewards && fangReward && phase!=2){
                                     float elapsed=now-moved;
                                     if(elapsed>1 && std::fmod(elapsed,.64f)<.1f)review::attackUntil=U::Time::get_time()+.08f;
                                     target.x+=std::sin(elapsed*3)*1.25f;
@@ -1437,9 +1796,17 @@ namespace {
                                 review::note(std::format("reward {} collected {}",genesis::rewardName(index),world_flag(index)));
                                 phase++;moved=0;
                             }
-                        }else if(phase==4){
+                        }else if(phase==returnPhase){
                             review::visit_point(player,home);phase++;moved=now;
-                        }else if(phase==5 && now-moved>3)review::finish(verify()?"world ready":"pickup check failed");
+                        }else if(phase==returnPhase+1 && now-moved>3){
+                            if(!GameController::IsOriInSafeSpotForCheckpoint(self))return;
+                            if(!verify()){review::finish("pickup check failed");return;}
+                            GameController::CreateCheckpointWithSave(self);
+                            review::note("Requested post-reward checkpoint");
+                            ++phase;moved=now;
+                        }else if(phase==returnPhase+2 && now-moved>3){
+                            review::finish(verify()?"world ready":"pickup check failed");
+                        }
                     }
                 }
             }
@@ -1453,7 +1820,7 @@ namespace {
         if(inWorld)sync_world();
         if(restoreGear && !sample.move && tints.empty()){
             change(forge.enabled?forge.equipped[0]:0);
-            for(int w=1;w<5;w++)arsenal.select(Weapon(w),forge.enabled?forge.equipped[w]:0);
+            for(int w=1;w<Forge::weaponCount;w++)arsenal.select(Weapon(w),forge.enabled?forge.equipped[w]:0);
             restoreGear=false;
         }
         if(review::talentCheck && inWorld && !talents.enabled){
@@ -1502,13 +1869,24 @@ namespace {
         if(review::talentCheck && book() && std::filesystem::exists(modloader::base_path()/"shop.flag"))
             check_store();
         if(!inWorld){grantOnResume=queuedCast=false;return;}
+        if(trainingEnemy.queued && !book() && !app::classes::GameController::get_InputLocked(self) && regen_player() && trainingEnemy.ready()){
+            auto at=app::classes::SeinCharacter::get_Position(regen_player());
+            at.x+=4.f;at.y+=.2f;
+            feedback=trainingEnemy.spawn(at)?"Practice enemy placed.":"Red mantis unavailable in this area.";
+        }
         auto* menu=app::classes::Game::UI::get_Menu();
         if(open || (menu && menu->fields.m_isPaused) || app::classes::GameController::get_InputLocked(self) ||
-            app::classes::GameController::get_IsSuspended(self) || !regen_player()) return;
+            app::classes::GameController::get_IsSuspended(self) || !regen_player()){
+            // A paused menu can stop FixedUpdate entirely.
+            recast={};
+            return;
+        }
         if(grantOnResume){grantOnResume=false;grant_practice_skills(self);}
         if(active.equipped("regen")){
             regenHeld=U::Input::GetKey(Key::H);
-            if((queuedCast || U::Input::GetKeyDown_1(Key::H)) && !playingRegen && regen.phase!=Regen::Casting){
+            bool pressed=U::Input::GetKeyDown_1(Key::H);
+            if(pressed && playingRegen)recast.press(Regen::RecastInput::Keyboard,regen,regenHealDuration);
+            if((queuedCast || pressed) && !playingRegen && regen.phase!=Regen::Casting){
                 begin_regen(queuedCast?"On resume":"Keyboard",queuedCast);queuedCast=false;
             }
         }
@@ -1536,18 +1914,135 @@ namespace {
         }
     }
     #include "Moonwell.inl"
+    void draw_difficulty_table(){
+        // Read the three live objects directly. The randomizer intercepts the
+        // current-mode getter and can change the shop multiplier on a read.
+        auto* game=app::classes::types::GameController::get_class()->static_fields->Instance;
+        if(!game || !il2cpp::unity::is_valid(game))return;
+        const auto& f=game->fields;
+        const auto current=int(app::classes::GameController::get_GameDifficultyMode(game));
+        const app::GameController_GameModeBalanceSettings* modes[]={
+            f.EasyModeBalanceSettings,f.NormalModeBalanceSettings,f.HardModeBalanceSettings};
+        constexpr Color blue{.31f,.91f,1,1},faint{.58f,.78f,.89f,1},gold{1,.8f,.39f,1};
+        label(525,345,"Game settings",blue);
+        const char* names[]={"Ori deals","Ori takes","Boss health","Shop costs","Escape speed"};
+        static bool captured=false;
+        const bool report=!captured && review::skullCheck && review::playing() && modes[0] && modes[1] && modes[2];
+        for(int r=0;r<5;r++)label(525,377+27*r,names[r],faint);
+        for(int i=0;i<3;i++){
+            float x=668+94*i;
+            auto color=current==i?gold:white;
+            label(x,345,genesis::difficulties[i],color);
+            if(current==i)filament(x-4,370,63,gold);
+            if(!modes[i]){label(x,377,"N/A",faint);continue;}
+            const auto& b=modes[i]->fields;
+            const float values[]={b.OriDealtDamageMultiplier,b.OriReceivedDamageMultiplier,
+                b.BossesHealthMultiplier,b.ExperienceOrbCostMultiplier,b.EscapeSpeedMultiplier};
+            if(report)review::note(std::format("Difficulty table {} dealt {} received {} boss {} cost {} escape {}",
+                genesis::difficulties[i],values[0],values[1],values[2],values[3],values[4]));
+            for(int r=0;r<5;r++)label(x,377+27*r,std::format("{:.2f}x",values[r]),color);
+        }
+        if(report)captured=true;
+        label(525,519,worldClient?"Randomizer may override shop costs.":"Before skulls and talents.",faint);
+    }
+    void draw_skulls(const genesis::Skulls& mods,int cursor,bool debug){
+        using S=genesis::Skulls;
+        constexpr Color blue{.31f,.91f,1,1},faint{.58f,.78f,.89f,1},gold{1,.8f,.39f,1};
+        for(int i=0;i<S::Count;i++){
+            float y=117+i*42.f;
+            bool on=mods.has(S::Id(i)),focus=cursor==i;
+            if(focus)selection(65,y,395,39);
+            if(on)glow(89,y+19,27,27,gold,.75f);
+            label(108,y+7,S::entries[i].name,focus?white:on?gold:faint);
+            label(373,y+7,on?"On":"Off",on?gold:faint);
+        }
+        const auto& item=S::entries[cursor];
+        label(525,120,item.name,gold);
+        label(830,120,std::format("{} active",mods.count()),blue);
+        filament(518,148,390,blue);
+        label(525,160,item.rule,white);
+        label(525,187,item.detail,faint);
+        label(525,230,std::format("Skulls    /    Enemy hits on Ori    {:.2f}x",mods.incoming(true)),gold);
+        label(525,258,std::format("Skulls    /    Ori's hits on foes    {:.2f}x",mods.outgoing(false)),blue);
+        if(mods.has(S::Resistance))label(525,286,std::format("Repeated element    {:.3f}x",mods.outgoing(true)),faint);
+        if(debug){
+            draw_difficulty_table();
+            label(525,588,feedback.empty()?"Changes save to this world only.":feedback,gold);
+        }else{
+            label(525,413,"Only the debugger can change skulls",faint);
+            label(525,443,"after you start this world.",faint);
+        }
+        filament(65,561,900,blue);
+        label(65,588,"D-pad   Choose       A   Toggle       B   Return",blue);
+    }
     #include "CampaignView.inl"
+    constexpr Color cyan{.31f,.91f,1,1},dim{.58f,.78f,.89f,1};
+    void variant_details(int index,const genesis::Variant& item,float x,float y){
+        const auto w=Weapon(index);
+        const bool linger=lingering(w);
+        std::string first=item.detail,second;
+        switch(item.element){
+            case Affinity::Ember:
+                first=w==Weapon::Sentry?"Hit the same foe twice within 2s for Frenzy.":
+                    w==Weapon::Spike || w==Weapon::Hammer?"Apply Frenzy to enemies near the impact.":
+                    w==Weapon::Arc?"The first enemy hit by each arrow gains Frenzy.":"Apply Frenzy on hit.";
+                second=std::format("Foes deal and take 25% more damage for {}s.",linger?5:4);
+                break;
+            case Affinity::Umbral:
+                first="Apply Veil on hit.";
+                second=std::format("Foes deal and take 25% less damage for {}s.",linger?5:4);
+                break;
+            case Affinity::Radiant:
+                first=std::format("Seal on hit. Wait {} for {}.",linger?"2.65s":"3s",
+                    w==Weapon::Hammer?"2.5x damage and a burst":"4x damage");
+                second="Early hits from any weapon reset the timer.";
+                break;
+            case Affinity::Frost:{
+                auto crystal=genesis::Field::make(w,item.element,0,0,0,1,0,linger);
+                first=w==Weapon::Hammer?"Slower wind-up. Slams plant a crystal.":
+                    w==Weapon::Sentry?"Sentry hits plant a crystal every 1.35s.":"Impacts plant an ice crystal.";
+                second=std::format("Bursts after {}s and slows foes for {}s.",crystal.delay,crystal.chillDuration());
+                break;
+            }
+            case Affinity::Storm:
+                if(w==Weapon::Edge){
+                    first=std::format("Hit again within {} to keep Storm Tempo.",linger?"1.6s":"1.2s");
+                    second="Each stack adds 7.5% sword damage, up to 30%.";
+                }else if(w==Weapon::Sentry)second="Storm Tempo decays 55% slower while firing.";
+                else if(w==Weapon::Hammer)second="At 3 Tempo, slams add a shockwave.";
+                else if(w==Weapon::Spike)second="Each spear hit adds 2/3 Tempo, up to 4.";
+                break;
+            case Affinity::Wind:
+                if(w==Weapon::Sentry)first=std::format("Sentry targets enemies {}% farther away.",linger?35:20);
+                break;
+            default:break;
+        }
+        label(x,y,first,dim);
+        if(!second.empty())label(x,y+28,second,cyan);
+    }
     #include "PracticeView.inl"
 }
 
 void genesis_title_entered(){
+    trainingEnemy.dismiss();
     worldSlot=-1;highlightedSlot=-1;
-    legacyRewards=fangReward=false;
+    legacyRewards=fangReward=burstRewards=false;
     setWorldRules(true);
 }
 
 void draw_genesis(bool title) {
     if(!enabled) return;
+    if(title && inWorld){
+        // Debugger overrides belong to this visit. A respawn in the same
+        // world keeps the selected affinity via reset_regen_player().
+        reset_regen_player();
+        regen.kind=Regen{}.kind;
+        lastContact.fill(-100);
+        ironDeath=ironReturn=false;explosions.clear();
+        lastElement.clear();
+        lastCast=noCast;
+        queuedCast=grantOnResume=false;
+    }
     inWorld = !title;
     if(title) review::title();
     auto old=U::GUI::get_color();
@@ -1555,13 +2050,59 @@ void draw_genesis(bool title) {
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
     if(title && campaignOpen)draw_campaign(width,height);
+    if(title && !campaignOpen && worldDetails.slot>=0 && worldOpened<0 &&
+       app::classes::TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::ProfileSelected){
+        const float opacity=worldDetails.opacity();
+        auto* style=U::GUISkin::get_label(U::GUI::get_skin());
+        int size=U::GUIStyle::get_fontSize(style);
+        auto matrix=U::GUI::get_matrix(),m=matrix;
+        float s=std::min(width/1030.f,height/680.f);
+        float h=48+24.f*worldDetails.lines.size();
+        s=std::min(s,height*.61f/h);
+        m.m00=m.m11=s;m.m03=width-278*s;m.m13=std::max(height*.29f,(height-h*s)*.5f);
+        U::GUI::set_matrix(m);
+        auto ink=[opacity](float x,float y,const std::string& str,Color tint){
+            if(opacity<=0)return;
+            tint.a*=opacity;
+            auto* msg=il2cpp::string_new(str);
+            for(auto offset:{-1.f,1.f}){
+                U::GUI::set_color({.03f,.012f,.02f,.75f*opacity});
+                U::GUI::Label_1({x+offset,y+1,340,26},msg);
+            }
+            U::GUI::set_color(tint);
+            U::GUI::Label_1({x,y,340,26},msg);
+        };
+        U::GUIStyle::set_fontSize(style,17);
+        ink(0,0,"World Settings",white);
+        glow(124,30,335,3.8f,{1,.94f,.82f,1},.86f*opacity);
+        glow(124,30,193,15,{1,.94f,.82f,1},.16f*opacity);
+        float y=35;
+        for(const auto& [key,value]:worldDetails.lines){
+            U::GUIStyle::set_fontSize(style,14);
+            if(!key.empty())ink(0,y,key+":",white);
+            U::GUIStyle::set_fontSize(style,value.size()>16?12:14);
+            ink(92,y,value.size()>22?value.substr(0,19)+"...":value,{.63f,.93f,1,1});
+            y+=24;
+        }
+        U::GUIStyle::set_fontSize(style,size);
+        U::GUI::set_matrix(matrix);
+        if(review::playing()){
+            static float since=U::Time::get_unscaledTime();
+            static int captured=-1;
+            if(captured!=worldDetails.slot && U::Time::get_unscaledTime()-(review::profiles?review::profileSince:since)>1.65f){
+                captured=worldDetails.slot;
+                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/std::format("Continue{}.png",captured)).wstring()));
+            }
+        }
+    }
     if(title && !campaignOpen && highlightedSlot>=0 && worldOpened<0 &&
+       (highlightedMode==genesis::WorldKind::Invalid || highlightedMode==genesis::WorldKind::Conflict) &&
        app::classes::TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::SaveSlots){
         auto* style=U::GUISkin::get_label(U::GUI::get_skin());
         int size=U::GUIStyle::get_fontSize(style);
         float scale=std::min(width/1030.f,height/680.f);
         U::GUIStyle::set_fontSize(style,std::max(14,int(17*scale)));
-        float x=width*.5f-157*scale,y=height*.046f;
+        float x=width*.5f-157*scale,y=height*.09f;
         rect(x,y,314*scale,36*scale,{.008f,.035f,.067f,.91f});
         rect(x,y+35*scale,314*scale,scale,{.25f,.76f,.9f,.8f});
         label(x+16*scale,y+6*scale,std::format("SAVE  {:02}     /     {}",highlightedSlot+1,genesis::worldLabel(highlightedMode)),{.78f,.95f,1,1});
@@ -1594,13 +2135,28 @@ void draw_genesis(bool title) {
         U::GUIStyle::set_fontSize(style,size);
         U::GUI::set_matrix(matrix);
     }
-    if(title){effects.clear();seals.clear();clear_fields();placed=false;playingRegen=false;regen.reset();wheelHeld=regenHeld=false;}
+    if(title){effects.clear();seals.clear();clear_fields();placed=false;}
     if(tints.empty()) touched=false;
-    if(!title && (!fields.empty() || regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
+    if(!title && (!explosions.empty() || !fields.empty() || regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
         auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
         auto* camera=current && il2cpp::unity::is_valid(current) ? app::classes::GameplayCamera::get_Camera(current) : U::Camera::get_main();
         if(regen.phase!=Regen::Idle) capture_regen();
         if(camera && !fields.empty())draw_fields(camera,height);
+        if(camera)for(const auto& blast:explosions){
+            auto edge=blast.at;edge.x+=3.f;
+            const auto center=U::Camera::WorldToScreenPoint_2(camera,blast.at);
+            if(center.z<=0)continue;
+            const float radius=std::abs(U::Camera::WorldToScreenPoint_2(camera,edge).x-center.x);
+            const float pulse=std::min(blast.age,1.f);
+            const float fade=std::clamp((1.25f-blast.age)*4.f,0.f,1.f);
+            const Color ember{1,.32f,.11f,1};
+            glow(center.x,height-center.y,radius*2,radius*2,ember,fade*(blast.age>=1?.9f:.15f));
+            for(int j=0;j<36;++j){
+                float angle=j*.174533f+blast.age;
+                float size=radius*(.07f+pulse*.11f);
+                glow(center.x+radius*std::cos(angle),height-center.y+radius*std::sin(angle),size,size,ember,fade);
+            }
+        }
         if(camera && !effects.empty()) draw_marks(camera,width,height);
         if(camera && placed) {
             auto p=U::Camera::WorldToScreenPoint_2(camera,orb);
@@ -1657,7 +2213,7 @@ void draw_genesis(bool title) {
         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
         captureAt=-1;
     }
-    if(!title && !review::playing()) draw_debug(width,height);
+    if(!title && (!review::playing() || (review::skullCheck && open))) draw_debug(width,height);
     if(review::running && review::arsenalCheck && review::index<30){
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
         label(27,22,std::format("{:02} / {}    {}    {}    {:.2f}s",review::index+1-(review::sentryCheck?25:0),review::sentryCheck?5:26,

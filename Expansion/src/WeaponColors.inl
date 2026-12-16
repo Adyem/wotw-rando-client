@@ -4,27 +4,37 @@
         switch(element){
             case Affinity::Ember:return {1.7f,.13f,.016f,a};
             case Affinity::Storm:return {.04f,.4f,1.9f,a};
-            case Affinity::Radiant:return {2.f,.76f,.032f,a};
+            case Affinity::Radiant:return {1.65f,1.42f,.095f,a};
             case Affinity::Umbral:return {1.15f,.17f,1.65f,a};
             case Affinity::Frost:return {.32f,1.35f,1.8f,a};
             case Affinity::Wind:return {.12f,1.6f,.68f,a};
             default:return {1,1,1,a};
         }
     }
-    bool color_layer(Weapon w,app::Renderer* r,float until){
+    bool color_layer(Weapon w,app::Renderer* r,float until,bool projectile=false){
         auto element=arsenal.get(w).element;
-        if(element==Affinity::Original || !r || !il2cpp::unity::is_valid(r))return false;
+        if(!r || !il2cpp::unity::is_valid(r))return false;
         if(auto it=slashes.find(r);it!=slashes.end()){
-            if(it->second.weapon==w && it->second.element==element)it->second.until=until;
-            return false;
+            auto& previous=it->second;
+            if(previous.weapon==w && previous.element==element){previous.until=until;return false;}
+            if(!projectile || !previous.projectile)return false;
+            // A pooled renderer can be reused before the previous tint expires.
+            auto current=Shader::GetColor_1(r,mainColor);
+            if(current.r==previous.applied.r && current.g==previous.applied.g && current.b==previous.applied.b){
+                previous.original.a=current.a;
+                Shader::SetColor_1(r,mainColor,previous.original);
+            }
+            il2cpp::gchandle_free(previous.handle);
+            slashes.erase(it);
         }
+        if(element==Affinity::Original)return false;
         if(slashes.size()>=128)return false;
         auto c=Shader::GetColor_1(r,mainColor);
         auto hue=weapon_color(element,c.a);
         if(element==Affinity::Ember && (w==Weapon::Spike || w==Weapon::Sentry))
             hue={1.28f,.22f,0.f,c.a};
         Shader::SetColor_1(r,mainColor,hue);
-        slashes.emplace(r,SlashTint{il2cpp::gchandle_new(r),c,hue,until,w,element});
+        slashes.emplace(r,SlashTint{il2cpp::gchandle_new(r),c,hue,until,w,element,projectile});
         return true;
     }
     void visual_event(Weapon w,const char* part,int n){
@@ -36,12 +46,15 @@
     void color_object(Weapon w,app::GameObject* go,const char* part,float duration){
         using namespace app::classes;
         if(!enabled || !go || !il2cpp::unity::is_valid(go) || !U::GameObject::get_activeInHierarchy(go))return;
-        if(arsenal.get(w).element==Affinity::Original){visual_event(w,part,0);return;}
+        const auto name=std::string_view(part);
+        const bool projectile=w==Weapon::Arc || w==Weapon::Burst || (w==Weapon::Spike && name!="charge") ||
+            (w==Weapon::Sentry && (name=="sentry shot" || name=="impact"));
+        if(arsenal.get(w).element==Affinity::Original && (!projectile || slashes.empty())){visual_event(w,part,0);return;}
         auto list=il2cpp::unity::get_components_in_children<app::Renderer>(go,types::Renderer::get_class());
         if(list.empty() || list.size()>32)return;
         float until=U::Time::get_unscaledTime()+duration;
         int n=0;
-        for(auto* r:list)n+=color_layer(w,r,until);
+        for(auto* r:list)n+=color_layer(w,r,until,projectile);
         if(n && w!=Weapon::Edge){
             auto hue=weapon_color(arsenal.get(w).element,1);
             if(arsenal.get(w).element==Affinity::Ember && w!=Weapon::Hammer)hue={1.22f,.33f,0.f,1.f};
@@ -80,6 +93,11 @@
         next::MeleeComboMoveHammerChargeable::SpawnEffects(self);
         hammer_effects(self);
     }
+    IL2CPP_INTERCEPT(void,SpiritGrenade,Start,app::SpiritGrenade* self){
+        if(enabled)projectiles.launch(arsenal,Weapon::Burst,reinterpret_cast<std::uintptr_t>(self),U::Time::get_time());
+        next::SpiritGrenade::Start(self);
+        color_component(Weapon::Burst,self,"orb",4.f);
+    }
     IL2CPP_INTERCEPT(void,BowArrow,Release,app::BowArrow* self,app::DamageOwner* owner,bool charged){
         next::BowArrow::Release(self,owner,charged);
         arrow_release(self,charged);
@@ -96,8 +114,12 @@
         next::SeinSpiritSpearSpell::EnterShootSpear(self);
         if(!enabled)return;
         auto* flying=self->fields.m_spears;
-        if(flying && flying->fields._items)for(int i=0;i<flying->fields._size;i++)
-            color_component(Weapon::Spike,flying->fields._items->vector[i].SpearTransform,"spear",1.f);
+        if(flying && flying->fields._items)for(int i=0;i<flying->fields._size;i++){
+            const auto& spear=flying->fields._items->vector[i];
+            projectiles.launch(arsenal,Weapon::Spike,spear.DamageID,U::Time::get_time(),true);
+            auto flight=projectiles.resolve(arsenal,Weapon::Spike,spear.DamageID);
+            color_component(Weapon::Spike,spear.SpearTransform,"spear",1.f);
+        }
     }
     IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,UpdateCharge,app::SeinSpiritSpearSpell* self){
         next::SeinSpiritSpearSpell::UpdateCharge(self);
@@ -117,7 +139,7 @@
     IL2CPP_INTERCEPT(void,SeinBowAttack,ReleaseArrow,app::SeinBowAttack* self){
         if(review::arsenalCheck && review::running && review::testWeapon==Weapon::Arc){
             review::note(std::format("aim,{:.2f}",self->fields.m_currentAimAngle));
-            self->fields.m_currentAimAngle=self->fields.m_targetAimAngle=review::index==13?2.f:14.f;
+            self->fields.m_currentAimAngle=self->fields.m_targetAimAngle=review::bowTargets?0.f:review::index==13?2.f:14.f;
         }
         next::SeinBowAttack::ReleaseArrow(self);
     }
@@ -135,6 +157,8 @@
     IL2CPP_INTERCEPT(void,SpiritFlameProjectile,Detonate,app::SpiritFlameProjectile* self){
         auto prior=sentryImpact;
         sentryImpact=turret_shot(self);
+        auto* shot=sentryImpact?U::Component::get_gameObject(reinterpret_cast<app::Component_1*>(self)):nullptr;
+        auto flight=projectiles.resolve(arsenal,Weapon::Sentry,reinterpret_cast<std::uintptr_t>(shot),sentryImpact);
         if(sentryImpact){
             auto& data=self->fields;
             if(review::running && review::sentryCheck)
@@ -155,13 +179,14 @@
         next::InstantiateUtility::HandleInstantiationHooks(prefab,instance,pooled,cost,fresh);
         if(!enabled || !instance || instance==prefab || !il2cpp::unity::is_valid(instance))return;
         if(firingProjectile && prefab==firingProjectile){
+            projectiles.launch(arsenal,Weapon::Sentry,reinterpret_cast<std::uintptr_t>(instance),U::Time::get_time());
             arsenal.shot(lingering(Weapon::Sentry));
             if(review::arsenalCheck && review::running){if(review::armedShot)++review::shots;review::note("shot,"+il2cpp::unity::get_object_name(instance));}
             color_object(Weapon::Sentry,instance,"sentry shot",2.f);
             return;
         }
         bool tracing=review::arsenalCheck && review::running && review::index%5==1;
-        if(!tracing && !arsenal.slot[1] && !arsenal.slot[2] && !arsenal.slot[3] && !arsenal.slot[4])return;
+        if(!tracing && !arsenal.slot[1] && !arsenal.slot[2] && !arsenal.slot[3] && !arsenal.slot[4] && !arsenal.slot[5])return;
         auto name=il2cpp::unity::get_object_name(instance);
         if(tracing)review::note("spawn,"+name);
         // Some animation tracks spawn detached objects after the weapon has been released.
@@ -176,7 +201,9 @@
                 }
             }
         }
-        if(name.starts_with("hammerAttack") || name.starts_with("hammerHitEffect"))
+        if(burstImpact || name.starts_with("spiritGrenade") || name.starts_with("lightBurst"))
+            color_object(Weapon::Burst,instance,burstImpact?"burst":"orb trail",burstImpact?.8f:3.f);
+        else if(name.starts_with("hammerAttack") || name.starts_with("hammerHitEffect"))
             color_object(Weapon::Hammer,instance,"slam",.72f);
         else if(name.starts_with("spiritSpearImpactEffect") || name.starts_with("spiritSpearTrail"))
             color_object(Weapon::Spike,instance,"spear trail or impact",.9f);

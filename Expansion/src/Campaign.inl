@@ -1,5 +1,4 @@
     genesis::Generator generator;
-    bool launchingWorld=false;
     int sourceToken=0;
     float sourceRequested=0;
     bool queueWorld(int slot){
@@ -29,7 +28,7 @@
         out<<slot;out.close();
         if(!out){campaignHint="Could not request restart.";return;}
         if(test){
-            review::finish(resumeWorld?"resume requested":"generated");
+            review::finish("generated");
             if(!std::getenv("GENESIS_HANDOFF")){campaignOpen=false;return;}
             launchingWorld=true;return;
         }
@@ -64,7 +63,7 @@
                 !genesis::applyWorldSettings(modloader::base_path(),worldFolder(campaignSlot))){
                 campaignHint="Slot or settings changed. Return to slots.";return;
             }
-            worldSlot=campaignSlot;fangReward=true;legacyRewards=false;
+            worldSlot=campaignSlot;burstRewards=fangReward=true;legacyRewards=false;
             campaignOpen=false;confirmed=true;worldOpened=U::Time::get_unscaledTime();
             if(setupCheck && review::playing()){
                 setupCheck=false;worldCheck=true;
@@ -79,7 +78,9 @@
             if(status.empty())return;
             if(status!="ready"){campaignHint=status;return;}
             auto path=generator.directory/"campaign.json";
-            genesis::Json info={{"rewardVersion",3},{"slot",campaignSlot},{"seed",genesis::savedSeed(c)},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
+            genesis::Json info={{"rewardVersion",4},{"slot",campaignSlot},{"seed",genesis::savedSeed(c)},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
+            info["clientPreferences"]=genesis::clientPreferences(generator.settings);
+            info["skulls"]=c.skulls.mask;
             std::ofstream meta(path);meta<<info.dump(2);meta.close();
             if(!meta){campaignHint="Could not save campaign.";return;}
             if(sharedWorld()){
@@ -96,17 +97,6 @@
             close();campaignSlot=-1;return;
         }
         unsigned k=pending;pending=0;
-        auto openFreeSlot=[&]{
-            int target=freeCampaignSlot(campaignSlot);
-            if(target<0){campaignHint="All save slots are occupied.";return;}
-            SaveSlotsUI::SetCurrentItemAndScrollNow(setupUI,target);
-            auto* selected=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
-            if(!selected || selected->fields.SaveSlotIndex!=target || SaveSlotUI::get_HasSave(selected)){
-                campaignHint="Please select an empty save slot.";return;
-            }
-            campaignOpen=switchPrompt=false;
-            SaveSlotsUI::EmptySaveSlotSelected(setupUI);
-        };
         if(switchPrompt){
             if(k&Back){
                 if(standardStart){standardStart=switchPrompt=false;campaignHint.clear();}
@@ -119,7 +109,10 @@
             }
             if(campaignSlot<0 || campaignSlot>9){campaignHint="Unavailable slot.";return;}
             std::ofstream out(modloader::base_path()/"next-world.txt");
-            if(standardStart)out<<"standard:"<<campaignSlot<<":"<<c.difficulty<<int(c.talents)<<int(c.elements);
+            if(standardStart){
+                out<<"standard:"<<campaignSlot<<":"<<c.difficulty<<int(c.talents)<<int(c.elements);
+                for(int i=0;i<genesis::Skulls::Count;i++)out<<((c.skulls.mask>>i)&1u);
+            }
             else out<<"return:"<<campaignSlot;
             out.close();
             if(!out){campaignHint="Could not request restart.";return;}
@@ -128,47 +121,73 @@
             U::Application::Quit_2();
             return;
         }
-        // Copied-save trials exercise the same empty-slot menu first, then back out.
-        if(review::checkNewGame && review::playing()){
-            static float opened=now;
-            static bool captured=false;
-            if(U::Input::GetKeyDown_1(Key::Escape) || std::filesystem::exists(modloader::base_path()/"stop.flag")){
-                review::finish("stopped");return;
-            }
-            if(campaignSlot!=1 || resumeWorld || SaveSlotsUI::get_SelectingDifficulty(setupUI)){
-                review::finish("unexpected new game route");return;
-            }
-            if(now-opened<.6f)return;
-            if(!captured){
-                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"NewGame.png").wstring()));
-                captured=true;
-            }
-            if(now-opened<1.6f)return;
-            review::note("new game options verified, returning to copied save");
-            review::checkNewGame=false;
-            k=Back;
-        }
         if(setupCheck && review::playing()){
             static float start=now;
             static int step=0;
             if(now-start<.45f*step+.55f)return;
             static bool generate=std::filesystem::exists(modloader::base_path()/"generate.flag");
             constexpr unsigned actions[]={Right,Down,Accept,0,0,Down,Down,Down,Accept,Up,Right,Down,Accept,Down,Down,Accept,Right,0,Next,0,Next,Down,Accept,0,Next,0,Next,Accept,0,Next,Down,Accept,Right,Down,0,Accept,0,Prev,Prev,Down,Down,Accept,0,Down,Down,Down,Down,Accept,0,Down,Accept,0,Accept,0,Back,Back};
-            constexpr unsigned launch[]={Down,Accept,Down,Down,Down,Accept,Right,Left,Accept,Down,Down,Accept,Prev,Left,0,Prev,Accept,0,Back,Down,0,Accept};
+            constexpr unsigned launch[]={Down,Accept,Down,Down,Down,Accept,Right,Left,Accept,Down,Down,Accept,Prev,Left,0,Prev,Accept,0,Back,Down,Down,Accept};
             if(standardCheck){
-                constexpr unsigned standard[]={Right,Down,Down,Down,Accept,Down,0,Accept};
+                constexpr unsigned standard[]={Right,Down,Down,Down,Accept,Down,Down,Accept};
                 if(genesis::unified() && step==2 && c.shuffle){k=Accept;start+=.45f;}
+                else if(review::skullCheck && step==6 && c.row==7 && (c.skullCursor>=0 || !c.skulls.mask)){
+                    static size_t key=0;
+                    constexpr unsigned stack[]={Accept,Accept,Down,Accept,0,Back};
+                    if(key>=std::size(stack)){review::finish("skull picker did not close");return;}
+                    if(key==4){
+                        if(c.skulls.mask!=3 || c.skullCursor!=1){review::finish("skull stacking failed");return;}
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"SkullSetup.png").wstring()));
+                    }
+                    k=stack[key++];start+=.45f;
+                }
                 else{
                 if(step>=int(std::size(standard))){review::finish("standard menu failed");return;}
                 if(step==6)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Standard.png").wstring()));
                 k=standard[step++];
                 }
             }else if(generate){
-                if(resumeWorld){
-                    if(step==0)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Resume.png").wstring()));
-                    k=step++<3?0u:unsigned(Accept);
+                if(step==0){
+                    c.seed=review::secondSeed?67897:12345;
+                    if(review::secondSeed){c.difficulty=2;c.talents=false;}
+                }
+                // In the combined client, try Start with conflicting settings
+                // and undo both changes through the normal menu input path.
+                static const auto editQuests=[]{
+                    std::vector<unsigned> buttons{Up,Up,Accept,Up,Up,Up,Up,Accept,Next,Next};
+                    const auto header=std::find(std::begin(genesis::headers),std::end(genesis::headers),std::string_view("no_quests"));
+                    buttons.insert(buttons.end(),header-std::begin(genesis::headers),Down);
+                    buttons.insert(buttons.end(),{Accept,Back,Down,Down});
+                    return buttons;
+                }();
+                static size_t conflictStep=0;
+                const auto n=editQuests.size();
+                if(genesis::unified() && step==21 && conflictStep<2*n+3){
+                    const auto action=conflictStep++;
+                    if(action==n){
+                        if(c.page || c.row!=8 || !c.quests || !*c.setupWarning()){
+                            review::finish("conflict setup failed");return;
+                        }
+                        k=Accept;
+                    }else if(action==n+1){
+                        if(campaignHint!=c.setupWarning() || generator.process || sourceToken ||
+                            std::filesystem::exists(worldFolder(campaignSlot)/"arguments.json") ||
+                            genesis::inspectSlot(campaignRoot(),campaignSlot)!=genesis::WorldKind::Empty){
+                            review::finish("conflicting start accepted");return;
+                        }
+                        review::note("conflicting start blocked before generation");
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Conflict.png").wstring()));
+                        k=0;
+                    }else if(action==2*n+2){
+                        if(c.page || c.row!=8 || c.quests || *c.setupWarning()){
+                            review::finish("conflict correction failed");return;
+                        }
+                        review::note("conflicting settings corrected");
+                        k=0;
+                    }else k=editQuests[action<n?action:action-n-2];
+                    start+=action==n+1?1.2f:.14f;
                 }else{
-                if(step==0)c.seed=12345;
+                if(step==20 && review::secondSeed){c.mapValues[0]=0;c.playValues[0]=65;}
                 if(step==14 || step==17)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(step==14?"Controls.png":"Map.png")).wstring()));
                 if(step==20)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Campaign.png").wstring()));
                 if(step>=int(std::size(launch))){review::finish("generation failed");return;}
@@ -202,6 +221,12 @@
             else k=step<int(std::size(actions))?actions[step++]:unsigned(Back);
             }
             }
+        }
+        if(c.skullCursor>=0){
+            if(k&Back)c.skullCursor=-1;
+            else if(k&(Up|Down))c.skullCursor=(c.skullCursor+genesis::Skulls::Count+(k&Down?1:-1))%genesis::Skulls::Count;
+            else if(k&Accept)c.skulls.toggle(c.skullCursor);
+            return;
         }
         if(browser.browsing){
             if(k&Back){browser.browsing=false;return;}
@@ -239,20 +264,21 @@
             }
             return;
         }
-        if(!resumeWorld && c.row==4 && !c.editing && ((k&Next) || (!c.textSeed.empty() && (k&Accept)))){
+        if(c.row==4 && !c.editing && ((k&Next) || (!c.textSeed.empty() && (k&Accept)))){
             seedEditor.begin(c.seedValue());return;
         }
         if(c.editing){
-            if(k&Left)c.digit=(c.digit+8)%9;
-            if(k&Right)c.digit=(c.digit+1)%9;
-            if(k&(Up|Down))c.adjust(k&Up?1:-1);
+            if(c.typedDigits.empty()){
+                if(k&Left)c.digit=(c.digit+8)%9;
+                if(k&Right)c.digit=(c.digit+1)%9;
+                if(k&(Up|Down))c.adjust(k&Up?1:-1);
+            }else if(U::Input::GetKeyDown_1(Key::Backspace))c.typedDigits.pop_back();
             for(int i=0;i<10;i++){
                 if(U::Input::GetKeyDown_1(Key(int(Key::Alpha0)+i)) || U::Input::GetKeyDown_1(Key(int(Key::Keypad0)+i))){
-                    unsigned unit=1;for(int j=c.digit;j<8;j++)unit*=10;
-                    c.seed=c.seed-c.seed/unit%10*unit+i*unit;c.digit=(c.digit+1)%9;
+                    c.typeDigit(i);
                 }
             }
-            if(k&(Accept|Back))c.editing=false;
+            if(k&(Accept|Back))c.finishDigits(!(k&Back));
             return;
         }
         if(k&Back){
@@ -260,25 +286,22 @@
             if(setupCheck)review::finish(c.shuffle && c.mapValues[0]==1 && c.playValues[0]==95 && c.row==6 && c.difficulty==2 && c.logic==1 && c.header[1] && c.values[0]==0 && c.customSpawn=="MarshSpawn.OpherBarrier" && browser.history.empty() && !c.spawnSupport() && !c.header[14]?"setup passed":"setup failed");
             return;
         }
-        if(resumeWorld){
-            if(k&(Up|Down))c.row=c.row==7?6:7;
-            if(k&Accept){
-                if(c.row==7){request_world(campaignSlot);return;}
-                openFreeSlot();
-            }
-            return;
-        }
         if(k)campaignHint.clear();
         if(k&(Up|Down))c.move(k&Down?1:-1);
         if(k&(Accept|Left|Right)){
             if(c.row<4)c.adjust(k&Left?-1:1);
-            else if(c.row==4){if(c.textSeed.empty()){c.editing=true;c.digit=0;}else seedEditor.begin(c.textSeed);}
+            else if(c.row==4){if(c.textSeed.empty())c.beginDigits();else seedEditor.begin(c.textSeed);}
             else if(c.row==5){c.textSeed.clear();c.seed=roll_seed();}
             else if(c.row==6){c.page=1;c.option=0;}
+            else if(c.row==7)c.skullCursor=0;
             else if(k&Accept){
                 auto* slot=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
                 if(!slot || slot->fields.SaveSlotIndex!=campaignSlot || SaveSlotUI::get_HasSave(slot))return;
                 if(c.shuffle){
+                    if(const char* warning=c.setupWarning();*warning){
+                        campaignHint=warning;
+                        return;
+                    }
                     auto folder=worldFolder(campaignSlot);
                     if(genesis::unified() && genesis::inspectSlot(campaignRoot(),campaignSlot)!=genesis::WorldKind::Empty){
                         campaignHint="Slot changed. Return to your saves.";return;
@@ -302,7 +325,7 @@
                     }
                     setWorldRules(false);
                     worldSlot=genesis::startingStandard=campaignSlot;
-                    legacyRewards=fangReward=false;
+                    legacyRewards=fangReward=burstRewards=false;
                 }
                 close();
                 SaveSlotsManager::set_CurrentSlotIndex(campaignSlot);

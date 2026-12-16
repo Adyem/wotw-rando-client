@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include "Talents.h"
 namespace genesis {
 struct Regen {
     enum Element {Fire, Radiant, Frost, Lightning, Wind, Base, Count};
@@ -15,6 +16,33 @@ struct Regen {
         return names[kind];
     }
     void reset(){*this=Regen{kind};}
+    // One fresh press can land during the tail of the native heal animation.
+    // Never queue another cast while the current spell is still charging.
+    struct RecastInput {
+        enum Source {None,Wheel,Keyboard};
+        Source source=None;
+        Element affinity=Base;
+        double remaining=0;
+        void press(Source input,const Regen& spell,double healDuration){
+            if(spell.phase==Casting)return;
+            // A benefit can start before the native charge animation ends.
+            // Keep one press through the remaining charge and heal animation,
+            // allowing a few physics ticks for the return to Idle.
+            const double tail=std::max(0.,spell.releaseTime()-spell.castTime()-spell.age);
+            source=input;affinity=spell.kind;
+            remaining=std::clamp(tail+healDuration+.10,.35,.85);
+        }
+        // Count only simulation steps, just like the native spell timeline.
+        Source consume(const Regen& spell,double fixedDelta,bool animating,bool held){
+            if(source==None)return None;
+            remaining-=std::max(0.,fixedDelta);
+            if(remaining < -1e-6 || spell.kind!=affinity || spell.phase==Casting || (affinity==Radiant && !held)){
+                source=None;return None;
+            }
+            if(animating)return None;
+            auto input=source;source=None;return input;
+        }
+    };
     void cycle(){if(phase==Idle) kind=Element((kind+1)%Count);}
     // A fresh press replaces a lingering benefit. Never stack two auras.
     bool start(bool queued=false){
@@ -23,9 +51,38 @@ struct Regen {
         return true;
     }
     double castTime() const {return kind==Wind?.7:1.;}
+    double releaseTime() const {return castTime()*1.25;}
     double charge() const {return std::clamp((age-1.)/3.,0.,1.);}
     bool fullRadiant(double dt)const{return kind==Radiant && phase==Casting && age+dt+1e-6>=4.;}
     bool releasedFrom(Phase before)const{return before==Casting && (phase==Aura || phase==Release);}
+    // Apply this tick's rewards once. The caller pays the returned energy cost.
+    float applyTalents(const Talents& talents,Phase prev,bool fullyCharged,float life,float cap,float energy){
+        float cost=0;
+        auto on=[&](int n){return talents.has(5,n);};
+        const bool released=releasedFrom(prev);
+        if(released){
+            if(on(0)) heal+=1;
+            if(on(2)) gain+=.15;
+            if(on(6) && energy>=.25f){
+                cost=.25f;heal+=3;
+            }
+            if(on(7) && life>=cap) gain+=.5;
+            if(on(9) && kind==Frost) shield+=cap*.05;
+            if(on(11) && kind==Radiant && fullyCharged) heal+=cap*.05;
+            if(on(12)) gain+=1;
+        }
+        if(on(14) && prev==Aura && phase==Release) heal+=cap*.05;
+        if(on(8) && kind==Fire) heal*=1.2;
+        if(on(3)) heal*=1.1;
+        // Multiplying by .3f rounds the threshold above 30 for a cap of 100.
+        if(on(4) && 10.0*life<3.0*cap){
+            heal*=1.4;
+            if(talents.trained(5) && released)gain+=.5;
+        }
+        if(on(12)) heal*=.5;
+        if(on(13)){heal*=1.25;gain*=.5;}
+        return cost;
+    }
     void interrupt(){if(phase==Casting) reset();}
     double absorb(double damage){
         if(phase!=Aura || kind!=Frost || damage<=0) return damage;
@@ -41,10 +98,10 @@ struct Regen {
             chained=true;gain+=.08;gap=0;
         }
     }
-    void hit(){
+    void hit(bool conductor=false){
         if(phase==Aura && kind==Lightning && (gap>=.12 || !chained)){
             chained=true;
-            gain+=.2;
+            gain+=conductor?.3:.2;
             gap=0;
         }
     }

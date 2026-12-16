@@ -4,7 +4,7 @@ $request=Join-Path $Runtime 'next-world.txt'
 if(!(Test-Path -LiteralPath $request -PathType Leaf)){return}
 $next=Get-Content -Raw -LiteralPath $request
 if($FromWorld){
-    if(!$Review -and $next -cmatch '\Astandard:([0-9]):([0-2][01][01])\z'){
+    if(!$Review -and $next -cmatch '\Astandard:([0-9]):([0-2][01][01](?:[01]{10})?)\z'){
         return [pscustomobject]@{ World=$null; ReturnSlot=$Matches[1]; Options=$Matches[2] }
     }
     if($Review -or !$next -or $next -cnotmatch '\Areturn:([0-9])\z'){throw 'Invalid return slot'}

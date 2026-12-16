@@ -1,5 +1,5 @@
     bool lingering(Weapon w){
-        return w!=Weapon::Count && talents.has(int(w),8) && talent_bound(int(w));
+        return w!=Weapon::Count && w!=Weapon::Burst && talents.has(int(w),8) && talent_bound(int(w));
     }
     using Field=genesis::Field;
     std::vector<Field> fields;
@@ -41,6 +41,7 @@
     std::vector<app::DamageReceiver*> fieldTargets;
     float refreshTargets=0;
     void clear_fields(){
+        projectiles.clear();
         fieldTargets.clear();refreshTargets=0;fieldDamage.clear();
         fields.clear();sealBursts.clear();arrows.clear();slows.clear();sentryIce=0;spikeTime=-1;
     }
@@ -56,6 +57,20 @@
         fields.push_back(f);
         if(review::running && review::testWeapon==w)++review::fieldsSeen;
         if(review::running)review::note(std::format("field,{},{:.2f},{:.2f},{:.1f},{:.1f}",arsenal.get(w).name,at.x,at.y,f.radius,f.delay));
+    }
+    IL2CPP_INTERCEPT(void,SpiritGrenade,Explode,app::SpiritGrenade* self){
+        bool was=burstImpact;
+        auto* ori=regen_player();
+        burstImpact=enabled && inWorld && ori && self->fields.DamageOwner==app::classes::SeinCharacter::get_DamageOwner(ori);
+        auto flight=projectiles.resolve(arsenal,Weapon::Burst,reinterpret_cast<std::uintptr_t>(self),burstImpact);
+        if(burstImpact && !self->fields._IsFracturedPiece_k__BackingField && review::running && review::arsenalCheck && review::testWeapon==Weapon::Burst){
+            review::burstConfirmed=self->fields.Bashable==bool(review::index%2);
+            review::note(self->fields.Bashable?"impact,bashable":"impact,not bashable");
+        }
+        if(burstImpact && !self->fields._IsFracturedPiece_k__BackingField && arsenal.get(Weapon::Burst).element==Affinity::Frost)
+            emit_field(Weapon::Burst,Affinity::Frost,app::classes::SpiritGrenade::get_Position(self));
+        next::SpiritGrenade::Explode(self);
+        burstImpact=was;
     }
     void sword_gust(){
         using namespace app::classes;
@@ -83,19 +98,27 @@
     void arrow_release(app::BowArrow* self,bool charged){
         if(!enabled)return;
         combat_action();
-        if(self->fields.m_damage)arrows[self->fields.m_damage->fields.ID]={{charged,false},U::Time::get_time()+5.f};
-        if(review::running)review::note(charged?"bow,charged":"bow,normal");
+        if(auto* damage=self->fields.m_damage){
+            const float now=U::Time::get_time();
+            projectiles.launch(arsenal,Weapon::Arc,damage->fields.ID,now);
+            arrows[damage->fields.ID]={{},now+10.f};
+        }
+        if(review::running){
+            if(review::arsenalCheck && review::testWeapon==Weapon::Arc)
+                review::bowConfirmed=charged==review::holdBow;
+            review::note(charged?"bow,charged":"bow,normal");
+        }
     }
-    genesis::ArrowRule* arrow_rule(app::Damage* hit,bool charged){
-        auto [it,inserted]=arrows.try_emplace(hit->fields.ID,Flight{{charged,false},U::Time::get_time()+5.f});
-        if(charged)it->second.rule.charged=true;
+    genesis::ArrowRule* arrow_rule(app::Damage* hit){
+        auto [it,inserted]=arrows.try_emplace(hit->fields.ID,Flight{{},U::Time::get_time()+5.f});
         return &it->second.rule;
     }
     IL2CPP_INTERCEPT(void,BowArrow,OnCollisionEnter_2,app::BowArrow* self,app::Collider* col,app::Vector3 n,app::Vector3 point){
         auto* old=collidingArrow;collidingArrow=self;
         auto* hit=self->fields.m_damage;
-        if(enabled && hit && self->fields._Charged_k__BackingField && arsenal.get(Weapon::Arc).element==Affinity::Frost){
-            if(arrow_rule(hit,true)->contact(Affinity::Frost)==Affinity::Frost)emit_field(Weapon::Arc,Affinity::Frost,point);
+        auto flight=projectiles.resolve(arsenal,Weapon::Arc,hit?hit->fields.ID:0,enabled && hit);
+        if(enabled && hit && arsenal.get(Weapon::Arc).element==Affinity::Frost){
+            if(arrow_rule(hit)->contact(Affinity::Frost)==Affinity::Frost)emit_field(Weapon::Arc,Affinity::Frost,point);
         }
         next::BowArrow::OnCollisionEnter_2(self,col,n,point);
         collidingArrow=old;
@@ -131,7 +154,7 @@
         }
         auto* damage=types::Damage::create();
         auto type=f.kind==Affinity::Wind?app::DamageType__Enum::Sword:app::DamageType__Enum::Hammer;
-        Damage::ctor(damage,f.power*float(effects.multiplier(enemy)),{f.dx*.06f,f.dy*.06f},{f.x,f.y,f.z},type,
+        Damage::ctor(damage,f.power*float(effects.multiplier(enemy))*talents.skulls.outgoing(false),{f.dx*.06f,f.dy*.06f},{f.x,f.y,f.z},type,
             app::AbilityType__Enum::None,il2cpp::unity::get_game_object(p),Damage::GetNewDamageID(),
             SeinCharacter::get_DamageOwner(p),app::SpiritShardType__Enum::None,true,app::DamageWeight__Enum::Light,0.f,false);
         damage->fields.DamageLayerMask=app::DamageLayerMask__Enum::Enemy;
@@ -146,6 +169,7 @@
         float now=U::Time::get_time();
         std::erase_if(fieldDamage,[now](auto& it){return it.second<=now;});
         std::erase_if(arrows,[now](auto& it){return it.second.expires<=now;});
+        projectiles.expire(now);
         sentryIce=std::max(0.f,sentryIce-dt);
         tick_chill(dt);
         if(fields.empty() && sealBursts.empty())return;
@@ -267,6 +291,7 @@
         if(rate!=1){f.SettleTime=settle;f.ImpactDuration=impact;f.EndDuration=end;}
     }
     IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,DealAreaDamage,app::SeinSpiritSpearSpell* self,app::SeinSpiritSpearSpell_FlyingSpear flying){
+        auto flight=projectiles.resolve(arsenal,Weapon::Spike,flying.DamageID,enabled);
         next::SeinSpiritSpearSpell::DealAreaDamage(self,flying);
         if(enabled)spear_contact(flying.m_target);
     }
@@ -281,7 +306,7 @@
     IL2CPP_INTERCEPT(void,SpiritTurret,FixedUpdate,app::SpiritTurret* self){
         bool wind=enabled && arsenal.get(Weapon::Sentry).element==Affinity::Wind;
         float distance=self->fields.AttackDistance;
-        if(wind)self->fields.AttackDistance*=lingering(Weapon::Sentry)?1.35f:1.2f;
+        if(wind)self->fields.AttackDistance*=genesis::Arsenal::windRange(lingering(Weapon::Sentry));
         next::SpiritTurret::FixedUpdate(self);
         if(wind)self->fields.AttackDistance=distance;
     }

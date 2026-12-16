@@ -1,6 +1,7 @@
     using ScreenId=app::MenuScreenManager_Screens__Enum;
     bool at_twillen();
     void clear_shop();
+    void enter_affinities(int from);
     bool book(){
         if(!enabled || !inWorld) return false;
         auto* m=app::classes::Game::UI::get_Menu();
@@ -9,7 +10,8 @@
         auto s=m->fields.CurrentScreen;
         return s==ScreenId::Inventory || s==ScreenId::WorldMap || s==ScreenId::Shards || s==ScreenId::Spells;
     }
-    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,GrantLight,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,Element,Cast,Unlock,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,Rows};
+    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,GrantLight,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,BurstRow,Element,Cast,Unlock,PracticeEnemy,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,SkullRow,Rows};
+    int debugSkull=-1;
     genesis::LightGrant lightGrant;
     int cursor=0;
     bool tabShot=false, queuedCast=false,grantOnResume=false;
@@ -20,23 +22,27 @@
     app::MenuTabManager* tabs=nullptr;
     int enteredFrom=0;
     void enter_debug(int from){
+        debugSkull=-1;
         talentPage=false;open=true; enteredFrom=from; pending=0; previous=~0u;
         repeatAt=U::Time::get_unscaledTime()+.32f;
         feedback="Select a value or run a test.";
         modloader::info("Genesis","Debugger tab opened");
     }
     void leave_debug(){
+        debugSkull=-1;
         lightGrant.editing=false;clear_shop();talentPage=false;open=false;pending=0;
         suppressUntil=U::Time::get_unscaledTime()+.16f;
     }
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenNextTab, app::MenuTabManager* self){
         if(book() && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory){
-            tabs=self; enter_debug(1);return;
+            tabs=self;
+            if(forge.enabled)enter_affinities(1);else enter_debug(1);
+            return;
         }
         next::MenuTabManager::OpenNextTab(self);
     }
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenPreviousTab, app::MenuTabManager* self){
-        if(!talentPage && book() && self->fields.Tabs){
+        if(book() && self->fields.Tabs){
             auto i=app::classes::MenuTabManager::GetPreviousPageIndex(self);
             auto& list=self->fields.Tabs->fields;
             if(i>=0 && i<list._size && list._items && list._items->vector[i] &&
@@ -151,7 +157,7 @@
         feedback="Updated.";
         switch(row){
             case Preset: case Restore:{
-                regen.reset();queuedCast=false;
+                regen.reset();reset_regen_input();queuedCast=false;
                 SeinHealthController::set_Amount(hp,row==Preset?Regen::presetLife(maxHp):maxHp);
                 SeinEnergy::set_Current(mp,row==Preset?Regen::presetEnergy(maxMp):maxMp);
                 feedback=row==Preset?"25% health and full energy. Ready to test.":"Health and energy refilled.";
@@ -173,7 +179,7 @@
                 SeinEnergy::set_Current(mp,std::min(energy,SeinEnergy::get_MaxEnergy(mp)));
                 break;
             }
-            case Edge: case SpikeRow: case SentryRow: case HammerRow: case ArcRow:{
+            case Edge: case SpikeRow: case SentryRow: case HammerRow: case ArcRow: case BurstRow:{
                 if(!forge.enabled){feedback="Elemental weapons are off for this save.";return;}
                 auto w=Weapon(row-Edge);
                 int count=genesis::variants(int(w))+1;
@@ -185,22 +191,29 @@
             }
             case Element:
                 if(!active.equipped("regen")){feedback="Regeneration is not equipped.";break;}
-                regen.reset();queuedCast=false;
+                regen.reset();reset_regen_input();queuedCast=false;
                 regen.kind=Regen::Element((int(regen.kind)+dir+Regen::Count)%Regen::Count);
                 modloader::info("Genesis",std::string("Selected regeneration ")+regen.name());
                 feedback=std::string(regen.name())+" selected. Use Regenerate or H.";break;
             case Cast:
+                if(hollow()){feedback="Hollow disables Regenerate.";break;}
                 if(active.equipped("regen")){
-                    regen.reset();queuedCast=!queuedCast;
+                    regen.reset();reset_regen_input();queuedCast=!queuedCast;
                     feedback=queuedCast?"Cast queued. Radiant will fully charge.":"Cast cancelled.";
                 }break;
             case Unlock: grantOnResume=!grantOnResume;feedback=grantOnResume?"All skills will unlock on resume.":"Unlock cancelled.";break;
+            case PracticeEnemy:
+                if(trainingEnemy.get() || trainingEnemy.queued){trainingEnemy.dismiss();feedback="Practice enemy removed.";}
+                else{trainingEnemy.queued=true;feedback="Practice enemy queued. Close the menu.";}
+                break;
             case Choose:target=1-target;break;
             case Strike:strike();break;
             case Freeze:frozen=!frozen;break;
             case Orb:toggle_orb();break;
             case Capture:toggle_capture();break;
+            case SkullRow:debugSkull=0;feedback.clear();break;
             case TalentMode:{
+                if(worldClient || forge.randomized){feedback="Talent mode is fixed by this seed.";break;}
                 talents.enabled=!talents.enabled;
                 if(!save_talents()){talents.enabled=!talents.enabled;feedback="Save the local game first.";break;}
                 feedback=talents.enabled?"Open Shards to spend talent points.":"Classic shards restored.";
@@ -221,7 +234,8 @@
         bool forgeKey=U::Input::GetKeyDown_1(Key::F7)||U::Input::GetKeyDown_1(Key::JoystickButton8);
         if(shopPage){shop_update();return;}
         if(store && talents.enabled && !worldClient){enter_shop(true);return;}
-        if((store || inventory) && (forge.enabled || (store && talents.enabled)) && forgeKey && !open){enter_shop(store);return;}
+        if(inventory && forge.enabled && forgeKey && !open){enter_affinities(1);return;}
+        if(store && (forge.enabled || talents.enabled) && forgeKey && !open){enter_shop(true);return;}
         if(store)return;
         bool onShards=talents.enabled && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Shards;
         if(!open && onShards && !toggle){
@@ -279,6 +293,29 @@
             return;
         }
         unsigned k=pending;pending=0;
+        if(debugSkull>=0 && !toggle && !(k&(Prev|Next))){
+            if(k&Back){debugSkull=-1;feedback.clear();}
+            else if(k&(Up|Down)){
+                debugSkull=(debugSkull+genesis::Skulls::Count+(k&Down?1:-1))%genesis::Skulls::Count;
+                feedback.clear();
+            }else if(k&Accept){
+                talents.skulls.toggle(debugSkull);
+                if(!save_talents()){
+                    talents.skulls.toggle(debugSkull);
+                    feedback="Could not save. No change made.";
+                }else{
+                    feedback="Skulls saved for this world.";
+                    lastElement.clear();
+                    if(!talents.skulls.has(Skull::Volatile))explosions.clear();
+                    if(debugSkull==Skull::Titan)feedback="Titan changes newly spawned enemies.";
+                    if(talents.skulls.has(genesis::Skulls::Hollow)){
+                        regen.reset();reset_regen_input();queuedCast=false;
+                    }
+                }
+            }
+            return;
+        }
+        debugSkull=-1;
         if(lightGrant.editing && !toggle && !(k&(Prev|Next))){
             if(k&Back){lightGrant.editing=false;feedback="Grant cancelled.";}
             else if(k&(Left|Right))lightGrant.move(k&Left?-1:1);
@@ -286,8 +323,16 @@
             else if((k&Accept) && add_debug_light(lightGrant))lightGrant.editing=false;
             return;
         }
+        if(!toggle && (k&Prev) && enteredFrom && forge.enabled){
+            lightGrant.editing=false;
+            enter_affinities(enteredFrom);return;
+        }
         if(toggle || (k&(Back|Prev|Next))){
             leave_debug();
+            if(!toggle && !(k&Back) && (k&Next) && enteredFrom>0 && (!tabs || !il2cpp::unity::is_valid(tabs))){
+                app::classes::MenuScreenManager::ChangeScreen(app::classes::Game::UI::get_Menu(),ScreenId::WorldMap);
+                return;
+            }
             if(!toggle && !(k&Back) && enteredFrom && tabs && il2cpp::unity::is_valid(tabs)){
                 if((k&Next) && enteredFrom>0) next::MenuTabManager::OpenNextTab(tabs);
                 if((k&Prev) && enteredFrom<0) next::MenuTabManager::OpenPreviousTab(tabs);
@@ -338,7 +383,56 @@
             bool ok=talents.upgrades==1 && talents.budget()==5 && talents.unspent()==3 && forge.unlocked(0,1) && arsenal.slot[0]==1 &&
                 light_balance()==before-Forge::lesson(0)-Forge::price(1);
             modloader::info("Genesis",std::format("shop {} balance {} lessons {} mask {} {}",ok,light_balance(),talents.upgrades,forge.owned,feedback));
-            std::ofstream(modloader::base_path()/"shop-result.txt")<<(ok?"pass":"fail");
-            step=4;
+            if(!ok){std::ofstream(modloader::base_path()/"shop-result.txt")<<"purchase failed";step=4;return;}
+            before=light_balance();step=5;due=now+.8f;return;
+        }
+        if(step==5){
+            // Reproduce finding a shuffled affinity before its base skill in this disposable copy.
+            auto* p=regen_player();
+            if(!p || !p->fields.PlayerAbilities)return;
+            app::classes::PlayerAbilities::SetAbility(p->fields.PlayerAbilities,app::AbilityType__Enum::SpiritSpearSpell,false);
+            forge.grant(int(Weapon::Spike),2);
+            leave_debug();
+            app::classes::MenuScreenManager::ChangeScreen(menu,ScreenId::Inventory);
+            step=6;due=now+.85f;return;
+        }
+        if(step==6 && menu->fields.CurrentScreen==ScreenId::Inventory){
+            auto* managers=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(app::classes::types::MenuTabManager::get_class()));
+            if(!managers || !managers->max_length)return;
+            app::classes::MenuTabManager::OpenNextTab(reinterpret_cast<app::MenuTabManager*>(managers->vector[0]));
+            step=7;due=now+.5f;return;
+        }
+        if(step>=7){
+            bool grid=open && shopPage && !merchant;
+            bool ok=light_balance()==before;
+            unsigned button=0;
+            switch(step){
+                case 7:
+                    ok&=grid && shopTab==1 && shopRow==1;
+                    U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Affinities.png").wstring()));
+                    button=Right;break;
+                case 8:ok&=grid && shopRow==2 && arsenal.slot[0]==1;button=Accept;break;
+                case 9:ok&=grid && !forge.unlocked(0,2) && arsenal.slot[0]==1;button=Down;break;
+                case 10:ok&=grid && shopTab==2 && shopRow==2 && forge.unlocked(1,2) && !owns_weapon(1);
+                    button=Accept;break;
+                case 11:
+                    ok&=grid && !owns_weapon(1) && arsenal.slot[1]==0 && forge.equipped[1]==0 && feedback=="Unlock the original ability first.";
+                    U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"LockedWeapon.png").wstring()));
+                    button=Up;break;
+                case 12:ok&=grid && shopTab==1;button=Left;break;
+                case 13:ok&=grid && shopRow==1;button=Left;break;
+                case 14:ok&=grid && shopRow==0 && arsenal.slot[0]==1;button=Accept;break;
+                case 15:ok&=grid && arsenal.slot[0]==0 && forge.equipped[0]==0;button=Right;break;
+                case 16:ok&=grid && arsenal.slot[0]==0;button=Accept;break;
+                case 17:ok&=grid && arsenal.slot[0]==1 && forge.equipped[0]==1;button=Next;break;
+                case 18:ok&=open && !shopPage && !talentPage;button=Prev;break;
+                case 19:ok&=grid;button=Prev;break;
+                case 20:ok&=!open && menu->fields.CurrentScreen==ScreenId::Inventory;break;
+            }
+            if(!ok || !button){
+                std::ofstream(modloader::base_path()/"shop-result.txt")<<(ok?"pass":std::format("affinities step {}",step));
+                step=4;return;
+            }
+            pending=button;++step;due=now+.29f;
         }
     }

@@ -6,23 +6,77 @@ The Git checkout at the parent directory is the project root. Open **Design Docu
 
 Run `Expansion\build.cmd` from the repository root on this PC. It uses Visual Studio 2022 Community, clang-cl and vcpkg. Install the Visual Studio C++ desktop tools with ATL, CMake and Ninja. Use a bootstrapped vcpkg Git checkout under .tools/vcpkg2 or set VCPKG_ROOT before building. Expansion/vcpkg.json pins the three loader dependencies to the tested registry baseline. The first setup needs network access. Output goes to Expansion/build/phase1/runtime. The root CMake project is the full upstream randomizer. Use the expansion build for Genesis.
 
+## Skulls
+
+Open **Skulls** above **Start game** when creating either kind of world. Move with the D-pad and use A to switch each modifier on or off. B returns to setup with the draft choices intact. The damage preview shows the combined skull multipliers before talents and native difficulty adjustments. All ten choices are optional and default to off.
+
+Continue shows a read-only list of active skulls. The debugger's **Skulls** row is the only editor after creation. Its changes save immediately to the selected world's expansion progress file. A saved override with every skull off takes precedence over the original campaign choices.
+
+| Skull | Effect |
+|---|---|
+| Titan | Ordinary enemies spawn with 50% more health. Bosses keep their normal health. |
+| Wrath | Enemy hits deal 50% more damage. |
+| Famine | Health and energy refill pickups grant half their usual amount. |
+| Hollow | Blocks Regenerate, including the debugger's queued cast. |
+| Eclipse | Hides enemy health bars. |
+| Resistance | A direct weapon hit of the same element within three seconds deals 25% less damage to that foe. |
+| Blood Pact | Ori deals 50% more damage to enemies and takes double damage. With Wrath, enemy hits deal triple damage. |
+| Frenzy | Crabs, jumping mantises and lizard groups use 20% shorter attack cooldowns. |
+| Volatile | A slain enemy leaves a warning ring. After one second the blast deals 10 base damage within three units. |
+| Iron | After death, return to the last Spirit Well saved in this world. Until the first well, use ordinary checkpoints. |
+
+Skulls do not change the seed generator's route assumptions. Recovery restrictions and increased damage may make a generated route harder than its logic rating suggests.
+
+Use `Review.cmd -SkullCheck` for the recorded persistence scenario. It creates a disposable Hard world with Titan and Wrath, replaces Titan with Famine through the debugger, returns to the title screen, then selects Continue in the same process. It checks the resulting modifiers in the Continue panel, gameplay and saved progress, and compares the untouched slot's save hash. Inspect `SkullSetup.png`, `SkullDebug.png`, `Continue1.png` and `review.mp4` in the run's WorldSession folder. This scenario checks selection and persistence. Individual combat effects require gameplay checks.
+
+## Headless regression checks
+
+Run `Expansion\Headless.cmd` for one offline pass, or double-click `Expansion\WatchTests.cmd` to run immediately and repeat after stable edits under `Expansion\src` or to top-level expansion code and configuration. Ctrl+C stops the watcher. Generated files under build and play do not trigger it. Run a fresh pass manually after upstream project or asset changes.
+
+The runner rebuilds the combined client with installed dependencies, then runs CTest without opening Ori, sending input, starting ShadowPlay or reading player saves. It needs the local build tools, Python with the existing IPC dependencies and the installed randomizer seed generator. It uses synthetic saves and generated seeds under the build directory.
+
+- GenesisRules covers regeneration and recasts, effects, loadouts, forge costs, talent budgets, refunds, branch navigation, slot detection and progress migration. It round-trips six different 22-point builds, rejects an overspent inactive build and simulates a failed progress write in a temporary directory.
+- WorldModeTransitions checks conditional randomizer event handlers. CampaignRouting checks all ten launcher slots and malformed requests. SeedRefresh checks acknowledgment ordering with a simulated client.
+- SeedMatrix generates 20 configurations. WorldIsolation regenerates seeds 12345 and 67897, uses the shared gameplay reward function, checks six alternating progress restores and tests 12 combinations of feature toggles and reward versions. It also simulates Twillen’s Triple Jump slot reward flag. Only seed 12345 should unlock Radiant Hammer, exactly once, with no change to talent progress. Actual shop interaction and payment require a live game test.
+- MenuCatalog compares the compiled New Game menu against the installed generator's logic levels, tricks, header files, parameter defaults and presets. It checks the arguments produced by adjusting options. SeedMatrix also checks repeated numeric and text seeds across the full generated file, allowing only the order of the 32 independent group 27 assignments to vary.
+
+Read `build\unified\headless\status.txt` for the latest result. The same directory contains build.log, results.log and JUnit results.xml. A failed build, failed suite, missing suite, skipped test or stale report yields a nonzero exit code. Check status.txt first if compilation fails before CTest can replace an older report.
+
+If a pickup cannot be saved, keep the world open until the retry succeeds. The game retains the point, shrine unlock or ore discovery in memory, retries while playing and attempts a final save when leaving the world. Persistent disk errors or quitting before a successful write can still lose unsaved rewards. Shop purchases and talent edits roll back immediately if their save fails.
+
+For three hours of offline checks, run `Expansion\Headless.cmd --minutes 180 --interval 120`. Each cycle adds eight worlds using one new seed. It generates each combination of talents and elements twice with different display preferences and checks that the rewards and door mappings agree. For shuffled doors it validates the two linked actions for every mapping before comparing records.
+
+The paired worlds collect rewards in opposite orders. The test reloads progress after each pickup and checks that reading the same flags again grants nothing. It then switches between partial saves and empty worlds using the same numeric seed and verifies each slot's inventory, talents and skulls. This exercises the shared progress code with simulated pickup flags.
+
+Read `build\unified\headless\soak-status.txt` for the end time and run folder. That folder contains `history.tsv`, per-cycle reports and any failed extra cases. Create an empty `stop.flag` in the run folder to stop after the current cycle. Earlier failures stay in the totals even if later cycles pass.
+
+- RewardReachability runs after SeedMatrix succeeds. It matches each expansion reward against the installed location table, its exact trigger in the final game seed, the named placement in the generator report and the set of locations reachable under generator logic. Repeated settings and paired worlds count separately. This does not simulate platforming, purchases or combat in Unity.
+
+### Combat measurements
+
+Recorded arsenal checks write `combat.csv` beside `timeline.csv` in the disposable session. Each row covers a direct weapon hit. The damage columns distinguish the original amount, individual multipliers, the modified amount before practice caps, the amount sent to the game and the damage it accepted. Force and stun columns describe inputs to the game. The stationary target suppresses knockback. Life and energy columns measure the change immediately around the talent reward.
+
+`Review.cmd -Unified -BowTargets` checks the report after capture. It requires accepted quick and charged hits for all four elemental bow variants. The offline CombatMeasurements suite checks the report reader against synthetic data. It cannot establish native damage, animation timing, displacement or actual stun duration.
+
+Use the recorded checks below for native save loading, actual pickups, input handling, animation timing, particles and menu appearance. Headless checks do not run the Unity game.
+
 ## Running the local development build
 
-### Single-process world preview
+### Switching worlds in one session
 
-Run **WorldPreview.cmd** with Ori closed to try the combined client. Each launch makes a fresh copy of the practice saves in a new review folder. Progress stays in that copy. The preview does not take control of the game or start recording. **Launch.cmd** and **Practice.cmd** still use the previous client while the combined client awaits in-game verification.
+Run **WorldPreview.cmd** with Ori closed to try the combined client. Each launch makes a fresh copy of the practice saves in a new review folder. Progress stays in that copy. The preview does not take control of the game or start recording. **Launch.cmd** and **Practice.cmd** use the combined client by default when built. They keep progress in the normal practice folders.
 
-The highlighted slot shows Standard, Randomizer or New game. A conflict means that both save folders hold a world at that index. Selection is blocked in this case. A standard game uses native save data and disables the randomizer gameplay rules. Randomized games use their own seed metadata, reward version and client settings. Empty slots still use the combined setup screen.
+Occupied cards display Vanilla or Randomized below difficulty. Select a world to open Continue, Quick Access and Backup Saves. A transparent, read-only settings list follows the native menu fade. Older saves without expansion metadata show only known settings. A conflict means that both save folders hold a world at that index. Selection is blocked in this case. A standard game uses native save data and disables the randomizer gameplay rules. Randomized games use their own seed metadata, reward version and client settings. Empty slots still use the combined setup screen.
 
-Build the preview with **build-world.cmd** after the normal expansion build. Use **build-world.cmd compile** for an offline rebuild with installed dependencies. The root manifest no longer requires MIDI. Generated gameplay sources live under build/unified/world-client. Run **WorldPreview.cmd -PrepareOnly** to check copies and runtime DLLs without opening Ori. The two recorded start checks are **Review.cmd -Unified -StandardCheck** and **Review.cmd -Unified -LiveCheck**. Each runs in a separate disposable directory. Also check loading both save types in sequence and returning to the title in the same process.
+Build the combined client with **build-world.cmd** after the normal expansion build. Use **build-world.cmd compile** for an offline rebuild with installed dependencies. The root manifest no longer requires MIDI. Generated gameplay sources live under build/unified/world-client. Run **WorldPreview.cmd -PrepareOnly** to check copies and runtime DLLs without opening Ori. The two recorded start checks are **Review.cmd -Unified -StandardCheck** and **Review.cmd -Unified -LiveCheck**. Each runs in a separate disposable directory. Use `Review.cmd -ProfilesRun review-YYYYMMDD-HHMMSS-fff` with a successful unified LiveCheck folder to capture the save cards and both Continue screens. Add `-SwitchCheck` to enter vanilla, load the seed 12345 reward version 4 world, check the saved point, build slot, Tempest Fang and Dusk Burst, then return to vanilla in the same process. The tester stops on a mode or reward mismatch.
 
-### Existing launcher
+### Launcher
 
 With Steam running and Ori closed, double-click **Launch.cmd** here or run `.\Expansion\Play.ps1` from the checkout root. Select an empty local slot to open **Begin a new journey**. Difficulty, Randomizer, Talent trees and Elemental weapons share this screen. Back returns to the slot list without creating a save. For this build the default Steam path is on C:. The script checks the game files, copies the required executable files into Expansion/play and points oriwotw_Data at the installed game data with a directory junction. Do not edit files through that junction. Use Steam normally for the original game.
 
 **Launch.cmd** and **Practice.cmd** preload the randomizer with an empty seed source. Selecting an empty slot opens the options menu. Starting a new randomized world sends the generated seed to the running client. An occupied randomized slot uses the existing seed and settings. The launcher falls back to standard mode when the client or local event receiver dependency is missing.
 
-Use **Standard.cmd** for a standard campaign without a restart. Switching modes while Ori is running requires a restart because the installed randomizer changes save metadata and reward behavior for the entire process. For a new standard game the launcher restores the difficulty and mod choices, then highlights Start. An existing standard slot stays highlighted until you select it.
+Return to the title to switch between vanilla and randomized worlds. The combined client applies the selected slot’s settings without closing Ori. **Standard.cmd** starts the vanilla-only client. Installations without the combined build use the previous launcher, which restarts Ori when switching modes.
 
 The title should show Genesis 0.1.0 and Dev build. Use only a local profile. Local campaign files go to Expansion/build/phase1/runtime/Practice/SandboxSaves. Practice.cmd uses the same saves. The diagnostic switch `-LoaderOnly` runs the older loader without the campaign screen and retains its separate runtime/SandboxSaves folder. Account services and settings can still be shared. The build remains experimental. Windows recorded a shutdown fault on both the staged game and the original Steam launch. See docs/Compatibility.md for the observations.
 
@@ -30,7 +84,7 @@ The title should show Genesis 0.1.0 and Dev build. Use only a local profile. Loc
 
 With Steam running and Ori closed, double-click **Practice.cmd** in Expansion after building. This starts the staged game with its own local practice slot directory. Stay signed out of Microsoft cloud services. Use only a disposable campaign. The current local test is slot 2 in Inkwater Marsh.
 
-The debugger is a full-page overlay in the paused Map, Shards and Inventory menu. Use the next page from Inventory or click the right stick on any of those pages. F6 is the keyboard shortcut while in the menu. The former side panel and its function-key actions have been removed.
+The debugger is a full-page overlay in the paused Map, Shards and Inventory menu. With elemental weapons enabled, RB from Inventory opens Affinities and the next RB opens the debugger. Click the right stick to open the debugger directly. F6 is the keyboard shortcut while in the menu. The former side panel and its function-key actions have been removed.
 
 | Control | Action |
 |---|---|
@@ -54,6 +108,20 @@ The debugger includes two simulated targets, a timer toggle, the training orb, a
 
 Open [Genesis.html](Genesis.html) locally to try loadouts, attacks, talent allocation and a hidden discovery. See [the implementation ledger](docs/Progress.md) for verified scope, experimental launch instructions, open risks and remaining design work. The native practice DLL is separate from the default build.
 
+## Checking two randomized worlds
+
+Use the combined client and run each recording separately. Close the disposable game between recordings. Keep the two review folder names printed by the first two commands.
+
+1. `Review.cmd -Unified -LiveCheck` generates seed 12345 on Normal with talents, the minimap and 95% camera shake.
+2. `Review.cmd -Unified -LiveCheck -SecondSeed` generates seed 67897 on Hard with talents and the minimap off and 65% camera shake. The same location (58674|43033) awards Dusk Burst in the first world and Umbral Edge in the second.
+3. `Review.cmd -ProfilesRun FIRST_FOLDER -SwitchCheck -SecondRun SECOND_FOLDER` copies the two saves into separate slots. It plays vanilla, first seed, second seed, first seed, second seed and vanilla in one process. It compares each parsed seed with its generated file, checks the active settings file and runtime minimap, camera shake, difficulty and mod options, then checks all 52 expansion reward flags and the restored unlocks. Look in the new review folder under `WorldSession` for the recording, Continue screenshots and log.
+
+### Randomized Twillen purchase
+
+Run `Review.cmd -ProfilesRun FIRST_FOLDER -SwitchCheck -VendorCheck` on a separate copy of the first recording. It reads the price from the generated seed, loads vanilla and then seed 12345, grants practice currency and visits Twillen in West Hollow. It starts the interaction only if Ori can interact with Twillen. If the shop fails to open, check the last interaction log and the recording for dialogue. The test records the NPC stock count, available offers and grid size, then checks that Triple Jump is offered before selecting that slot. It invokes purchase completion after checking affordability and checks the wallet, all 52 reward flags, the existing point and build slot, Radiant Hammer ownership and absence of the Triple Jump shard. It does not exercise holding the controller button to confirm.
+
+Inspect `WorldSession/TwillenRandom.png` for the item name, description and price. Older seeds without descriptions emit a warning and can only verify the purchase. Generate a fresh first recording to review the new description.
+
 ## ShadowPlay move review
 
 Close Ori and stop any manual recording first. Leave Steam and the NVIDIA overlay running. Double-click `Expansion\Review.cmd`. The launcher checks the configured Alt+F9 shortcut and uses the existing capture and audio settings. It needs ffprobe on PATH. Leave the game in front and avoid controller input. Escape stops the test. Allow the console to finish writing the report before closing it.
@@ -66,7 +134,17 @@ Storm Edge keeps the original tempo damage bonus. Tempest Fang occupies a fifth 
 
 Frost Hammer, Glacier Spike, Frost Arc and Frost Sentry plant ice at the impact point. The crystal grows, brightens before detonation and breaks into fragments. Enemies can leave the area before the burst. The movement penalty reduces short movement steps by 35% for two seconds. Large jumps in position are skipped to avoid pulling an enemy back after a teleport.
 
-Use `Review.cmd -ArsenalCheck` for 26 ground comparisons on an open ledge. Each group starts with the original move and then cycles through four affinities. Tempest Fang is an additional sword take after the sentries. Hammer and Spike area effects, Frost Arc and the Tempest Fang gust require a separate gameplay event. The tester aims bow and spear along the ledge. It logs the native visual layers it sees in `timeline.csv`. Review the video for color and timing, especially for the brief flight between release and impact.
+Use `Review.cmd -RadiantCheck` to compare Radiant Edge, Radiant Hammer, Radiant Arc and both Dawn Burst throws on a second background.
+
+In the debugger, select **Practice enemy** and close the menu. Leave room to the right of Ori. The stationary red mantis appears after the game loads its source scene in the background. The copy has 100,000 health and its own damage dealers and behavior tree are disabled. The debugger shows its hit count. Select the same row to remove it. Moving more than 45 game units away or returning to the title also removes it.
+
+Use `Review.cmd -Unified -BowTargets` to test the combined client on a disposable save. Ori stays in the sand for all eight quick and charged shots. The test checks target position, damage, gusts, Frenzy, crystals, seal application and consumption, then removes the target. Without `-Unified`, the same test uses the standalone practice build.
+
+Use `Review.cmd -BowCheck` for a quick and charged shot with Spirit Arc and each of its four variants. Both shot types apply the equipped element. Charge still affects native damage and charge-specific talents. The tester checks the game's release flag for each shot and requires a crystal on both Frost Arc impacts.
+
+Use `Review.cmd -BurstCheck` for ten Light Burst throws. Each pair tests a quick tap and a full hold. The tester checks the native orb’s Bashable flag at impact and requires a crystal for Glacier Burst. Ember applies Frenzy, Dawn applies a Radiant seal and Dusk applies Veil.
+
+Use `Review.cmd -ArsenalCheck` for 41 ground comparisons on an open ledge. Each group starts with the original move and then cycles through four affinities. Tempest Fang is an additional sword take after the sentries. Hammer and Spike area effects, Frost Arc and the Tempest Fang gust require a separate gameplay event. The tester aims bow and spear along the ledge. It logs the native visual layers it sees in `timeline.csv`. Review the video for color and timing, especially for the brief flight between release and impact.
 
 Use `Review.cmd -SentryCheck` to look for nearby enemies and record all five sentries firing. This test restores player health and caps direct sentry damage in the disposable session. It retries at another site if a new turret fails to fire or deal damage. Frost also requires a crystal. Check `slow-applied` and `frost-slow` in the timeline separately to distinguish a crystal burst from a successful slow. The in-game camera and target movement can still put a shot out of frame.
 
@@ -76,17 +154,17 @@ The 35 takes cover single, three and five sword inputs on the ground and in the 
 
 Use Practice.cmd and open the debugger from the big menu. Grant all skills, choose an affinity for each weapon and enable Talent mode. Open Shards to view talents. LB and RB change game screens. Press Up from the first talent row to choose a branch. Press Up again to choose Offense, Utility, Movement or Seeker. Left and Right move within the focused row. Down or A enters the selection. Each tree remembers its last branch. A allocates or refunds a point. Gold choices are owned, cyan choices are available and dim choices are locked. The footer explains the current restriction or cost. B closes the menu.
 
-Run `Review.cmd -TalentCheck` to record two consecutive Fire Regeneration casts, spend a shared point, check that a required talent cannot be refunded, refund the new choice, switch weapon branches and visit all four tabs. The test uses simulated button presses and a disposable save. Before opening the copy, the tester selects an empty slot, captures NewGame.png and backs out without creating a save. It captures the branch and tree selectors alongside the recording.
+Run `Review.cmd -TalentCheck` to record three consecutive Fire Regeneration casts, spend a shared point, check that a required talent cannot be refunded, refund the new choice, switch weapon branches and visit all four tabs. The test uses simulated button presses and a disposable save. Copied-save trials select the occupied card directly and capture Continue0.png. Use `Review.cmd -SetupCheck` separately to inspect new game settings on an empty slot. It captures the branch and tree selectors alongside the recording.
 
 Offense lists General, Spirit Edge, Spirit Arc, Spirit Smash, Spike and Sentry. Utility lists General and Regenerate. Movement lists General, Double Jump, Dash, Bash, Grapple and Launch. Each has 15 single-rank choices and a five-point limit. One choice in every previous tier is required. Only one capstone can be active per branch. Weapon, Regenerate and Launch bonuses follow the hotbar. General bonuses apply across skills. Resilience in General Utility reduces incoming damage by 15%. Old weapon allocations in the same position now give Firm Grip. Double Jump, Bash, Dash and Grapple use the latest talented move's first-hit window. Grapple triggers on a fling. Active choices and six saved builds retain their old indices when loading earlier saves. Seeker spends its own points, one per three distinct ore finds for the first four points. Its current rewards are Map Sense, Magnet, Prospector and Treasure Chain. Magnet doubles the native pickup attraction distance. Saves with Hazard Sense selected receive Magnet in the same slot.
 
 The 22 shared points cover 22 of 210 choices (10.5%) per build. Offense and Movement each have six branches with 90 choices. Utility has two branches with 30 choices. Each branch allows five of 15 choices (33%), including at most one capstone. A spread of 10 Offense, 4 Utility and 8 Movement spends all 22. Seeker’s four separate choices do not use this budget. The upstream [location list](https://github.com/ori-community/wotw-seedgen/blob/d94ecfc999eb0e16ffcbafac071ca13f6f0ee6b8/wotw_seedgen/loc_data.csv) lists 22 map shards, five shard slot upgrades and eight Twillen shard purchases. Collect map shards to earn shared points. Twillen sells eight upgrades to individual talents. Combat shrines unlock five additional builds. Use Y or Tab on the talents page to cycle builds after five seconds out of combat. Seeker selections carry across builds. Older sidecars convert lessons to the first upgrades and clear combat allocations exceeding the new budget. Existing inventory does not grant retroactive points. Slot-specific JSON saves in SandboxSaves are independent of game checkpoints.
 
-Review.cmd -TalentCheck uses a disposable practice copy. It presses Regenerate twice two seconds apart, checks completion, then opens the native menu with five test points and captures a screenshot. The synthetic points are confined to that copy. All live reviews use ShadowPlay with the existing Alt+F9 shortcut. Keep the game focused and let the script start and stop recording. The two casts refresh one benefit instead of stacking it.
+Review.cmd -TalentCheck uses a disposable practice copy. It presses Regenerate again as soon as the first Fire benefit begins and once more after the second animation ends. It checks all three completions, requires the buffered cast within 150 ms of the first completion, then opens the native menu with five test points and captures a screenshot. The synthetic points are confined to that copy. All live reviews use ShadowPlay with the existing Alt+F9 shortcut. Keep the game focused and let the script start and stop recording. The casts refresh one benefit instead of stacking it.
 
 Review.cmd -ShopCheck extends the recorded test through Twillen. It adds 1,000 Spirit Light with the debugger grant and verifies that buying the first lesson and Ember Edge leaves 750 more than the starting balance. The original video stays in Videos and a verified copy is saved as review.mp4 in the run folder.
 
-With talents enabled, visit Twillen for lessons and variants. With talents off, use LS or F7 at Twillen for variants. Use LS or F7 in Inventory to switch owned variants for free. LB and RB change tabs, up and down choose an entry, A previews a price and A confirms. B cancels. Each weapon requires its base skill. The four offers cost 150, 250, 350 and 450 Spirit Light and require 0, 2, 4 and 6 distinct ore finds respectively. These are initial balance values.
+With talents enabled, visit Twillen for lessons and variants. With talents off, use LS or F7 at Twillen for variants. From Inventory press RB, LS or F7 for Affinities. Move vertically between weapons and horizontally between variants. Grey choices are locked. A equips an unlocked choice for free. LB and RB change screens. At Twillen, LB and RB change shop tabs, up and down choose an entry, A previews a price and A confirms. B cancels. Each weapon requires its base skill. The four offers cost 150, 250, 350 and 450 Spirit Light and require 0, 2, 4 and 6 distinct ore finds respectively. These are initial balance values.
 
 ## New Game
 
@@ -102,15 +180,15 @@ Before Tempest Fang was added, for seed 12345 with talents, weapons and Spawn su
 
 Map and Controls save 22 client preferences inside the new world's `settings.json`. These include the minimap, filters, map pan speed, icon transparency, camera shake, swim inversion, auto aim, mouse steering and controller support. Disabling the logic filter in World also turns off starting on that filter. These preferences stay separate from the seed and the installed randomizer profile.
 
-The launcher stays running until the game exits. Each randomized slot keeps its own seed, settings, save and talent data in build/phase1/runtime/Practice/Worlds. WorldSession is a working directory for the loaded client. Standard mode uses Practice/SandboxSaves. From Standard.cmd a randomized slot can look empty. Selecting it offers Resume or New game in another slot, which selects a free slot without overwriting the save.
+The launcher stays running until the game exits. Each randomized slot keeps its own seed, settings, save and talent data in build/phase1/runtime/Practice/Worlds. WorldSession is a working directory for the loaded client. Standard mode uses Practice/SandboxSaves. From Standard.cmd a randomized slot can look empty. Selecting it directs the legacy launcher to the existing randomized world without opening new game settings.
 
 This build uses installed randomizer client 39be8fac and seedgen d94ecfc9. The offline event receiver needs Python 3 and a local install of pyzmq. From Expansion run `python -m pip install --only-binary=:all: --target build/ipc-tools pyzmq==27.1.0` once. WorldEvents.py receives local notifications on the launcher's loopback port until Ori exits. For a new seed in an active randomized session, it requests load_new_game_source and an empty get_uberstates read. The reply confirms the client processed the queue. It does not validate seed contents. WorldEventsTests.py exercises the protocol without connecting to Ori.
 
-With talents enabled the generator removes all 31 shards and five slot upgrades before it calculates reachability. It adds 22 individual talent points and five build slots. The eight shop shards and the quest shard do not increase the point budget. Enabling elemental weapons adds 21 independent rewards to the same shuffle. The generator assigns each reward a name and a bonus map icon. Shops can carry them too. With the randomizer active, Twillen retains his shuffled inventory. Press LS or F7 there for the expansion workshop. New campaigns use custom integer states 50 through 97. Reward version 3 appends Tempest Fang at 97 without renumbering existing rewards. Campaigns created before reward version 2 retain their original placements and boolean states. Those older seeds may still require disabled shards.
+With talents enabled the generator removes all 31 shards and five slot upgrades before it calculates reachability. It adds 22 individual talent points and five build slots. The eight shop shards and the quest shard do not increase the point budget. Enabling elemental weapons adds 25 independent rewards to the same shuffle. The generator assigns each reward a name and a bonus map icon. Shops can carry them too. With the randomizer active, Twillen retains his shuffled inventory. Press LS or F7 there for the expansion workshop. New campaigns use custom integer states 46 through 97. Reward version 4 uses 46 through 49 for the four Light Burst variants. Reward version 3 appends Tempest Fang at 97 without renumbering existing rewards. Campaigns created before reward version 2 retain their original placements and boolean states. Those older seeds may still require disabled shards.
 
 Review.cmd -SetupCheck sends Menu Select through the game's slot input on a disposable empty slot, exercises difficulty, seed editing, region selection, preset application and undo, map and control preferences, captures PNGs and a ShadowPlay clip, then checks cancellation left the slot empty.
 
-Run GenesisTests.exe --seed-test from the runtime directory to verify 20 local generations covering all four logic difficulties, repeated seeds, mod toggles and selected headers. Review.cmd -GenerateCheck exercises seed 12345 through the New Game menu. Use Review.cmd -WorldCheck -GeneratedRun followed by the printed review folder name to start that seed in a fresh test directory. This second check grants Spirit Edge to the disposable test character to break Spirit Light containers. It moves the player to BelowLupoEX, AboveDoorKS and BossPathEX and verifies a build slot, a talent point and Tempest Fang. Both tests record with ShadowPlay.
+Run GenesisTests.exe --seed-test from the runtime directory to verify 20 local generations covering all four logic difficulties, repeated seeds, mod toggles and selected headers. Review.cmd -GenerateCheck exercises seed 12345 through the New Game menu. Use Review.cmd -WorldCheck -GeneratedRun followed by the printed review folder name to start that seed in a fresh test directory. For reward version 4, the second check visits UpperReach.MiddleLeftKS, HowlsDen.AboveDoorKS, MidnightBurrows.RightKS and WoodsMain.RightKS to verify a build slot, a talent point, Tempest Fang and Dusk Burst. Both tests record with ShadowPlay.
 
 ### Recorded campaign checks
 
@@ -120,4 +198,5 @@ Run these separately from Expansion. Each uses a fresh review directory and leav
 - `Review.cmd -LiveCheck` runs the preloaded launcher in a disposable WorldSession. It checks that the original process stays alive, the requested seed is acknowledged, map and camera preferences apply, the save stays in the chosen slot and the shuffled rewards work. It records the menu and gameplay in one ShadowPlay clip.
 - `Review.cmd -HandoffCheck` starts seed 12345 from the combined menu. It records both sides of the automatic restart and checks a build slot, a point and a weapon at their shuffled locations.
 - `Review.cmd -ResumeRun review-YYYYMMDD-HHMMSS-fff` takes the folder name printed by a successful handoff. It copies that test world into another disposable run, resumes it and checks the rewards and saved seed without visiting the pickups again.
-- `Review.cmd -PickupCheck` streams the 22 standard shard locations and moves the disposable character onto each pickup. The timeline reports whether the point was awarded and whether a shard entered the inventory. This checks collection, not route accessibility.
+- `Review.cmd -ShrineCheck` streams each of the five combat shrine scenes in the combined client. It reveals the native reward and invokes its pickup handler twice per shrine. The test requires exactly five new builds, no talent points and no change to the original shard slot count. It then supplies one test point and three ore discoveries to exercise all six saved builds with Magnet shared. It bypasses the arena fights and victory timelines.
+- `Review.cmd -Unified -PickupCheck` streams the 22 standard shard locations on a disposable save with talents enabled. Each pickup must add exactly one unspent point and leave the original shard absent and unequipped. The tester then reloads the talent progress file and compares the full set of pickup IDs. The test teleports between sites, so route accessibility requires separate verification. Omit `-Unified` for the standalone practice build.

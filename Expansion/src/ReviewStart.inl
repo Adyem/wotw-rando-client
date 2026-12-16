@@ -31,9 +31,10 @@
         }
     } browser;
     std::string campaignHint;
-    bool resumeWorld=false;
+    bool launchingWorld=false;
+    void request_world(int slot);
     bool pickupCheck=false,standardCheck=false;
-    bool legacyRewards=false,fangReward=false;
+    bool legacyRewards=false,fangReward=false,burstRewards=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1,returnSlot=-1;
     void setWorldRules(bool randomized){
@@ -54,11 +55,7 @@
     bool savedAt(const std::filesystem::path& root,int slot){
         return std::filesystem::exists(root/"SandboxSaves"/std::format("saveFile{}.uberstate",slot));
     }
-    int freeCampaignSlot(int current){
-        return genesis::nextFreeSlot(current,[](int slot){
-            return savedAt(campaignRoot(),slot) || savedAt(worldFolder(slot),slot);
-        });
-    }
+    #include "WorldDetails.inl"
     bool navigatingTitle(){return worldBoot || returnSlot>=0;}
     float worldOpened=-1,transitionEnd=-1;
     genesis::SeedEditor seedEditor;
@@ -70,10 +67,16 @@
         return unsigned(std::chrono::steady_clock::now().time_since_epoch().count()%1000000000);
     }
     namespace review {
-        bool armedShot=false;
+        bool bowTargets=false,bowCheck=false,holdBow=false,bowConfirmed=false;
+        bool armedShot=false,burstConfirmed=false;
         using namespace genesis::review;
-        bool checkNewGame=false;
-        bool talentCheck=false,arsenalCheck=false,sentryCheck=false;
+        bool copiedSave=false,profiles=false;
+        int profileIndex=0;
+        bool switchCheck=false,continuing=false,secondSeed=false;
+        bool skullCheck=false;
+        int visits=0;
+        float profileSince=-1;
+        bool talentCheck=false,arsenalCheck=false,sentryCheck=false,burstCheck=false,radiantCheck=false;
         Weapon testWeapon=Weapon::Edge;
         int fieldsSeen=0;
         int layers=0,visuals=0,shots=0;
@@ -85,7 +88,7 @@
         bool cast=false,sealReady=false;
         float start=-1,origin=-1,readySince=-1;
         app::Vector3 home{};
-        std::ofstream log;
+        std::ofstream log,combatLog;
         void note(const std::string& msg){
             if(!playing()) return;
             modloader::info("Genesis", "Review "+msg);
@@ -95,6 +98,7 @@
             if(!playing()) return;
             note(why); stopped=true; running=stockHeal=false;
             log.close();
+            if(combatLog.is_open())combatLog.close();
             std::ofstream(modloader::base_path()/"done.txt")<<why;
         }
         void boot(){
@@ -104,8 +108,13 @@
             auto* flag=std::getenv("GENESIS_REVIEW");
             requested=enabled && flag && std::string(flag)=="1" && std::filesystem::exists(modloader::base_path()/"review.flag");
             arsenalCheck=requested && std::filesystem::exists(modloader::base_path()/"arsenal.flag");
+            bowTargets=arsenalCheck && std::filesystem::exists(modloader::base_path()/"bow-targets.flag");
+            bowCheck=bowTargets || arsenalCheck && std::filesystem::exists(modloader::base_path()/"bow.flag");
+            radiantCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"radiant.flag");
+            burstCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"burst.flag");
             sentryCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"sentry.flag");
             standardCheck=requested && std::filesystem::exists(modloader::base_path()/"standard.flag");
+            skullCheck=standardCheck && genesis::unified() && std::filesystem::exists(modloader::base_path()/"skulls.flag");
             pickupCheck=requested && std::filesystem::exists(modloader::base_path()/"pickups.flag");
             worldCheck=requested && std::filesystem::exists(modloader::base_path()/"world.flag");
             worldClient=std::getenv("GENESIS_WORLD")!=nullptr;
@@ -115,6 +124,7 @@
             if(worldClient && !std::getenv("GENESIS_LOBBY") && std::filesystem::exists(modloader::base_path()/"campaign.json")){
                 try{
                     auto data=genesis::Json::parse(std::ifstream(modloader::base_path()/"campaign.json"));
+                    burstRewards=data.value("rewardVersion",1)>=4;
                     fangReward=data.value("rewardVersion",1)>=3;
                     legacyRewards=data.value("rewardVersion",1)==1;
                     campaign.shuffle=true;
@@ -122,25 +132,67 @@
                     genesis::loadSeed(campaign,data.at("seed"));
                     data.at("elements").get_to(campaign.elements);
                     data.at("talents").get_to(campaign.talents);
+                    if(!campaign.skulls.read(data))throw std::runtime_error("Invalid skull options");
                     data.at("difficulty").get_to(campaign.difficulty);
                     worldBoot=worldSlot>=0 && worldSlot<10 && campaign.difficulty>=0 && campaign.difficulty<3;
                 }catch(...){modloader::info("Genesis","Invalid campaign metadata");}
             }
-            if(requested){setupCheck=std::filesystem::exists(modloader::base_path()/"setup.flag");checkNewGame=!worldClient && !worldCheck && !setupCheck;note("armed");}
+            profiles=requested && genesis::unified() && std::filesystem::exists(modloader::base_path()/"profiles.flag");
+            switchCheck=profiles && std::filesystem::exists(modloader::base_path()/"switch.flag");
+            secondSeed=requested && std::filesystem::exists(modloader::base_path()/"second-seed.flag");
+            if(requested){
+                setupCheck=std::filesystem::exists(modloader::base_path()/"setup.flag");
+                copiedSave=!profiles && !worldBoot && !worldCheck && !setupCheck;
+                note("armed");
+            }
         }
         void title(){
             boot();
             if(!playing() && !navigatingTitle()) return;
             using namespace app::classes;
             if(Grdk::Wrapper::get_InitializedOk()){finish("cloud profile");return;}
+            if(copiedSave && playing() && loaded && !continuing){
+                if(campaignOpen){finish("unexpected new game options");return;}
+                if(TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::ProfileSelected){
+                    if(worldDetails.slot!=0 || worldClient){finish("unexpected copied world");return;}
+                    continuing=true;
+                    note("copied world opened Continue directly");
+                    std::ofstream(modloader::base_path()/"resume-prompt.flag")<<"slot confirmed";
+                }else if(U::Time::get_unscaledTime()-profileSince>8.f)finish("Continue screen timeout");
+                return;
+            }
+            if(profiles && playing()){
+                auto now=U::Time::get_unscaledTime();
+                if(campaignOpen || std::filesystem::exists(modloader::base_path()/"stop.flag")){finish("profiles interrupted");return;}
+                if(loaded && TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::ProfileSelected && now-profileSince>2.5f){
+                    if(profileIndex!=worldDetails.slot || worldClient!=(!skullCheck && profileIndex!=0)){finish("wrong mode");return;}
+                    if(skullCheck && worldDetails.mods.mask!=6){finish("wrong skull list on Continue");return;}
+                    if(switchCheck){
+                        if(!continuing){
+                            continuing=true;
+                            std::ofstream(modloader::base_path()/"resume-prompt.flag")<<visits;
+                        }
+                        return;
+                    }
+                    if(profileIndex==1){finish("profiles ready");return;}
+                    ++profileIndex;loaded=false;profileSince=now;
+                    TitleScreenManager::SetScreen(app::TitleScreenManager_Screen__Enum::SaveSlots);
+                    return;
+                }
+            }
             if(loaded) return;
             using S=app::TitleScreenManager_Screen__Enum;
             auto screen=TitleScreenManager::get_CurrentScreen();
             static int prior=-1;
             static float since=0;
             if(prior!=int(screen)){prior=int(screen);since=U::Time::get_unscaledTime();note(std::format("screen {}",prior));}
-            if((setupCheck || checkNewGame) && !worldCheck && screen==S::ProfileSelected && !campaignOpen && !loaded){
+            if(setupCheck && !worldCheck && screen==S::ProfileSelected && !campaignOpen && !loaded){
                 finish("unexpected stock difficulty");return;
+            }
+            if(switchCheck && visits>0 && screen==S::RaceMenuScreen && U::Time::get_unscaledTime()-since>2.f){
+                note("Returning from Spirit Trials to main menu");
+                TitleScreenManager::SetScreen(S::MainMenu);
+                return;
             }
             if(screen==S::MainMenu && U::Time::get_unscaledTime()-since>1.5f){
                 since=U::Time::get_unscaledTime()+30;
@@ -152,8 +204,9 @@
     IL2CPP_INTERCEPT(void, TitleScreenPressStartLogic, FixedUpdate,app::TitleScreenPressStartLogic* self){
         next::TitleScreenPressStartLogic::FixedUpdate(self);
         if((!review::playing() && !navigatingTitle()) || self->fields.IgnoreCallbacks || self->fields.m_wasPressed) return;
-        static int frames=0;
-        if(++frames==100 && app::classes::TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::PressStart)
+        static int frames=0,visit=-1;
+        if(visit!=review::visits){visit=review::visits;frames=0;}
+        if(app::classes::TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::PressStart && ++frames==100)
             app::classes::TitleScreenPressStartLogic::OnStartPressedCallback(self);
     }
     IL2CPP_INTERCEPT(void, SaveSlotsUI, EmptySaveSlotSelected,app::SaveSlotsUI* self){
@@ -164,39 +217,31 @@
             return;
         }
         auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
-        if(genesis::unified() && slot){
-            auto mode=genesis::inspectSlot(campaignRoot(),slot->fields.SaveSlotIndex);
-            if(mode!=genesis::WorldKind::Empty)return;
-        }
-        if(!genesis::unified() && worldClient && (!sharedWorld() || (slot && savedAt(campaignRoot(),slot->fields.SaveSlotIndex)))){
-            if(worldBoot || !enabled || !slot || SaveSlotUI::get_HasSave(slot) ||
-               Grdk::Wrapper::get_InitializedOk() || SaveSlotsUI::get_IsCopying(self))return;
-            setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;
-            standardStart=false;
-            switchPrompt=campaignOpen=campaignFresh=true;
-            campaignHint.clear();
+        if(!enabled || Grdk::Wrapper::get_InitializedOk() || !slot || SaveSlotsUI::get_IsCopying(self))
+            return next::SaveSlotsUI::EmptySaveSlotSelected(self);
+        if(launchingWorld || worldBoot)return;
+        if(SaveSlotUI::get_HasSave(slot)){SaveSlotsUI::UsedSaveSlotSelected(self);return;}
+        const int id=slot->fields.SaveSlotIndex;
+        if(id<0 || id>=10)return;
+        auto mode=genesis::inspectSlot(campaignRoot(),id);
+        if(mode!=genesis::WorldKind::Empty){
+            // A legacy split client cannot see the other save directory. Go straight
+            // to its native used-slot menu, without opening new-world setup.
+            if(genesis::unified() || review::requested || !std::getenv("GENESIS_HANDOFF"))return;
+            if(mode==genesis::WorldKind::Randomized && !worldClient){request_world(id);return;}
+            if(mode==genesis::WorldKind::Standard && worldClient && sharedWorld()){
+                std::ofstream out(modloader::base_path()/"next-world.txt");
+                out<<"return:"<<id;out.close();
+                if(out){launchingWorld=true;U::Application::Quit_2();}
+            }
             return;
         }
-        if(!enabled || Grdk::Wrapper::get_InitializedOk() || !slot || SaveSlotUI::get_HasSave(slot) ||
-           SaveSlotsUI::get_IsCopying(self))
-            return next::SaveSlotsUI::EmptySaveSlotSelected(self);
+        worldDetails={};
         browser={};seedEditor={};campaign={};campaign.seed=roll_seed();confirmed=false;
         setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;campaignOpen=true;campaignFresh=true;
         if(setupCheck && review::playing())review::loaded=true;
         campaignHint.clear();
-        auto folder=worldFolder(campaignSlot);
         if(sharedWorld())campaign.shuffle=true;
-        resumeWorld=std::filesystem::exists(folder/"SandboxSaves"/std::format("saveFile{}.uberstate",campaignSlot));
-        if(resumeWorld){
-            campaign.row=7;campaign.shuffle=true;
-            try{
-                auto data=genesis::Json::parse(std::ifstream(folder/"campaign.json"));
-                genesis::loadSeed(campaign,data.at("seed"));
-                campaign.difficulty=std::clamp(data.at("difficulty").get<int>(),0,2);
-                campaign.talents=data.at("talents").get<bool>();
-                campaign.elements=data.at("elements").get<bool>();
-            }catch(...){campaignHint="Campaign data unavailable.";}
-        }
         modloader::info("Genesis",std::format("Campaign options slot {}",campaignSlot));
     }
     IL2CPP_INTERCEPT(void, SaveSlotsUI, CancelDifficultyScreen,app::SaveSlotsUI* self){
@@ -213,7 +258,7 @@
                 if(!worldClient && id==worldSlot)return true;
                 if(!genesis::applyWorldSettings(modloader::base_path(),campaignRoot()))return false;
                 setWorldRules(false);
-                worldSlot=genesis::startingStandard=id;legacyRewards=fangReward=false;
+                worldSlot=genesis::startingStandard=id;legacyRewards=fangReward=burstRewards=false;
                 modloader::info("Genesis",std::format("Standard save selected in slot {}",id));
                 return true;
             }
@@ -227,7 +272,7 @@
             if(version && genesis::applyWorldSettings(modloader::base_path(),folder)){
                 genesis::startingStandard=-1;
                 setWorldRules(true);
-                fangReward=version==3;
+                burstRewards=version>=4;fangReward=version>=3;
                 legacyRewards=version==1;
                 worldSlot=id;
                 modloader::info("Genesis",std::format("Applied saved settings for slot {} reward version {}",id,version));
@@ -245,6 +290,7 @@
             auto* slot=app::classes::SaveSlotsUI::get_CurrentSaveSlot(self);
             if(!slot || !selectSavedWorld(slot->fields.SaveSlotIndex))return;
         }
+        worldDetails.read(app::classes::SaveSlotsUI::get_CurrentSaveSlot(self));
         campaignSlot=-1;confirmed=false;
         next::SaveSlotsUI::UsedSaveSlotSelected(self);
     }
@@ -286,6 +332,7 @@
                             if(accept)button->fields.Used=true;
                             return;
                         }
+                        worldDetails.read(selected);
                         return next::SaveSlotsUI::FixedUpdate(self);
                     }
                     if(accept)button->fields.Used=true;
@@ -301,7 +348,10 @@
             press=false;
             auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
             auto* select=Core::Input::GetCommand(app::Input_Command__Enum::MenuSelect);
-            if(!local || !slot || slot->fields.SaveSlotIndex!=1 || SaveSlotUI::get_HasSave(slot) || !select){
+            const bool occupied=review::copiedSave || review::profiles;
+            int expected=review::profiles?review::profileIndex:occupied?0:1;
+            if(!local || !slot || slot->fields.SaveSlotIndex!=expected || !SaveSlotUI::get_IsReady(slot) ||
+               SaveSlotUI::get_HasSave(slot)!=occupied || !select){
                 review::finish("unexpected menu target");return;
             }
             auto& b=select->fields;
@@ -309,6 +359,12 @@
             b.WasPressed=false;b.IsPressed=true;b.Used=false;
             handleSlot();
             b.WasPressed=prior;b.IsPressed=current;b.Used=used;
+            if(occupied){
+                if(campaignOpen || SaveSlotsUI::get_SelectingDifficulty(self)){review::finish("unexpected new game options");return;}
+                review::loaded=true;
+                review::profileSince=U::Time::get_unscaledTime();
+                return;
+            }
         }else handleSlot();
         if(campaignOpen)return;
         // Some native navigation paths can enter difficulty without calling the slot callback.
@@ -326,28 +382,43 @@
             Grdk::Wrapper::get_InitializedOk() || TitleScreenManager::get_CurrentScreen()!=app::TitleScreenManager_Screen__Enum::SaveSlots ||
             SaveSlotsUI::get_PromptIsOpen(self) || SaveSlotsUI::get_SelectingDifficulty(self) || SaveSlotsUI::get_IsCopying(self)) return;
         auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
-        int target=returnSlot>=0?returnSlot:worldBoot?worldSlot:((setupCheck||worldCheck||review::checkNewGame)?1:0);
+        int target=review::profiles?review::profileIndex:returnSlot>=0?returnSlot:worldBoot?worldSlot:((setupCheck||worldCheck)?1:0);
         if(slot && slot->fields.SaveSlotIndex!=target){
             SaveSlotsUI::SetCurrentItemAndScrollNow(self,target);
             return;
         }
-        if(!slot || !SaveSlotUI::get_IsReady(slot) || (!navigatingTitle() && SaveSlotUI::get_HasSave(slot)==(setupCheck||worldCheck||review::checkNewGame))) return;
+        if(!slot || !SaveSlotUI::get_IsReady(slot) || (!navigatingTitle() && SaveSlotUI::get_HasSave(slot)==(setupCheck||worldCheck))) return;
+        if(review::profiles){
+            auto now=U::Time::get_unscaledTime();
+            if(!std::filesystem::exists(modloader::base_path()/"ready.flag"))std::ofstream(modloader::base_path()/"ready.flag")<<"occupied";
+            if(!std::filesystem::exists(modloader::base_path()/"record.flag"))return;
+            if(review::profileSince<0)review::profileSince=now;
+            static bool capturedSlots=false;
+            if(target==0 && !capturedSlots && now-review::profileSince>.9f){
+                capturedSlots=true;
+                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Slots.png").wstring()));
+            }
+            if(now-review::profileSince<1.6f)return;
+            press=true;
+            return;
+        }
         static int frames=0;
         if(++frames<45) return;
-        if(review::checkNewGame)frames=44;
         if(returnSlot>=0){
             // A standard save hidden in the other runtime must never be treated as an empty slot.
             returnSlot=-1;
-            if(!SaveSlotUI::get_HasSave(slot)){
+            if(SaveSlotUI::get_HasSave(slot))SaveSlotsUI::UsedSaveSlotSelected(self);
+            else{
                 SaveSlotsUI::EmptySaveSlotSelected(self);
-                if(campaignOpen && !resumeWorld && !switchPrompt){
+                if(campaignOpen && !switchPrompt){
                     if(auto* value=std::getenv("GENESIS_STANDARD_OPTIONS")){
                         std::string_view options(value);
-                        if(options.size()==3 && options[0]>='0' && options[0]<='2' &&
+                        if((options.size()==3 || options.size()==3+genesis::Skulls::Count) && options[0]>='0' && options[0]<='2' &&
                            options.substr(1).find_first_not_of("01")==std::string_view::npos){
                             campaign.difficulty=options[0]-'0';
                             campaign.talents=options[1]=='1';campaign.elements=options[2]=='1';
-                            campaign.shuffle=false;campaign.row=7;
+                            campaign.shuffle=false;campaign.row=8;
+                            for(size_t i=3;i<options.size();++i)if(options[i]=='1')campaign.skulls.toggle(int(i-3));
                             campaignHint="Standard settings restored. A to start.";
                         }
                     }
@@ -374,11 +445,11 @@
             }
             return;
         }
-        if(setupCheck || worldCheck || review::checkNewGame){
+        if(setupCheck || worldCheck){
             if(!std::filesystem::exists(modloader::base_path()/"ready.flag"))
                 std::ofstream(modloader::base_path()/"ready.flag")<<"empty slot";
             if(!std::filesystem::exists(modloader::base_path()/"record.flag"))return;
-            if((setupCheck || review::checkNewGame) && !worldCheck){
+            if(setupCheck && !worldCheck){
                 // Exercise the real slot selection from the input command, including any inlined calls.
                 static int attempts=0;
                 if(++attempts>90){review::finish("menu select failed");return;}
@@ -397,10 +468,13 @@
             SaveSlotsUI::EmptySaveSlotSelected(self);
             return;
         }
-        review::loaded=true;
-        review::note("loading isolated slot");
-        SaveSlotsUI::UsedSaveSlotSelected(self);
-        std::ofstream(modloader::base_path()/"resume-prompt.flag")<<"slot confirmed";
+        if(review::copiedSave){
+            auto ready=modloader::base_path()/"ready.flag";
+            if(!std::filesystem::exists(ready))std::ofstream(ready)<<"occupied";
+            if(!std::filesystem::exists(modloader::base_path()/"record.flag"))return;
+            review::note("pressing menu select on copied world");
+            press=true;
+        }
     }
     void dispatch_world(){
         using namespace app::classes;

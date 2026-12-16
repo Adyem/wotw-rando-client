@@ -1,7 +1,12 @@
 #include "Generator.h"
 #include "Elemental.h"
 #include "Seed.h"
+#include "ReviewPreferences.h"
+#include "WorldPreferences.h"
+#include "Checkout.h"
+#include "ProjectileVariants.h"
 #include <thread>
+#include <cstdlib>
 #include "Campaign.h"
 #include "Forge.h"
 #include "LightGrant.h"
@@ -17,6 +22,57 @@ using namespace genesis;
 #define CHECK(test) do { if (!(test)) { std::cerr << "Failed at " << __LINE__ << ": " #test << '\n'; return 1; } } while (false)
 
 int main(int argc, char** argv) {
+    if(argc==2 && std::string(argv[1])=="--menu-catalog"){
+        Json catalog={{"presets",presets},{"logic",logicNames},{"tricks",tricks},{"headers",headers}};
+        for(int page:{2,3}){
+            Campaign menu;
+            menu.shuffle=true;menu.page=page;
+            for(int option=0;option<menu.count();++option){
+                menu.option=option;menu.configure(1);
+                const auto args=arguments(menu);
+                const auto flag=page==2?"--tricks":"--headers";
+                const auto name=page==2?tricks[option]:headers[option];
+                auto it=std::find(args.begin(),args.end(),flag);
+                CHECK(it!=args.end() && it+1!=args.end() && it[1]==name);
+                menu.configure(-1);
+                CHECK(arguments(menu)==arguments(Campaign{}));
+            }
+        }
+        Campaign menu;
+        menu.shuffle=true;menu.page=5;menu.header.fill(true);
+        for(int row=0;row<menu.count();++row){
+            menu.option=row;
+            int i=menu.parameterIndex(row);
+            CHECK(i>=0);
+            const auto& p=parameters[i];
+            std::string key=std::string(headers[p.header])+"."+p.key;
+            CHECK(!catalog["parameters"].contains(key));
+            menu.configure(1);
+            auto args=arguments(menu);
+            auto it=std::find(args.begin(),args.end(),"--config");
+            CHECK(it!=args.end() && it+1!=args.end() && it[1].starts_with(key+"="));
+            catalog["parameters"][key]={
+                {"kind",p.kind==Kind::Switch?"bool":p.kind==Kind::Chance?"float":"int"},
+                {"default",p.initial},{"adjusted",it[1].substr(key.size()+1)}};
+            menu.configure(-1);
+            CHECK(menu.values[i]==p.initial);
+        }
+        Campaign preferences;
+        catalog["clientDefaults"]=clientPreferences(preferences);
+        for(int page:{6,7}){
+            preferences.page=page;
+            for(int i=0;i<preferences.count();++i){
+                preferences.option=i;
+                const auto& item=page==6?mapOptions[i]:playOptions[i];
+                int direction=item.initial==item.max?-1:1;
+                preferences.configure(direction);
+                catalog["clientAdjusted"][item.key]=clientPreferences(preferences);
+                preferences.configure(-direction);
+            }
+        }
+        std::cout<<catalog.dump()<<'\n';
+        return 0;
+    }
     if(argc==3 && std::string(argv[1])=="--list-worlds"){
         for(int i=0;i<10;i++)std::cout<<i+1<<"  "<<worldLabel(inspectSlot(argv[2],i))<<"\n";
         return 0;
@@ -37,6 +93,57 @@ int main(int argc, char** argv) {
         CHECK(inspectSlot(root,4)==WorldKind::Conflict);
         fs::remove(standard/file);
         CHECK(inspectSlot(root,4)==WorldKind::Invalid);
+        // Simulate a transient failure without changing any file permissions.
+        // A directory in the temporary file's place prevents the first write.
+        const auto progress=standard/"test-progress.json";
+        const auto blocked=standard/"test-progress.json.tmp";
+        ProgressWriter writer;
+        Talents t;t.enabled=true;
+        Forge f;SeedValue seed;
+        const auto initial=encodeProgress(t,f,seed);
+        CHECK(writer.save(progress,t,f,seed) && !writer.pending);
+        CHECK(fs::create_directory(blocked));
+        for(bool randomized:{false,true}){
+            const LightAccount start{1000,randomized?712:0};
+            LightAccount wallet=start;
+            int calls=0,writes=0,refunds=0;
+            auto read=[&]{return wallet;};
+            auto spend=[&](int price){
+                ++calls;wallet.balance-=price;
+                if(randomized)wallet.totalSpent+=price;
+                return true;
+            };
+            auto restore=[&](LightAccount before){++refunds;wallet=before;};
+            auto save=[&]{++writes;return writer.save(progress,t,f,seed);};
+            t.upgrades=1;
+            CHECK(!checkout(Forge::lesson(0),read,spend,restore,save));
+            CHECK(wallet==start && calls==1 && writes==1 && refunds==1 && !writer.pending);
+            t.upgrades=0;
+            CHECK(!checkout(1001,read,spend,restore,save) && !checkout(-1,read,spend,restore,save));
+            CHECK(!checkout(150,read,[&](int p){spend(p);return false;},restore,save));
+            CHECK(!checkout(150,read,[&](int p){return spend(p+1);},restore,save));
+            CHECK(wallet==start && calls==3 && writes==1 && refunds==3);
+            CHECK(Json::parse(std::ifstream(progress))==initial);
+            CHECK(checkout(0,read,spend,restore,[]{return true;}) && calls==3 && wallet==start);
+            CHECK(checkout(1000,read,spend,restore,[]{return true;}));
+            CHECK(wallet.balance==0 && wallet.totalSpent==(randomized?1712:0) && calls==4 && refunds==3);
+        }
+        f.grant(0,1);
+        CHECK(!writer.save(progress,t,f,seed) && !writer.pending);
+        f=Forge{};
+        t.pickups.insert(mapShards[0]);
+        CHECK(!writer.save(progress,t,f,seed,true) && writer.pending);
+        t.shrines.insert("test-shrine");
+        t.discoveries.insert("test-ore");
+        CHECK(!writer.save(progress,t,f,seed,true) && writer.pending);
+        CHECK(Json::parse(std::ifstream(progress))==initial);
+        CHECK(fs::remove(blocked));
+        CHECK(writer.save(progress,t,f,seed,true) && !writer.pending);
+        CHECK(Json::parse(std::ifstream(standard/"test-progress.json.bak"))==initial);
+        Talents loaded;Forge gear;SeedValue copy;
+        CHECK(decodeProgress(Json::parse(std::ifstream(progress)),loaded,gear,copy));
+        CHECK(loaded.budget()==1 && loaded.nextBuild() && loaded.discoveries.size()==1 && !gear.owned);
+        std::cout<<"Collection retry and failed purchase isolation passed."<<std::endl;
         std::ofstream(random/"campaign.json")<<"{\"slot\":4}";
         CHECK(inspectSlot(root,4)==WorldKind::Randomized);
         std::ofstream(random/"SandboxSaves"/file)<<"bad";
@@ -55,7 +162,166 @@ int main(int argc, char** argv) {
         Talents restored;Forge gear;SeedValue copy;
         CHECK(decodeProgress(Json::parse(snapshot.dump()),restored,gear,copy));
         CHECK(snapshot==encodeProgress(restored,gear,copy));
-        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 6\n";
+        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 7\n";
+        return 0;
+    }
+    if(argc==2 && std::string(argv[1])=="--world-isolation"){
+        // Same physical pickup and two presets as the recorded switch test.
+        // No existing world files are used. Reload into the same live objects.
+        Talents talents;
+        Forge forge;
+        SeedValue seed;
+        for(int i=0;i<2;++i){
+            Campaign c;
+            c.shuffle=true;c.elements=true;c.talents=i==0;
+            c.seed=i?67897:12345;c.difficulty=i?2:1;
+            c.mapValues[0]=i?0:1;c.playValues[0]=i?65:95;
+            if(i){
+                for(int page:{6,7}){
+                    c.page=page;
+                    for(int j=1;j<c.count();j++){
+                        c.option=j;
+                        c.configure(1);
+                    }
+                }
+                c.mapValues[6]=35;c.mapValues[7]=125;
+            }
+            Generator job;
+            CHECK(job.start(c,std::format("world-{}",i)));
+            std::string status;
+            do{std::this_thread::sleep_for(std::chrono::milliseconds(100));status=job.poll();}while(status.empty());
+            CHECK(status=="ready");
+            auto rewards=Json::parse(std::ifstream(job.directory/"rewards.json"));
+            CHECK(rewards.size()==(i?25:52));
+            std::set<int> flags;
+            std::set<int> twillen;
+            for(const auto& item:rewards){
+                auto trigger=item.at("trigger").get<std::string>();
+                if(trigger=="2|2"){
+                    CHECK(item.at("name")=="Radiant Hammer");
+                    twillen.insert(rewardIndex(item.at("state").get<int>()));
+                }
+                if(trigger=="58674|43033" || (!i && (trigger=="21786|22068" || trigger=="28895|22382" || trigger=="24922|47244")))
+                    flags.insert(rewardIndex(item.at("state").get<int>()));
+            }
+            CHECK(flags==(i?std::set<int>{29}:std::set<int>{1,26,47,51}));
+            auto picked=[&](int n){return flags.contains(n);};
+            Talents t;t.enabled=c.talents;
+            // First world keeps a saved well and two skulls. The second
+            // explicitly cleared its original skulls through the debugger.
+            if(!i){
+                t.skulls.toggle(Skulls::Iron);t.skulls.toggle(Skulls::Wrath);
+                t.skulls.wellSaved=true;t.skulls.x=135;t.skulls.y=-77;t.skulls.z=2;
+            }
+            Forge f;f.randomized=true;
+            CHECK(collectWorldRewards(t,f,true,true,picked));
+            CHECK(!collectWorldRewards(t,f,true,true,picked));
+            // Same Twillen slot, different reward. Simulate its native flag
+            // separately so walking past the shop can never count as a purchase.
+            CHECK(twillen==(i?std::set<int>{}:std::set<int>{42}));
+            CHECK(!f.unlocked(3,4));
+            const auto prior=encodeProgress(t,f,c);
+            flags.insert(twillen.begin(),twillen.end());
+            CHECK(collectWorldRewards(t,f,true,true,picked)==(i==0));
+            CHECK(!collectWorldRewards(t,f,true,true,picked));
+            CHECK(f.unlocked(3,4)==(i==0));
+            auto expected=prior;
+            if(!i)expected["variants"]=prior.at("variants").get<decltype(f.owned)>()|Forge::bit(3,4);
+            CHECK(encodeProgress(t,f,c)==expected);
+            f.equipped[i?0:5]=i?3:4;
+            CHECK(f.valid() && t.valid());
+            std::ofstream(job.directory/"progress.json")<<encodeProgress(t,f,c);
+        }
+        for(int i:{0,1,0,1,0,1}){
+            const auto directory=std::filesystem::path(std::format("world-{}",i));
+            auto data=Json::parse(std::ifstream(directory/"progress.json"));
+            const Json meta={{"slot",i},{"rewardVersion",4},{"seed",i?67897:12345},{"talents",!i},{"elements",true},{"skulls",i?7:1}};
+            auto stale=data;
+            stale["enabled"]=bool(i);
+            stale["elements"]=false;
+            CHECK(restoreRandomizedProgress(meta,i,stale,talents,forge,seed));
+            CHECK(data==encodeProgress(talents,forge,seed));
+            auto wrongWorld=meta;
+            wrongWorld["seed"]=i?12345:67897;
+            CHECK(!restoreRandomizedProgress(wrongWorld,i,data,talents,forge,seed));
+            CHECK(!restoreRandomizedProgress(meta,1-i,data,talents,forge,seed));
+            CHECK(data==encodeProgress(talents,forge,seed));
+            CHECK(restoreRandomizedProgress(meta,i,Json(nullptr),talents,forge,seed));
+            CHECK(talents.skulls.mask==(i?7u:1u) && !talents.skulls.wellSaved);
+            CHECK(talents.enabled==!i && forge.randomized && forge.enabled && !forge.owned && !talents.budget());
+            CHECK(restoreRandomizedProgress(meta,i,data,talents,forge,seed));
+            CHECK(talents.skulls.mask==(i?0u:(1u<<Skulls::Iron)|(1u<<Skulls::Wrath)));
+            CHECK(talents.skulls.wellSaved==!i && talents.skulls.x==(i?0:135) &&
+                  talents.skulls.y==(i?0:-77) && talents.skulls.z==(i?0:2));
+            CHECK(seed.seedValue()==(i?"67897":"12345") && forge.randomized && forge.enabled);
+            CHECK(talents.enabled==!i && talents.budget()==(i?0:1) && talents.shrines.size()==(i?0:1));
+            CHECK(forge.owned==(i?Forge::bit(0,3):Forge::bit(0,5)|Forge::bit(5,4)|Forge::bit(3,4)));
+            CHECK(forge.equipped[0]==(i?3:0) && forge.equipped[5]==(i?0:4));
+            CHECK(data==encodeProgress(talents,forge,seed));
+            auto settings=Json::parse(std::ifstream(directory/"settings.json"));
+            const auto checked=readWorldPreferences(directory,meta);
+            CHECK(checked.settings==settings && !*checked.recovery());
+            const auto damaged=directory/"preference-tests";
+            std::filesystem::create_directories(damaged);
+            const auto file=damaged/"settings.json";
+            auto backup=meta;
+            backup["clientPreferences"]=settings;
+            const auto missing=readWorldPreferences(damaged/"missing",backup);
+            CHECK(missing.settings==settings && missing.backedUp==22 && !missing.defaulted);
+            for(const auto* raw:{"{","null","[]","false","{}","{\"Flags\":true,\"Values\":[]}"}){
+                std::ofstream(file)<<raw;
+                auto recovered=readWorldPreferences(damaged,backup);
+                CHECK(recovered.settings==settings && recovered.backedUp==22 && !recovered.defaulted);
+                CHECK(std::string(recovered.recovery())=="Campaign backup");
+                auto legacy=readWorldPreferences(damaged,meta);
+                CHECK(legacy.settings==clientPreferences(Campaign{}) && legacy.defaulted==22);
+            }
+            auto partial=settings;
+            partial["Flags"]["EnableMinimap"]=bool(i);
+            partial["Flags"]["NativeControllerSupportEnabled"]="off";
+            partial["Flags"].erase("CursorLock");
+            partial["Values"]["CameraShakeIntensity"]=2.0;
+            partial["Values"]["MapPanSpeed"]=-1;
+            partial["Values"]["MapIconTransparency"]="0.5";
+            std::ofstream(file)<<partial;
+            auto expectedPrefs=settings;
+            expectedPrefs["Flags"]["EnableMinimap"]=bool(i);
+            auto recovered=readWorldPreferences(damaged,backup);
+            CHECK(recovered.settings==expectedPrefs && recovered.backedUp==5 && !recovered.defaulted);
+            backup["clientPreferences"]["Flags"]["CursorLock"]=42;
+            expectedPrefs["Flags"]["CursorLock"]=false;
+            recovered=readWorldPreferences(damaged,backup);
+            CHECK(recovered.settings==expectedPrefs && recovered.backedUp==4 && recovered.defaulted==1);
+            CHECK(Json::parse(std::ifstream(file))==partial);
+            CHECK(settings["Flags"]["EnableMinimap"]==!i);
+            CHECK(settings["Values"]["CameraShakeIntensity"]==(i?.65:.95));
+            auto snapshot=settings;
+            snapshot["ControllerMode"]=!i;
+            snapshot["CursorConfined"]=bool(i);
+            for(auto& value:snapshot["Values"])value=value.get<float>();
+            CHECK(preferenceMismatch(settings,snapshot).empty());
+            for(auto section:{"Flags","Values"})for(auto& [key,value]:snapshot[section].items()){
+                auto stale=snapshot;
+                if(value.is_boolean())stale[section][key]=!value.get<bool>();
+                else stale[section][key]=value.get<double>()+.05;
+                CHECK(preferenceMismatch(settings,stale)==key);
+            }
+            for(auto key:{"ControllerMode","CursorConfined"}){
+                auto stale=snapshot;stale[key]=!snapshot.at(key).get<bool>();
+                CHECK(!preferenceMismatch(settings,stale).empty());
+            }
+            CHECK(!preferenceMismatch(settings,Json{}).empty());
+        }
+        for(bool points:{false,true})for(bool gear:{false,true})for(int version:{2,3,4}){
+            Talents t;t.enabled=points;
+            Forge f;f.enabled=gear;
+            auto all=[](int){return true;};
+            CHECK(collectWorldRewards(t,f,version>=3,version>=4,all)==(points||gear));
+            CHECK(t.budget()==(points?22:0) && t.shrines.size()==(points?5:0));
+            CHECK(std::popcount(f.owned)==(gear?(version==4?25:version==3?21:20):0));
+            CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all));
+        }
+        std::cout<<"Two generated worlds, six restores and twelve reward configurations passed.\n";
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--seed-test"){
@@ -66,7 +332,21 @@ int main(int argc, char** argv) {
         std::cout<<valid.size()<<" spawn locations in "<<groups.size()-1<<" regions"<<std::endl;
         CHECK(valid.size()==302 && !valid.contains("DenShrine") && !valid.contains("TwillenShop"));
         for(auto name:spawns)CHECK(valid.contains(name) || std::string(name)=="Random" || std::string(name)=="FullyRandom");
-        for(int i=0;i<20;i++){
+        // Keep the 20 reference worlds intact. Timed runs additionally
+        // exercise all four combinations of expansion features twice.
+        char digits[10]{};
+        size_t length=0;
+        CHECK(getenv_s(&length,digits,sizeof digits,"GENESIS_SOAK_SEED")==0);
+        const bool batch=length!=0;
+        int reloads=0,twillenOffers=0;
+        std::array<Json,8> metadata,snapshots;
+        unsigned extraSeed=0;
+        if(batch){
+            CHECK(length>1 && std::string_view(digits).find_first_not_of("0123456789")==std::string_view::npos);
+            extraSeed=std::stoul(digits);
+            std::cout<<"Timed seed "<<extraSeed<<std::endl;
+        }
+        for(int i=0;i<(batch?28:20);i++){
             if(i>=3){
                 c=Campaign{};c.shuffle=true;c.seed=12345;
                 c.talents=i!=3 && i!=4;
@@ -82,8 +362,20 @@ int main(int argc, char** argv) {
                 c.selectSpawn(i==15?"HowlsDen.Teleporter":"WestHollow.RockPuzzle");
             }
             if(i==2){c.difficulty=2;c.seed=56789;c.logic=1;c.wisps=true;c.trees=true;c.trick[0]=true;c.trick[1]=true;c.doors=true;c.header[1]=true;c.values[0]=0;c.disableFilter=true;}
-            if(i>=17)c.textSeed=i==19?"-00 Nibel":"00 Nibel";
+            if(i>=17 && i<20)c.textSeed=i==19?"-00 Nibel":"00 Nibel";
+            if(i>=20){
+                const int features=(i-20)/2;
+                c.seed=extraSeed;c.talents=features&1;c.elements=features&2;
+                c.difficulty=int(extraSeed%3);
+                c.logic=int(extraSeed%4);
+                c.doors=bool(extraSeed&4);
+                if(i%2){c.mapValues[0]=1;c.playValues[0]=65;}
+            }
             if(i==1){
+                c.seed=987654321;c.beginDigits();
+                for(int digit:{1,2,3,4,5})c.typeDigit(digit);
+                c.finishDigits(true);
+                CHECK(c.seedValue()=="12345");
                 c.page=6;c.option=0;c.configure(1);
                 c.turnPage(1);c.configure(-1);
             }
@@ -106,8 +398,85 @@ int main(int argc, char** argv) {
             if(i==12)CHECK(c.header[1] && c.header[19]);
             if(i==13)CHECK(c.spawn==1 && c.header[0]);
             auto result=adaptSeed(c,raw);
-            CHECK(result.text==raw);
+            // Removing just the new normal shop descriptions must recover
+            // the generator output byte for byte, including hidden slots.
+            auto original=result.text;
+            for(const auto& reward:result.rewards){
+                auto trigger=reward.at("trigger").get<std::string>();
+                auto group=trigger.substr(0,trigger.find('|'));
+                if(group!="1" && group!="2" && group!="15")continue;
+                if(group=="2"){
+                    // Price states are the shop slot plus 100. Only check
+                    // expansion offers, since presets can reserve other slots.
+                    const int slot=std::stoi(trigger.substr(2));
+                    CHECK((std::set<int>{1,2,3,5,19,22,26,40}.contains(slot)));
+                    const auto price=std::format("\n3|1|8|2|{}|int|",slot+100);
+                    auto offset=result.text.find(price);
+                    CHECK(offset!=std::string::npos && result.text.find(price,offset+1)==std::string::npos);
+                    offset+=price.size();
+                    auto cost=result.text.substr(offset,result.text.find_first_of("\r\n",offset)-offset);
+                    CHECK(!cost.empty() && cost.find_first_not_of("0123456789")==std::string::npos && std::stoi(cost)>0);
+                    const auto grant=std::format("\n{}|8|9|{}|int|1\n",trigger,reward.at("state").get<int>());
+                    const auto title="\n"+trigger+"|6|"+reward.at("name").get<std::string>()+"\n";
+                    CHECK(result.text.find(grant)!=std::string::npos && result.text.find(title)!=std::string::npos);
+                    ++twillenOffers;
+                }
+                auto prefix="\n3|1|17|2|"+trigger+"|";
+                if(raw.find(prefix)!=std::string::npos)continue;
+                auto start=original.find(prefix);
+                CHECK(start!=std::string::npos);
+                auto end=original.find('\n',start+1);
+                CHECK(end!=std::string::npos);
+                auto description=original.substr(start+prefix.size(),end-start-prefix.size());
+                CHECK(!description.empty() && description.find_first_of("|\r")==std::string::npos);
+                if(trigger=="2|2" && reward.at("name")=="Radiant Hammer")
+                    CHECK(description.starts_with("Radiant Hammer for Spirit Smash.") && description.find("2.5x")!=std::string::npos);
+                original.erase(start+1,end-start);
+            }
+            CHECK(original==raw);
+            CHECK(adaptSeed(c,result.text).text==result.text);
             CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?variantCount:0)));
+            if(i>=20){
+                // Play through the generated flags in both directions. Reload
+                // after every pickup so that partial inventories are covered.
+                auto items=Json::parse(std::ifstream(job.directory/"rewards.json"));
+                CHECK(items==result.rewards);
+                if(i%2)std::reverse(items.begin(),items.end());
+                const int slot=i-20;
+                const unsigned skulls=(extraSeed+slot*137u)%(1u<<Skulls::Count);
+                const Json meta={{"slot",slot},{"rewardVersion",4},{"seed",extraSeed},
+                                 {"talents",c.talents},{"elements",c.elements},{"skulls",skulls}};
+                Talents t;Forge f;SeedValue saved;
+                CHECK(restoreRandomizedProgress(meta,slot,Json(nullptr),t,f,saved));
+                CHECK(t.enabled==c.talents && f.enabled==c.elements && f.randomized);
+                CHECK(t.skulls.mask==skulls && saved.seedValue()==c.seedValue());
+                metadata[slot]=meta;
+                snapshots[slot]=encodeProgress(t,f,saved);
+                std::set<int> flags;
+                auto picked=[&](int n){return flags.contains(n);};
+                int points=0,builds=0;
+                unsigned variants=0;
+                CHECK(!collectWorldRewards(t,f,true,true,picked));
+                for(const auto& item:items){
+                    const int n=rewardIndex(item.at("state").get<int>());
+                    CHECK(n>=0 && n<rewardCount && flags.insert(n).second);
+                    CHECK(item.at("name")==rewardName(n));
+                    if(n<pointCount)++points;
+                    else if(n<weaponStart)++builds;
+                    else variants|=Forge::bit(rewardWeapon(n-weaponStart),rewardVariant(n-weaponStart));
+                    CHECK(collectWorldRewards(t,f,true,true,picked));
+                    CHECK(t.budget()==points && t.shrines.size()==size_t(builds) && f.owned==variants);
+                    const auto data=encodeProgress(t,f,saved);
+                    t=Talents{};f=Forge{};saved=SeedValue{};
+                    CHECK(restoreRandomizedProgress(meta,slot,Json::parse(data.dump()),t,f,saved));
+                    CHECK(!collectWorldRewards(t,f,true,true,picked));
+                    CHECK(encodeProgress(t,f,saved)==data);
+                    ++reloads;
+                    if(flags.size()==(items.size()+1)/2)snapshots[slot]=data;
+                }
+                CHECK(points==(c.talents?22:0) && builds==(c.talents?5:0));
+                CHECK(std::popcount(variants)==(c.elements?25:0));
+            }
             if(c.talents){
                 CHECK(raw.find("!!remove 3|2")!=std::string::npos);
                 bool rejected=false;
@@ -115,10 +484,71 @@ int main(int argc, char** argv) {
                 CHECK(rejected);
             }
         }
+        CHECK(twillenOffers>0);
+        std::cout<<twillenOffers<<" Twillen expansion prices, titles and reward flags checked."<<std::endl;
+        if(batch){
+            CHECK(reloads==208);
+            // Same numeric seed, different slots and partial pickups. Switch
+            // without resetting live objects, including back to empty worlds.
+            Talents t;Forge f;SeedValue saved;
+            for(int slot:{6,7,0,4,5,3,2,1,7,6,0}){
+                CHECK(restoreRandomizedProgress(metadata[slot],slot,snapshots[slot],t,f,saved));
+                CHECK(encodeProgress(t,f,saved)==snapshots[slot]);
+                CHECK(!restoreRandomizedProgress(metadata[slot],slot^1,snapshots[slot],t,f,saved));
+                CHECK(encodeProgress(t,f,saved)==snapshots[slot]);
+            }
+            std::cout<<reloads<<" pickup reloads and 11 same-seed slot loads passed."<<std::endl;
+        }
         CHECK(Json::parse(std::ifstream("seed-check-0/rewards.json"))==Json::parse(std::ifstream("seed-check-1/rewards.json")));
         CHECK(Json::parse(std::ifstream("seed-check-0/rewards.json"))!=Json::parse(std::ifstream("seed-check-2/rewards.json")));
         CHECK(Json::parse(std::ifstream("seed-check-17/rewards.json"))==Json::parse(std::ifstream("seed-check-18/rewards.json")));
         CHECK(Json::parse(std::ifstream("seed-check-17/rewards.json"))!=Json::parse(std::ifstream("seed-check-19/rewards.json")));
+        // Door records come in hash order. With shuffled doors each record
+        // includes two dependent actions. Validate those against the mapping
+        // before comparing records by key. All other actions stay in order.
+        auto seedLines=[](int index){
+            std::ifstream in(std::format("seed-check-{}/world.wotwr",index));
+            std::vector<std::string> lines;
+            for(std::string line;std::getline(in,line);)lines.push_back(line);
+            return lines;
+        };
+        auto normalize=[](std::vector<std::string>& lines,bool shuffled=false){
+            auto assignment=[](const auto& line){return line.starts_with("3|0|8|27|");};
+            auto first=std::find_if(lines.begin(),lines.end(),assignment);
+            if(shuffled){
+                auto it=first;
+                for(int n=0;n<32;++n,it+=3){
+                    if(lines.end()-it<3 || !assignment(*it))return false;
+                    auto end=it->find("|int|",9);
+                    if(end==std::string::npos)return false;
+                    auto id=it->substr(9,end-9),dest=it->substr(end+5);
+                    if(it[1]!=std::format("3|0|8|28|{}|bool|false",id) ||
+                       it[2]!=std::format("28|{}|8|28|{}|bool|true",id,dest))return false;
+                }
+                for(int n=1;n<32;++n)first[n]=std::move(first[n*3]);
+                lines.erase(first+32,it);
+            }
+            auto last=std::find_if_not(first,lines.end(),assignment);
+            if(last-first!=32 || std::any_of(last,lines.end(),assignment))return false;
+            std::set<std::string> ids;
+            for(auto it=first;it!=last;++it){
+                auto end=it->find("|int|",9);
+                if(end==std::string::npos || !ids.insert(it->substr(9,end-9)).second)return false;
+            }
+            std::sort(first,last);
+            return true;
+        };
+        for(int i:{0,17}){
+            auto first=seedLines(i),again=seedLines(i+1);
+            CHECK(normalize(first) && normalize(again));
+            CHECK(first==again);
+        }
+        if(batch)for(int i=20;i<28;i+=2){
+            auto first=seedLines(i),again=seedLines(i+1);
+            const bool shuffled=bool(extraSeed&4);
+            CHECK(normalize(first,shuffled) && normalize(again,shuffled));
+            CHECK(first==again);
+        }
         return 0;
     }
     SeedEditor editor;
@@ -126,6 +556,23 @@ int main(int argc, char** argv) {
     CHECK(editor.draft=="0A");editor.erase();CHECK(editor.draft=="0");
     CHECK(!editor.valid(" ") && !editor.valid("Test ") && !editor.valid("a\nb") && !editor.valid(std::string(33,'a')));
     SeedValue originalSeed,loadedSeed;
+    for(std::string value:{"0","1","12345","999999999","00012345","00","1234567890","12345678901234567890123456789012"}){
+        Campaign input;input.seed=987654321;input.beginDigits();
+        for(char ch:value)input.typeDigit(ch-'0');
+        CHECK(input.typedDigits==value);
+        input.finishDigits(true);
+        CHECK(input.seedValue()==value && !input.editing && input.typedDigits.empty());
+        CHECK(arguments(input).at(3)=="--seed="+value);
+        loadSeed(loadedSeed,savedSeed(input));
+        CHECK(loadedSeed.seedValue()==value);
+    }
+    {
+        Campaign input;input.seed=12345;input.beginDigits();input.adjust(1);input.typeDigit(9);
+        input.finishDigits(false);
+        CHECK(input.seedValue()=="12345" && input.typedDigits.empty() && !input.editing);
+        input.beginDigits();input.digit=8;input.adjust(1);input.finishDigits(true);
+        CHECK(input.seedValue()=="12346");
+    }
     originalSeed.textSeed="00 Nibel";loadSeed(loadedSeed,savedSeed(originalSeed));CHECK(loadedSeed.seedValue()=="00 Nibel");
     loadSeed(loadedSeed,12345);CHECK(loadedSeed.seedValue()=="12345" && savedSeed(loadedSeed).is_number_integer());
     for(int i=0;i<35;i++){
@@ -208,11 +655,11 @@ int main(int argc, char** argv) {
         Json metadata={{"slot",7}};
         CHECK(worldRewardVersion(metadata,7)==1);
         CHECK(!worldRewardVersion(metadata,0));
-        for(int version=1;version<=3;version++){
+        for(int version=1;version<=4;version++){
             metadata["rewardVersion"]=version;
             CHECK(worldRewardVersion(metadata,7)==version);
         }
-        for(auto invalid:Json::array({0,-1,4,2.5,"3",false,nullptr})){
+        for(auto invalid:Json::array({0,-1,5,2.5,"3",false,nullptr})){
             metadata["rewardVersion"]=invalid;
             CHECK(!worldRewardVersion(metadata,7));
         }
@@ -223,6 +670,36 @@ int main(int argc, char** argv) {
     }
     Campaign setup;
     setup.row=3;setup.move(1);CHECK(setup.row==7);
+    setup.move(1);CHECK(setup.row==8);
+    setup.move(1);CHECK(setup.row==0);
+    {
+        Talents t,loaded;
+        Forge gear,restored;
+        SeedValue seed,saved;
+        auto legacy=encodeProgress(t,gear,seed);
+        legacy.erase("skulls");legacy.erase("lastWell");
+        for(unsigned bits=0;bits<(1u<<Skulls::Count);++bits){
+            t.skulls={};
+            for(int i=0;i<Skulls::Count;++i)if(bits&(1u<<i))t.skulls.toggle(i);
+            CHECK(t.skulls.count()==std::popcount(bits));
+            const auto data=encodeProgress(t,gear,seed);
+            CHECK(decodeProgress(data,loaded,restored,saved));
+            CHECK(loaded.skulls.mask==bits && !loaded.enabled);
+        }
+        CHECK(loaded.skulls.incoming(true)==3.f && loaded.skulls.incoming(false)==2.f);
+        CHECK(loaded.skulls.outgoing(true)==1.125f && loaded.skulls.outgoing(false)==1.5f);
+        CHECK(loaded.skulls.health(100,false)==150 && loaded.skulls.health(100,true)==100);
+        CHECK(loaded.skulls.cooldown(5)==4);
+        CHECK(decodeProgress(legacy,loaded,restored,saved) && loaded.skulls.mask==0);
+        auto meta=Json{{"slot",1},{"seed",1},{"talents",false},{"elements",false},{"skulls",3}};
+        CHECK(restoreRandomizedProgress(meta,1,legacy,loaded,restored,saved) && loaded.skulls.mask==3);
+        loaded.skulls.mask=0;loaded.skulls.wellSaved=true;loaded.skulls.x=-522.5f;
+        auto edited=encodeProgress(loaded,restored,saved);
+        CHECK(restoreRandomizedProgress(meta,1,edited,loaded,restored,saved));
+        CHECK(!loaded.skulls.mask && loaded.skulls.wellSaved && loaded.skulls.x==-522.5f);
+        edited["skulls"]=1u<<Skulls::Count;
+        CHECK(!decodeProgress(edited,loaded,restored,saved));
+    }
     setup.row=1;setup.adjust(1);CHECK(setup.shuffle);
     setup.row=0;setup.adjust(-1);CHECK(setup.difficulty==0);
     for(int page=1;page<=4;page++){
@@ -240,8 +717,9 @@ int main(int argc, char** argv) {
     setup.digit=8;setup.adjust(1);CHECK(setup.seed==900000001);
     Forge forge;
     CHECK(forge.valid() && Forge::lesson(8)==0 && Forge::lesson(7)==450);
-    for(int w=0;w<5;w++){
-        CHECK(forge.quote(w,0,false,0,0,false)==Forge::Equip);
+    for(int w=0;w<Forge::weaponCount;w++){
+        CHECK(forge.quote(w,0,false,0,0,false)==Forge::NeedsWeapon);
+        CHECK(forge.quote(w,0,true,0,0,false)==Forge::Equip);
         for(int i=1;i<=variants(w);i++){
             int ore=Forge::discoveries(i),cost=Forge::price(i);
             CHECK(!forge.unlocked(w,i));
@@ -257,7 +735,10 @@ int main(int argc, char** argv) {
             CHECK(forge.valid() && forge.quote(w,i,true,0,0,false)==Forge::Equip);
         }
     }
-    CHECK(forge.owned==0x1fffff);
+    CHECK(forge.owned==0x1ffffff);
+    CHECK(rewardIndex(45)==-1 && rewardIndex(98)==-1 && rewardIndex(99)==-1);
+    for(int i=0;i<rewardCount;i++)CHECK(rewardIndex(rewardState(i))==i);
+    for(int i=1;i<=4;i++)CHECK(Forge::bit(5,i)==(1u<<(20+i)) && rewardName(47+i)==weapons[5][i].name);
     forge.equipped[0]=6;CHECK(!forge.valid());
     CHECK(Forge::bit(0,5)==(1u<<20) && !Forge::bit(1,5));
     CHECK(rewardName(47)=="Tempest Fang" && rewardName(30)=="Storm Edge");
@@ -315,6 +796,38 @@ int main(int argc, char** argv) {
         CHECK(points.toggle(6,0) && points.unspent()==21 && points.has(7,0) && points.valid());
     }
     CHECK(points.nextBuild() && points.profile==0 && points.selected==initial && points.valid());
+    {
+        // Fill all six profiles differently, with mixed combat branches,
+        // and load each one from serialized progress. Seeker stays shared.
+        Talents builds;builds.enabled=true;
+        builds.pickups.insert(mapShards.begin(),mapShards.end());
+        builds.shrines=points.shrines;builds.syncOre(12);
+        for(int i=0;i<4;i++)CHECK(builds.toggle(7,i));
+        std::array<decltype(builds.selected),6> expected{};
+        Forge gear;SeedValue seed;
+        for(int profile=0;profile<6;++profile){
+            CHECK(builds.profile==profile && builds.unspent()==22);
+            for(int j=0;j<5;++j){
+                const int tree=std::array{12,13,14,profile,8+profile%4}[j];
+                for(int tier=0;tier<4;++tier)CHECK(builds.toggle(tree,4*tier+profile%3));
+                if(j<2)CHECK(builds.toggle(tree,3));
+            }
+            CHECK(builds.unspent()==0 && builds.seekerFree()==0 && !builds.toggle(6,0));
+            expected[profile]=builds.selected;
+            CHECK(builds.nextBuild());
+        }
+        for(int profile=0;profile<6;++profile){
+            auto saved=Json::parse(encodeProgress(builds,gear,seed).dump());
+            builds={};
+            CHECK(decodeProgress(saved,builds,gear,seed));
+            CHECK(builds.profile==profile && builds.selected==expected[profile]);
+            CHECK(builds.unspent()==0 && builds.selected[7]==15 && builds.nextBuild());
+        }
+        auto invalid=encodeProgress(builds,gear,seed);
+        invalid["builds"][1][6]=1;
+        CHECK(!decodeProgress(invalid,builds,gear,seed));
+        CHECK(builds.profile==0 && builds.selected==expected[0]);
+    }
     CHECK(points.contact(0,{.3f},false).energy>=.1f);
     points.upgrades=0;
     CHECK(points.contact(0,{.3f},false).stun>.25f);
@@ -335,7 +848,7 @@ int main(int argc, char** argv) {
         old.pickups={8,18}; old.selected[7]=2; old.selected[6]=17;
         old.builds[1][4]=17;
         auto legacy=encodeProgress(old,gear,seed);
-        legacy["schema"]=5;
+        legacy["schema"]=5;legacy["equipped"].erase(5);
         legacy["trees"].get_ref<Json::array_t&>().resize(8);
         for(auto& row:legacy["builds"])row.get_ref<Json::array_t&>().resize(7);
         Talents migrated;
@@ -357,6 +870,46 @@ int main(int argc, char** argv) {
         CHECK(seekerProgress.syncOre(13)==1 && seekerProgress.seekerFree()==3);
         CHECK(seekerProgress.syncOre(-1)==0 && seekerProgress.syncOre(2147483647)==0);
         CHECK(seekerProgress.valid() && seekerProgress.unspent()==0);
+    }
+    {
+        Talents t;t.enabled=true;
+        int replacements=0;
+        for(int tree=0;tree<=Talents::trees;++tree)for(int i=0;i<(tree==7?4:15);++i){
+            std::string tip=node(tree,i,false).tip;
+            if(tip==node(tree,i,true).tip)continue;
+            ++replacements;
+            CHECK(!tip.empty() && tip.find("element")==std::string::npos && tip.find("marked")==std::string::npos);
+            CHECK(tip.find('\n')==tip.rfind('\n'));
+        }
+        CHECK(replacements==46);
+        Contact opening;opening.baseOnly=true;opening.gap=1;opening.range=4;
+        Contact repeat=opening;repeat.gap=.999f;repeat.range=4.01f;repeat.air=true;
+        for(int tree=0;tree<5;++tree){
+            t.selected={};t.selected[tree]=0xf00;
+            auto a=t.weaponHit(tree,opening,true,true),b=t.weaponHit(tree,repeat,false,true);
+            CHECK(a.power==1.12f && a.energy==.1f && a.stun==0 && a.life==.4f);
+            CHECK(b.power==1 && b.energy==0 && b.stun==.12f && b.life==0);
+            CHECK(t.weaponHit(tree,opening,true,false).power==1);
+            auto plain=opening;plain.baseOnly=false;
+            auto original=t.weaponHit(tree,plain,true,true);
+            CHECK(original.power==1 && original.energy==0 && original.stun==0 && original.life==0);
+        }
+        t.selected={};t.selected[6]=0xf00;
+        auto launch=t.launchHit(2,0,false,true);
+        CHECK(launch.power==1.12f && launch.stun==.15f && launch.energy==.15f && launch.force==1.5f);
+        CHECK(t.launchHit(2.01f,0,false,true).power==1 && t.launchHit(2,0,false,false).power==1);
+        for(int tree=8;tree<=11;++tree){
+            t.selected={};t.selected[tree]=0xf00;
+            auto move=t.motionHit(tree,2,opening);
+            CHECK(move.power==1.12f && move.stun==.15f && move.force==1.4f && move.energy==.2f);
+            CHECK(t.motionHit(tree,2.01f,opening).power==1 && t.motionHit(tree,2,{}).power==1);
+        }
+        t.selected={};t.selected[12]=0x180;t.selected[13]=0x500;t.selected[14]=0x300;
+        auto a=t.weaponHit(5,opening,false,false),b=t.weaponHit(5,repeat,false,false);
+        CHECK(a.power==1.08f && a.energy==.1f && a.stun==0);
+        CHECK(b.power==1.12f && std::abs(b.energy-.16f)<.00001f && b.stun==.16f);
+        CHECK(t.weaponHit(5,{},false,false).power==1);
+        std::cout<<"46 talent replacements for worlds without elemental weapons passed.\n";
     }
     TreeSelector selector;
     CHECK(selector.move(0,-1)==12 && selector.move(12,1)==0);
@@ -400,6 +953,267 @@ int main(int argc, char** argv) {
     CHECK(branches.contact(0,{},false).force==1 && branches.toggle(0,1));
     CHECK(branches.contact(0,{},false).force>1.14f && branches.incoming()==1);
     for(auto lesson:lessons)CHECK(std::string(lesson.tip).find('\n')==std::string::npos);
+    {
+        // Isolate each modifier from its prerequisites to verify the exact
+        // change it contributes. Full legal loadouts are exercised above.
+        Talents t;t.enabled=true;
+        auto equal=[](Response a,Response b){
+            return std::abs(a.power-b.power)<.0001f && std::abs(a.force-b.force)<.0001f &&
+                std::abs(a.energy-b.energy)<.0001f && std::abs(a.life-b.life)<.0001f &&
+                std::abs(a.stun-b.stun)<.0001f;
+        };
+        auto checkHit=[&](int w,int i,Contact hit,Response want,bool full=false,bool trained=false){
+            t.selected={};t.selected[w]=1u<<i;t.upgrades=trained?1u<<w:0;
+            return equal(t.weaponHit(w,hit,full,true),want) && equal(t.weaponHit(w,hit,full,false),{});
+        };
+        const Contact air{.air=true},charged{.charged=true},elemental{.elemental=true};
+        for(int w=0;w<5;w++){
+            CHECK(checkHit(w,0,{},{.stun=.06f}));
+            CHECK(checkHit(w,1,{},{.force=1.15f}));
+            CHECK(checkHit(w,2,{},{.energy=.04f}));
+            CHECK(checkHit(w,3,{},{.life=.2f}));
+            CHECK(checkHit(w,9,elemental,{.energy=.1f}));
+            CHECK(checkHit(w,10,elemental,{.stun=.12f}));
+            CHECK(checkHit(w,11,elemental,{.life=.4f},true));
+            CHECK(checkHit(w,11,elemental,{}));
+            for(int i:{9,10,11})CHECK(checkHit(w,i,{},{},true));
+        }
+        CHECK(checkHit(0,4,{.gap=.55f},{.power=1.15f,.energy=.1f},false,true));
+        CHECK(checkHit(0,4,{.gap=.551f},{},false,true));
+        CHECK(checkHit(0,5,air,{.stun=.2f}));
+        CHECK(checkHit(0,6,{.range=2},{.life=.5f}));
+        CHECK(checkHit(0,7,{.gap=.55f},{.energy=.12f}));
+        CHECK(checkHit(0,12,{},{.power=.85f,.stun=.2f}));
+        for(float gap:{.219f,.22f,.38f,.381f})
+            CHECK(checkHit(0,13,{.gap=gap},{.power=gap==.22f || gap==.38f?1.45f:.9f}));
+        CHECK(checkHit(0,14,air,{.life=1}) && checkHit(0,14,{},{.power=.85f}));
+        CHECK(checkHit(1,4,charged,{.power=1.25f,.force=1.5f},false,true));
+        CHECK(checkHit(1,4,{},{},false,true));
+        CHECK(checkHit(1,5,{.range=4.01f},{.stun=.25f}) && checkHit(1,5,{.range=4},{}));
+        CHECK(checkHit(1,6,{.range=4},{.energy=.3f}));
+        CHECK(checkHit(1,7,air,{.force=1.4f}));
+        CHECK(checkHit(1,12,{},{.power=.85f,.stun=.4f}));
+        CHECK(checkHit(1,13,{.range=3},{.power=1.55f}) && checkHit(1,13,{.range=3.01f},{.power=.85f}));
+        CHECK(checkHit(1,14,charged,{.energy=.6f}) && checkHit(1,14,{},{.power=.8f}));
+        CHECK(checkHit(2,4,{.range=5},{.power=1.2f,.life=.2f},false,true));
+        CHECK(checkHit(2,4,{.range=5.01f},{},false,true));
+        CHECK(checkHit(2,5,{.gap=.65f},{.stun=.08f}));
+        CHECK(checkHit(2,6,{.range=5.01f},{.energy=.08f}));
+        CHECK(checkHit(2,7,air,{.life=.25f}));
+        CHECK(checkHit(2,12,{},{.power=.8f,.force=2}));
+        CHECK(checkHit(2,13,{.range=4},{.power=1.45f}) && checkHit(2,13,{.range=4.01f},{.power=.8f}));
+        CHECK(checkHit(2,14,{},{.power=.75f,.energy=.2f}));
+        CHECK(checkHit(3,4,{},{.stun=.2f,.energy=.12f},false,true));
+        CHECK(checkHit(3,5,{.gap=1},{.power=1.2f}) && checkHit(3,5,{.gap=.99f},{}));
+        CHECK(checkHit(3,6,{},{.life=.5f}) && checkHit(3,6,air,{}));
+        CHECK(checkHit(3,7,air,{.force=1.6f}));
+        CHECK(checkHit(3,12,{},{.power=.8f,.life=1.5f}));
+        CHECK(checkHit(3,13,charged,{.power=1.6f}) && checkHit(3,13,{},{.power=.85f}));
+        CHECK(checkHit(3,14,{.gap=1.2f},{.force=2}) && checkHit(3,14,{.gap=1.19f},{.power=.85f}));
+        CHECK(checkHit(4,4,{.gap=.6f},{.stun=.08f,.energy=.1f},false,true));
+        CHECK(checkHit(4,4,{.gap=.61f},{},false,true));
+        CHECK(checkHit(4,5,charged,{.power=1.25f}));
+        CHECK(checkHit(4,6,{.range=7.01f},{.power=1.15f}) && checkHit(4,6,{.range=7},{}));
+        CHECK(checkHit(4,7,air,{.stun=.15f}));
+        CHECK(checkHit(4,12,{},{.power=.82f,.energy=.2f}));
+        CHECK(checkHit(4,13,{.range=6.01f,.charged=true},{.power=1.55f}));
+        CHECK(checkHit(4,13,{.range=6,.charged=true},{.power=.9f}) && checkHit(4,13,{.range=7},{.power=.9f}));
+        CHECK(checkHit(4,14,air,{.power=1.35f}) && checkHit(4,14,{},{.power=.85f}));
+        t.selected={};t.upgrades=0;
+        t.selected[12]=(1u<<8)|(1u<<9); // Wild Spark and Pure Force
+        t.selected[4]=(1u<<5)|(1u<<9);
+        for(bool draw:{false,true}){
+            ArrowRule arrow;
+            CHECK(arrow.contact(Frost)==Frost);
+            Contact frost{.charged=draw,.elemental=true};
+            CHECK(equal(t.weaponHit(4,frost,false,true),{.power=draw?1.33f:1.08f,.energy=.1f}));
+            CHECK(arrow.contact(Frost)==Original);
+            CHECK(equal(t.weaponHit(4,frost,false,false),{.power=1.08f}));
+            CHECK(equal(t.weaponHit(4,{.charged=draw},false,true),{.power=draw?1.35f:1.1f}));
+            t.enabled=false;
+            CHECK(equal(t.weaponHit(4,frost,true,true),{}));
+            t.enabled=true;
+        }
+        std::cout<<"Weapon modifiers, five merchant lessons and elemental hit checks passed.\n";
+        // Every general talent must also work on Light Burst, which has no
+        // dedicated branch. Exercise all six weapon IDs with binding off.
+        auto generalCheck=[&](int branch,int i,Contact hit,Response want,bool full=false){
+            t.selected={};t.selected[branch]=1u<<i;
+            for(int w=0;w<Forge::weaponCount;w++)
+                if(!equal(t.weaponHit(w,hit,full,false),want))return false;
+            return true;
+        };
+        CHECK(generalCheck(12,0,{},{.power=1.05f}));
+        CHECK(generalCheck(12,1,{},{.force=1.1f}));
+        CHECK(generalCheck(12,2,{},{.stun=.04f}));
+        CHECK(generalCheck(12,3,{.range=5.1f},{.power=1.08f}) && generalCheck(12,3,{.range=5},{}));
+        CHECK(generalCheck(12,4,{.range=3},{.power=1.12f}) && generalCheck(12,4,{.range=3.1f},{}));
+        CHECK(generalCheck(12,5,{.gap=.5f},{.power=1.1f}) && generalCheck(12,5,{.gap=.51f},{}));
+        CHECK(generalCheck(12,6,charged,{.power=1.12f}) && generalCheck(12,6,{},{}));
+        CHECK(generalCheck(12,7,{.marked=true},{.power=1.12f}) && generalCheck(12,7,{},{}));
+        CHECK(generalCheck(12,8,elemental,{.power=1.08f}) && generalCheck(12,8,{},{}));
+        CHECK(generalCheck(12,9,{},{.power=1.1f}) && generalCheck(12,9,elemental,{}));
+        CHECK(generalCheck(12,10,{},{.power=1.1f},true) && generalCheck(12,10,{},{}));
+        CHECK(generalCheck(12,11,charged,{.stun=.2f}));
+        CHECK(generalCheck(12,12,{},{.power=1.25f}) && std::abs(t.incoming()-1.15f)<.0001f);
+        CHECK(generalCheck(12,13,charged,{.power=1.35f}) && generalCheck(12,13,{},{.power=.9f}));
+        CHECK(generalCheck(12,14,{},{.power=.9f,.force=2}));
+        CHECK(generalCheck(13,0,{},{}) && t.pickupRange(4)==5);
+        CHECK(generalCheck(13,1,{},{.energy=.03f}));
+        CHECK(generalCheck(13,2,{},{.life=.1f}));
+        CHECK(generalCheck(13,3,{},{}) && std::abs(t.incoming()-.85f)<.0001f);
+        CHECK(generalCheck(13,4,{},{.life=.3f},true) && generalCheck(13,4,{},{}));
+        CHECK(generalCheck(13,5,{},{.energy=.08f}) && generalCheck(13,5,elemental,{}));
+        CHECK(generalCheck(13,6,{.gap=1},{.energy=.15f}) && generalCheck(13,6,{.gap=.99f},{}));
+        CHECK(generalCheck(13,7,{.range=3},{.life=.25f}) && generalCheck(13,7,{.range=3.1f},{}));
+        CHECK(generalCheck(13,8,elemental,{.energy=.06f}));
+        CHECK(generalCheck(13,9,charged,{.life=.5f}));
+        CHECK(generalCheck(13,10,{.marked=true},{.energy=.1f}));
+        CHECK(generalCheck(13,11,{.range=6.01f},{.life=.3f}) && generalCheck(13,11,{.range=6},{}));
+        CHECK(generalCheck(13,12,{},{.power=.88f,.energy=.2f}));
+        CHECK(generalCheck(13,13,{},{.power=.85f,.life=.8f}));
+        CHECK(generalCheck(13,14,{},{.power=.9f}) && std::abs(t.incoming()-.85f)<.0001f);
+        CHECK(generalCheck(14,0,air,{.power=1.06f}));
+        CHECK(generalCheck(14,1,{},{.stun=.08f}));
+        CHECK(generalCheck(14,2,air,{.force=1.2f}));
+        CHECK(generalCheck(14,3,{},{.energy=.04f}));
+        CHECK(generalCheck(14,4,air,{.life=.2f}));
+        CHECK(generalCheck(14,5,{},{.power=1.08f}));
+        CHECK(generalCheck(14,6,{.range=3,.air=true},{.power=1.12f}));
+        CHECK(generalCheck(14,7,{.range=5.1f,.air=true},{.energy=.1f}));
+        CHECK(generalCheck(14,8,{.air=true,.elemental=true},{.stun=.16f}));
+        CHECK(generalCheck(14,9,elemental,{.energy=.1f}));
+        CHECK(generalCheck(14,10,{.air=true,.charged=true},{.power=1.15f}));
+        CHECK(generalCheck(14,11,charged,{.force=1.5f}));
+        CHECK(generalCheck(14,12,air,{.power=1.25f}) && generalCheck(14,12,{},{.power=.85f}));
+        CHECK(generalCheck(14,13,air,{.power=.85f}) && generalCheck(14,13,{},{.power=1.25f}));
+        CHECK(generalCheck(14,14,air,{.power=.9f,.energy=.3f}) && generalCheck(14,14,{},{}));
+        t.selected={};t.upgrades=0;
+        t.pickups.insert(mapShards.begin(),mapShards.end());t.syncOre(12);
+        for(int i=0;i<4;i++)CHECK(t.toggle(7,i));
+        CHECK(t.revealRange()==3 && t.pickupRange(4)==8 && t.toggle(13,0) && t.pickupRange(4)==10);
+        CHECK(t.oreReward(90).energy==1 && t.oreReward(90).light==50 && !t.oreReward(90).life);
+        t.upgrades=1u<<7;
+        CHECK(t.oreReward(0).life==2 && !t.oreReward(-1).light && !t.oreReward(90.01f).light);
+        CHECK(t.toggle(7,2) && !t.oreReward(0).life && !t.oreReward(0).energy && t.oreReward(0).light==50);
+        for(int tree=8;tree<=11;tree++){
+            CHECK(t.motionScale(tree)==1 && t.toggle(tree,0) && t.toggle(tree,4));
+            CHECK(t.motionScale(tree)==1.1f);
+        }
+        for(int i:{0,2,3,7})CHECK(t.toggle(6,i));
+        auto up=t.launchReward(1,true),down=t.launchReward(-1,false);
+        CHECK(t.launchCooldown(10)==9 && up.energy==.1f && up.life==.3f && up.tempo==.6f);
+        CHECK(!down.energy && !down.tempo && down.life==.3f);
+        CHECK(t.toggle(12,0) && t.toggle(12,4) && t.toggle(14,0));
+        CHECK(equal(t.weaponHit(0,air,false,true),{.power=1.23f}));
+        t.enabled=false;
+        CHECK(t.revealRange()==0 && t.pickupRange(4)==4 && t.motionScale(10)==1);
+        CHECK(!t.oreReward(0).light && !t.launchReward(1,true).energy && t.launchCooldown(10)==10);
+        CHECK(equal(t.weaponHit(0,air,false,true),{}));
+        t.enabled=true;
+        CHECK(t.valid() && t.motionScale(10)==1.1f && t.pickupRange(4)==10);
+        CHECK(equal(t.weaponHit(0,air,false,true),{.power=1.23f}));
+        std::cout<<"45 general talents across six weapons, Seeker and movement bonuses passed.\n";
+    }
+    {
+        auto near=[](double a,double b){return std::abs(a-b)<.00001;};
+        Talents t;t.enabled=true;
+        auto cast=[&](unsigned nodes,Regen::Element kind,double seconds,float life=50,float energy=1){
+            Regen r;r.kind=kind;r.start();
+            t.selected[5]=nodes;
+            const bool full=r.fullRadiant(seconds);
+            r.advance(seconds,false,100);
+            const auto cost=r.applyTalents(t,Regen::Casting,full,life,100,energy);
+            return std::pair{r,cost};
+        };
+        auto [release,cost]=cast(1|4|64|128,Regen::Base,1,100,.25f);
+        CHECK(near(cost,.25) && near(release.heal,4) && near(release.gain,.65));
+        release.heal=release.gain=0;
+        CHECK(release.applyTalents(t,Regen::Aura,false,100,100,1)==0 && !release.heal && !release.gain);
+        auto [poor,free]=cast(64|128,Regen::Base,1,99,.24f);
+        CHECK(!free && !poor.heal && !poor.gain);
+        CHECK(near(cast(8|256,Regen::Fire,1.5).first.heal,5.28));
+        CHECK(near(cast(8|256,Regen::Radiant,1).first.heal,11));
+        t.upgrades=1u<<5;
+        auto low=cast(16,Regen::Radiant,1,29).first;
+        CHECK(near(low.heal,14) && near(low.gain,.5));
+        auto normal=cast(16,Regen::Radiant,1,30).first;
+        CHECK(near(normal.heal,10) && !normal.gain);
+        for(float cap:{10.f,30.f,90.f,100.f,120.f}){
+            const float edge=cap*3/10;
+            for(float life:{std::nextafter(edge,0.f),edge,std::nextafter(edge,cap)}){
+                Regen spell;spell.kind=Regen::Radiant;spell.start();spell.advance(1,false,cap);
+                spell.applyTalents(t,Regen::Casting,false,life,cap,1);
+                CHECK(near(spell.heal,cap*(life<edge?.14:.10)));
+                CHECK(near(spell.gain,life<edge?.5:0));
+            }
+        }
+        CHECK(near(cast(512,Regen::Frost,1).first.shield,15));
+        CHECK(!cast(512,Regen::Fire,1).first.shield);
+        auto lightning=cast(1024,Regen::Lightning,1).first;
+        lightning.hit(t.has(5,10));lightning.hit(t.has(5,10));
+        CHECK(near(lightning.gain,.3));
+        lightning.advance(.13,false,100);lightning.hit(t.has(5,10));
+        CHECK(near(lightning.gain,.6));
+        CHECK(near(cast(2048,Regen::Radiant,4).first.heal,30));
+        CHECK(near(cast(2048,Regen::Radiant,2.5).first.heal,17.5));
+        auto wind=cast(4096,Regen::Radiant,1).first;
+        CHECK(near(wind.heal,5) && near(wind.gain,1));
+        auto sanctuary=cast(8192|4,Regen::Radiant,1).first;
+        CHECK(near(sanctuary.heal,12.5) && near(sanctuary.gain,.075));
+        auto glow=cast(16384,Regen::Base,1).first;
+        CHECK(!glow.heal);
+        glow.advance(5,false,100);
+        glow.applyTalents(t,Regen::Aura,false,50,100,1);
+        CHECK(near(glow.heal,5));
+        CHECK(!cast(16384,Regen::Radiant,.7).first.heal);
+        t.selected[5]=2|32;
+        CHECK(near(t.regenGuard(false),.04) && near(t.regenGuard(true),.19));
+        t.selected[6]=2|16|64|256|4096;t.upgrades=1u<<6;
+        CHECK(near(t.launchGuard(1),.5) && near(t.launchGuard(2),.35) && !t.launchGuard(2.01f));
+        auto dive=t.launchHit(2,-1,true);
+        CHECK(near(dive.power,1.2*1.12*.8) && near(dive.life,1) && near(dive.energy,.2));
+        CHECK(near(t.launchHit(2,1,false).power,.8) && !t.launchHit(2,1,true).life);
+        CHECK(near(t.launchHit(2.01f,-1,true).power,1) && !t.launchHit(-.01f,-1,true).life);
+        t.selected[6]=32|512|1024|2048|8192;
+        auto rising=t.launchHit(.7f,1,true);
+        CHECK(near(rising.power,1.8) && near(rising.stun,.15) && near(rising.energy,.15) && near(rising.force,1.5));
+        CHECK(near(t.launchHit(.71f,0,false).power,.85) && !t.launchHit(.7f,0,false).stun);
+        t.selected[6]=16384;
+        CHECK(near(t.launchHit(2,0,false).power,.85) && near(t.launchHit(2,0,false).force,2));
+        for(int tree=8;tree<=11;tree++){
+            t.selected[tree]=32|64|128;
+            auto air=t.motionHit(tree,.6f,{.range=6,.air=true});
+            auto ground=t.motionHit(tree,.7f,{.range=3});
+            if(tree==8){
+                CHECK(near(air.power,1.2) && near(air.stun,.2) && !air.life);
+                CHECK(near(ground.life,1) && near(ground.power,1) && !ground.stun);
+            }else if(tree==9){
+                CHECK(near(air.force,1.6) && near(air.power,1) && near(ground.power,1.25));
+                CHECK(near(ground.stun,.3) && !t.motionHit(tree,.71f,{}).stun);
+            }else if(tree==10){
+                CHECK(near(air.power,1.25) && near(air.energy,.3) && !air.stun);
+                CHECK(near(ground.power,1) && near(ground.stun,.2) && !ground.energy);
+            }else{
+                CHECK(near(air.power,1.25) && near(air.energy,.25) && !air.stun);
+                CHECK(near(ground.power,1) && near(ground.stun,.25) && !ground.energy);
+            }
+            t.selected[tree]=1|2|4|8|8192;
+            auto hit=t.motionHit(tree,3,{});
+            CHECK(near(hit.power,.85) && near(hit.life,.5) && near(hit.energy,.15));
+            CHECK(near(t.motionGuard(tree,1),.35) && !t.motionGuard(tree,1.01f));
+            CHECK(!t.motionHit(tree,3.01f,{}).life);
+            t.selected[tree]=256|512|1024|2048|4096;
+            hit=t.motionHit(tree,.8f,{.elemental=true});
+            CHECK(near(hit.power,1.52) && near(hit.stun,.15) && near(hit.force,1.4) && near(hit.energy,.2));
+            CHECK(near(t.motionHit(tree,.81f,{}).power,.85));
+            t.selected[tree]=16384;
+            CHECK(near(t.motionHit(tree,2,{}).life,2) && near(t.motionHit(tree,2,{}).power,.8));
+        }
+        t.enabled=false;
+        CHECK(!t.regenGuard(true) && !t.motionGuard(8,.1f) && near(t.launchHit(1,-1,true).power,1));
+        std::cout<<"Regenerate talents, Launch and four movement branches passed.\n";
+    }
     Regen castCheck;
     CHECK(castCheck.start());
     int grants=0;
@@ -419,8 +1233,12 @@ int main(int argc, char** argv) {
     linger.advance(.51,false);CHECK(linger.empty());
     points.enabled=false;
     CHECK(points.contact(0,{},true).power==1);
-    ArrowRule plain{},charged{true};
-    CHECK(plain.contact(Ember)==Original && charged.contact(Ember)==Ember && charged.contact(Ember)==Original);
+    // Charge modifies native damage and talents, never affinity eligibility.
+    for(auto element:{Original,Wind,Ember,Frost,Radiant}){
+        ArrowRule arrow;
+        CHECK(arrow.available(element)==element && arrow.contact(element)==element);
+        CHECK(arrow.contact(element)==(element==Radiant?Radiant:Original));
+    }
     for(auto w:{Weapon::Arc,Weapon::Hammer,Weapon::Sentry,Weapon::Spike}){
         auto crystal=Field::make(w,Frost,5,7,0);
         CHECK(!crystal.advance(0) && !crystal.advance(crystal.delay-.1f));
@@ -487,6 +1305,33 @@ int main(int argc, char** argv) {
     CHECK(ice.chillDuration()==2.5f && ice.delay==Field::make(Weapon::Arc,Frost,0,0,0).delay);
     auto breeze=Field::make(Weapon::Edge,Wind,0,0,0,1,0,true);
     CHECK(breeze.delay==.5f && breeze.dx==23.f);
+    {
+        ProjectileVariants shots;
+        Arsenal gear;
+        int cases=0;
+        for(auto w:{Weapon::Arc,Weapon::Spike,Weapon::Sentry,Weapon::Burst}){
+            for(int fired=0;fired<=4;++fired)for(int switched=0;switched<=4;++switched){
+                gear.select(w,fired);shots.launch(gear,w,42,1);
+                gear.select(w,switched);shots.launch(gear,w,43,2);
+                shots.launch(gear,w,42,2,true);
+                gear.tempo=2;gear.remaining=.7;
+                {
+                    auto collision=shots.resolve(gear,w,42);
+                    CHECK(gear.get(w).element==weapons[int(w)][fired].element);
+                    {auto nested=shots.resolve(gear,w,43);CHECK(gear.slot[int(w)]==switched);}
+                    CHECK(gear.slot[int(w)]==fired);
+                }
+                CHECK(gear.slot[int(w)]==switched && gear.tempo==2 && gear.remaining==.7);
+                shots.expire(11);
+                {auto expired=shots.resolve(gear,w,42);CHECK(gear.slot[int(w)]==switched);}
+                ++cases;
+            }
+        }
+        CHECK(cases==100);
+        shots.clear();
+        for(const auto& table:shots.shots)CHECK(table.empty());
+        std::cout<<"100 mid-flight affinity switches and nested hits passed.\n";
+    }
     Arsenal support;
     support.select(Weapon::Sentry,4);support.select(Weapon::Spike,3);
     support.landed(Weapon::Spike,true);
@@ -520,6 +1365,36 @@ int main(int argc, char** argv) {
             }
             if(a==Ember) CHECK(target.multiplier(4,true)==1.25);
             if(a==Umbral) CHECK(target.multiplier(4)==.75);
+            if(weapon!=Weapon::Burst){
+                Effects<int> extended;
+                extended.hit(4,weapon,a,true);
+                if(a==Ember && weapon==Weapon::Sentry)extended.hit(4,weapon,a,true);
+                if(a==Ember || a==Umbral){
+                    CHECK(extended.remaining(4)==5 && target.remaining(4)==4);
+                    extended.advance(4.99,false);CHECK(extended.marked(4));
+                    extended.advance(.01,false);CHECK(!extended.marked(4));
+                }else if(a==Radiant){
+                    extended.advance(2.64,false);CHECK(!extended.ready(4));
+                    extended.hit(4,Weapon::Burst,Original);
+                    extended.advance(2.64,false);CHECK(!extended.ready(4));
+                    extended.advance(.01,false);CHECK(extended.ready(4));
+                }else if(a==Storm){
+                    Arsenal timed;timed.select(weapon,i);
+                    if(weapon==Weapon::Sentry){
+                        timed.shot(true);CHECK(std::abs(timed.firing-.82)<.00001);
+                    }else{
+                        timed.landed(weapon,true);
+                        double expected=weapon==Weapon::Edge?1.6:weapon==Weapon::Spike?2.8:2.2;
+                        CHECK(std::abs(timed.remaining-expected)<.00001);
+                    }
+                }else if(a==Frost){
+                    CHECK(Field::make(weapon,a,0,0,0,1,0,true).chillDuration()==2.5f);
+                }else if(a==Wind){
+                    CHECK(Arsenal::windStun(true)==.2f && Arsenal::windStun(false)==0);
+                    if(weapon==Weapon::Sentry)CHECK(Arsenal::windRange(true)==1.35f && Arsenal::windRange(false)==1.2f);
+                    else CHECK(Field::make(weapon,a,0,0,0,1,0,true).delay==Field::make(weapon,a,0,0,0).delay*1.25f);
+                }
+            }
             if(a==Frost)CHECK(target.empty());
             if(a==Radiant){target.advance(3,false);CHECK(target.multiplier(4)==(weapon==Weapon::Hammer?2.5:4.));}
             if(a==Storm){
@@ -626,11 +1501,53 @@ int main(int argc, char** argv) {
             queued.advance(2.91,false,100);
             CHECK(queued.heal==25 && queued.phase==Regen::Release);
         } else CHECK(queued.phase==Regen::Aura);
+        using Input=Regen::RecastInput;
+        for(auto source:{Input::Wheel,Input::Keyboard}){
+            // Press on the first frame after the benefit activates. The
+            // recorded Fire release was at 1.27s, followed by 0.4s of Heal.
+            for(int hz:{30,50,60,120})for(double duration:{.3,.4,.5})for(double scale:{1.,.5,.25}){
+                Regen spell;spell.kind=Regen::Element(i);
+                CHECK(spell.start());
+                const double dt=scale/hz;
+                const bool radiant=i==Regen::Radiant;
+                const double start=spell.castTime();
+                spell.advance(start,false,100);
+                CHECK(spell.phase==(radiant?Regen::Release:Regen::Aura));
+                Input press;
+                press.press(source,spell,duration);
+                double now=start;
+                const double finish=(i==Regen::Wind?.875:1.25)+duration+.02;
+                while(now<finish){
+                    CHECK(press.consume(spell,dt,true,radiant)==Input::None);
+                    spell.advance(dt,radiant,100);
+                    now+=dt;
+                }
+                CHECK(press.consume(spell,dt,false,radiant)==source);
+                CHECK(press.consume(spell,dt,false,radiant)==Input::None);
+                CHECK(spell.start() && spell.phase==Regen::Casting && !spell.shield && !spell.gain && !spell.heal);
+            }
+            Input buffer;
+            buffer.press(source,queued,.4);
+            CHECK(buffer.consume(queued,.1,true,true)==Input::None);
+            CHECK(buffer.consume(queued,.2,false,true)==source);
+            CHECK(buffer.consume(queued,.01,false,true)==Input::None);
+            buffer.press(source,queued,.4);
+            for(int tick=0;tick<43;++tick)CHECK(buffer.consume(queued,.02,true,true)==Input::None);
+            CHECK(buffer.consume(queued,.02,false,true)==Input::None);
+            buffer.press(source,queued,.4);
+            CHECK(buffer.consume(queued,.2,false,false)==(i==Regen::Radiant?Input::None:source));
+            buffer.press(source,queued,.4);
+            auto other=queued;other.cycle();other.kind=Regen::Element((i+1)%Regen::Count);
+            CHECK(buffer.consume(other,.1,false,true)==Input::None);
+        }
         // A second press restarts every variant while its previous benefit is active.
         CHECK(queued.start() && queued.phase==Regen::Casting && !queued.autoCharge);
         CHECK(!queued.heal && !queued.gain && !queued.shield && queued.age==0);
         queued.advance(.25,true,100);
         CHECK(!queued.start() && queued.age==.25);
+        Input early;
+        early.press(Input::Wheel,queued,.4);
+        CHECK(early.source==Input::None);
         queued.reset();
         CHECK(!queued.autoCharge && queued.kind==i);
     }

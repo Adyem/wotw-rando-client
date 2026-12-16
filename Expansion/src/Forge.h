@@ -6,10 +6,11 @@ struct Forge {
     bool enabled=true;
     bool randomized=false;
     unsigned owned=0;
-    std::array<int,5> equipped{};
+    std::array<int,int(Weapon::Count)> equipped{};
     static constexpr int weaponCount=int(Weapon::Count);
-    static_assert(weaponCount==5);
+    static_assert(weaponCount==6);
     static constexpr unsigned bit(int w,int variant){
+        if(w==int(Weapon::Burst) && variant>0 && variant<=4)return 1u<<(20+variant);
         if(w==0 && variant==5)return 1u<<20;
         return w>=0 && w<weaponCount && variant>0 && variant<=4?1u<<(w*4+variant-1):0u;
     }
@@ -29,7 +30,7 @@ struct Forge {
     enum Result { Invalid, Locked, NeedsWeapon, NeedsOre, TooPoor, Equip, Purchase };
     Result quote(int w,int variant,bool base,int ore,int light,bool merchant)const{
         if(!enabled || w<0 || w>=weaponCount || variant<0 || variant>variants(w))return Invalid;
-        if(!base && variant)return NeedsWeapon;
+        if(!base)return NeedsWeapon;
         if(unlocked(w,variant))return Equip;
         if(!merchant || randomized)return Locked;
         if(ore<discoveries(variant))return NeedsOre;

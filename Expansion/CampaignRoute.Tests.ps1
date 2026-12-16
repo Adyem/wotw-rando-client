@@ -1,6 +1,7 @@
+param([string]$OutputRoot="$PSScriptRoot\build")
 $ErrorActionPreference='Stop'
 $route=Join-Path $PSScriptRoot 'CampaignRoute.ps1'
-$root=Join-Path $PSScriptRoot ("build\route-test-"+[guid]::NewGuid().ToString("N"))
+$root=Join-Path $OutputRoot ("route-test-"+[guid]::NewGuid().ToString("N"))
 $null=New-Item -ItemType Directory -Path $root
 function Assert-RejectedRoute([string]$runtime,[bool]$world,[bool]$review=$false){
     try { $null=& $route -Runtime $runtime -FromWorld:$world -Review:$review }
@@ -24,7 +25,7 @@ foreach($slot in 0..9){
     if($back.ReturnSlot -cne $other -or $null -ne $back.World){throw 'Wrong return slot'}
     Assert-RejectedRoute $folder $true $true
     Assert-RejectedRoute $folder $false
-    foreach($options in '000','011','101','110','211'){
+    foreach($options in '000','011','101','110','211','2111010010011'){
         [IO.File]::WriteAllText("$folder\next-world.txt","standard:${other}:$options")
         $standard=& $route -Runtime $folder -FromWorld
         if($standard.ReturnSlot -cne $other -or $standard.Options -cne $options -or $standard.World){throw 'Wrong standard campaign settings'}

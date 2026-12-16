@@ -4,7 +4,7 @@
 #include <string_view>
 
 namespace genesis {
-enum class Weapon { Edge, Spike, Sentry, Hammer, Arc, Count };
+enum class Weapon { Edge, Spike, Sentry, Hammer, Arc, Burst, Count };
 enum class Affinity { Original, Ember, Radiant, Umbral, Storm, Frost, Wind };
 struct Variant {
     Affinity element;
@@ -13,18 +13,21 @@ struct Variant {
 };
 using enum Affinity;
 inline constexpr Variant weapons[][6]{
-    {{Original,"Spirit Edge","Original sword"},{Ember,"Ember Edge","Frenzy increases damage both ways."},{Radiant,"Radiant Edge","Wait 3s for a fourfold follow-up."},{Umbral,"Umbral Edge","Veil reduces damage both ways."},{Storm,"Storm Edge","Chain strikes within 1.2s for extra power."},{Wind,"Tempest Fang","Each swing sends out a slicing gust."}},
-    {{Original,"Spike","Original thrown spear"},{Ember,"Inferno Spike","Frenzy spreads in a narrow burst."},{Frost,"Glacier Spike","Plants a large exploding frost crystal."},{Storm,"Storm Spike","Chain throws to shorten recovery."},{Umbral,"Umbral Spike","Veil reduces damage both ways."}},
-    {{Original,"Sentry","Original sentry"},{Wind,"Tempest Sentry","Wind shots reach 20% farther."},{Ember,"Ember Sentry","Two hits in 2s apply Frenzy."},{Frost,"Frost Sentry","Periodically plants slowing ice crystals."},{Storm,"Storm Sentry","Firing slows Storm Tempo decay."}},
+    {{Original,"Spirit Edge","Original sword"},{Ember,"Ember Edge","Foes deal and take 25% more damage."},{Radiant,"Radiant Edge","Wait 3s for a fourfold follow-up."},{Umbral,"Umbral Edge","Foes deal and take 25% less damage."},{Storm,"Storm Edge","Chain strikes within 1.2s for extra power."},{Wind,"Tempest Fang","Each swing sends out a slicing gust."}},
+    {{Original,"Spike","Original thrown spear"},{Ember,"Inferno Spike","Frenzy spreads in a narrow burst."},{Frost,"Glacier Spike","Plants a large exploding frost crystal."},{Storm,"Storm Spike","Chain throws to shorten recovery."},{Umbral,"Umbral Spike","Foes deal and take 25% less damage."}},
+    {{Original,"Sentry","Original sentry"},{Wind,"Tempest Sentry","Wind shots reach 20% farther."},{Ember,"Ember Sentry","Two hits in 2s apply Frenzy."},{Frost,"Frost Sentry","Periodically plants slowing ice crystals."},{Storm,"Storm Sentry","Shots help maintain Storm Tempo."}},
     {{Original,"Spirit Smash","Original hammer"},{Ember,"Ember Maul","Slams apply Frenzy."},{Frost,"Frost Hammer","Slow wind-up. Ice explodes after 2s."},{Storm,"Thunder Hammer","Faster slams. High tempo adds shock."},{Radiant,"Radiant Hammer","Wait 3s for a 2.5x hit and light burst."}},
-    {{Original,"Spirit Arc","Original bow"},{Wind,"Tempest Arc","Charged hits send a gust past the target."},{Ember,"Ember Arc","Charged arrows ignite the first foe."},{Frost,"Frost Arc","Charged arrows plant slowing crystals."},{Radiant,"Radiant Arc","Charge to seal. Wait 3s before hitting."}}
+    {{Original,"Spirit Arc","Original bow"},{Wind,"Tempest Arc","Hits send a gust past the target."},{Ember,"Ember Arc","The first foe hit gains Frenzy."},{Frost,"Frost Arc","Arrows plant slowing crystals."},{Radiant,"Radiant Arc","Seal on hit. Wait 3s for a fourfold hit."}},
+    {{Original,"Light Burst","Original throwable orb"},{Ember,"Ember Burst","Foes deal and take 25% more damage."},{Frost,"Glacier Burst","Leaves a crystal that bursts and slows."},{Radiant,"Dawn Burst","Seal foes. Wait 3s for a fourfold hit."},{Umbral,"Dusk Burst","Foes deal and take 25% less damage."}}
 };
 inline constexpr int variants(int w){return w==int(Weapon::Edge)?5:4;}
-inline constexpr int variantCount=21;
-inline constexpr int rewardWeapon(int i){return i==20?0:i/4;}
-inline constexpr int rewardVariant(int i){return i==20?5:i%4+1;}
+inline constexpr int variantCount=25;
+inline constexpr int rewardWeapon(int i){return i==20?0:i>20?5:i/4;}
+inline constexpr int rewardVariant(int i){return i==20?5:i>20?i-20:i%4+1;}
 static_assert(std::size(weapons)==int(Weapon::Count));
 struct Arsenal {
+    static constexpr float windRange(bool linger){return linger?1.35f:1.2f;}
+    static constexpr float windStun(bool linger){return linger?.2f:0.f;}
     std::array<int,int(Weapon::Count)> slot{};
     float tempo=0;
     bool spikeLanded=false;

@@ -6,15 +6,17 @@
         auto* style=U::GUISkin::get_label(U::GUI::get_skin());
         int size=U::GUIStyle::get_fontSize(style);
         constexpr Color cyan{.31f,.91f,1,1},dim{.58f,.78f,.89f,1},gold{1,.8f,.39f,1};
-        moonwell(width,height,scale,campaign.page || browser.browsing || seedEditor.open);
+        moonwell(width,height,scale,campaign.skullCursor>=0 || campaign.page || browser.browsing || seedEditor.open);
         auto& c=campaign;
         U::GUIStyle::set_fontSize(style,15);
         U::GUIStyle::set_fontSize(style,18);
-        label(83,46,switchPrompt?"Switch campaigns":resumeWorld?"Continue your journey":"Begin a new journey",white);
+        label(83,46,campaign.skullCursor>=0?"Skulls":switchPrompt?"Switch campaigns":"Begin a new journey",white);
         U::GUIStyle::set_fontSize(style,15);
         label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
         filament(65,91,900,cyan);leaf(515,91,cyan,.9f);
-        if(switchPrompt){
+        if(c.skullCursor>=0){
+            draw_skulls(c.skulls,c.skullCursor,false);
+        }else if(switchPrompt){
             label(83,159,standardStart?"Start a standard game":"This slot contains a standard save.",gold);
             label(83,212,"Ori must restart to turn off the randomizer.",white);
             label(83,250,"Existing campaigns stay in their own slots.",dim);
@@ -122,24 +124,31 @@
                 label(83,507,browser.feedback.empty()?"Presets add to your current settings.":browser.feedback,cyan);
                 label(585,507,std::format("{}   /   {}",genesis::logicNames[c.logic],c.spawnName()),gold);
             }
-            if(c.page==1 || c.page==3 || c.page==5)label(83,531,c.setupWarning(),gold);
+            if(c.page==1 || c.page==3 || c.page==5){
+                const char* warning=c.setupWarning();
+                if(*warning)label(83,531,warning,gold);
+                else if(c.page==1 && c.option==0)
+                    label(83,531,"Sets which moves the seed can require to reach items.",dim);
+            }
             if(c.page>=6)label(83,531,"These settings apply only to this world.",dim);
             label(65,588,c.page==4?"LB / RB   Page       A   Apply       B   Return":"LB / RB   Page      D-pad   Adjust      B   Return",cyan);
             label(826,588,std::format("{} / {}",c.option+1,c.count()),gold);
         }else{
-            const char* names[]={"Difficulty","Randomizer","Talent trees","Elemental weapons","Seed","Roll new seed","Randomizer options","Start game"};
-            for(int i=0;i<8;i++){
-                if(resumeWorld && i==5)continue;
-                float y=115+i*54;
+            const char* names[]={"Game difficulty","Randomizer","Talent trees","Elemental weapons","Seed","Roll new seed","Randomizer options","Skulls","Start game"};
+            for(int i=0;i<9;i++){
+                float y=108+i*49;
                 bool focus=c.row==i,off=i>=4 && i<=6 && !c.shuffle;
                 if(focus)selection(65,y,473,46);
-                label(83,y+10,resumeWorld && i==6?"New game in another slot":resumeWorld && i==7?"Resume world":names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
+                label(83,y+10,names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
                 if(off)continue;
-                if(i==4){
-                    if(!c.textSeed.empty()){
-                        label(265,y+10,c.textSeed.size()>15?c.textSeed.substr(0,14)+"...":c.textSeed,cyan);
+                if(i==7)label(355,y+10,std::format("{} active",c.skulls.count()),gold);
+                else if(i==4){
+                    if(!c.typedDigits.empty() || !c.textSeed.empty()){
+                        const auto& value=c.editing?c.typedDigits:c.textSeed;
+                        label(265,y+10,value.size()>15?value.substr(0,14)+"...":value,c.editing?gold:cyan);
                         continue;
                     }
+                    if(!c.editing){label(355,y+10,c.seedValue(),white);continue;}
                     auto digits=std::format("{:09}",c.seed);
                     for(int d=0;d<9;d++){
                         label(355+d*17,y+10,digits.substr(d,1),c.editing && d==c.digit?gold:white);
@@ -153,15 +162,28 @@
             label(600,184,c.talents?"22 shard pickups grant talent points.":"Classic Spirit Shards and slots.",white);
             if(c.talents)label(600,219,"Seeker earns separate exploration points.",dim);
             label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
-            label(600,353,resumeWorld?"This slot holds a randomized save.":c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
-            label(600,417,resumeWorld?"New game keeps this save intact.":sharedWorld()?(c.shuffle?"Start loads the seed here.":genesis::unified()?"Standard world. Randomizer off.":"Standard games restart Ori."):c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
-            if(c.row==7 && campaignHint.empty() && *c.setupWarning())label(600,467,c.setupWarning(),gold);
-            else if(!c.textSeed.empty() && c.shuffle && campaignHint.empty()){
-                label(600,467,c.textSeed.substr(0,16),white);
-                if(c.textSeed.size()>16)label(600,492,c.textSeed.substr(16),white);
+            label(600,353,c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
+            label(600,417,sharedWorld()?(c.shuffle?"Start loads the seed here.":genesis::unified()?"Standard world. Randomizer off.":"Standard games restart Ori."):c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
+            if(c.row==8 && campaignHint.empty() && *c.setupWarning())label(600,467,c.setupWarning(),gold);
+            else if(c.row==7 && campaignHint.empty()){
+                label(600,467,"Stack optional challenges.",gold);
+                label(600,499,"Locked after creation. Debugger only.",dim);
+            }
+            else if(c.row==0 && campaignHint.empty()){
+                label(600,467,"Changes combat and hazard damage.",dim);
+                if(c.shuffle)label(600,499,"Hard also affects seed generation.",dim);
+            }
+            else if(c.editing && c.typedDigits.empty()){
+                label(600,467,"Seed to generate",dim);
+                label(600,492,c.seedValue(),white);
+            }
+            else if((!c.textSeed.empty() || !c.typedDigits.empty()) && c.shuffle && campaignHint.empty()){
+                const auto& value=c.editing?c.typedDigits:c.textSeed;
+                label(600,467,value.substr(0,16),white);
+                if(value.size()>16)label(600,492,value.substr(16),white);
             }else label(600,467,campaignHint,dim);
-            label(65,591,resumeWorld?"Up / down   Choose        A   Select":c.editing?"Left / right   Digit       Up / down   Value":"D-pad   Choose        A   Select",cyan);
-            label(605,591,c.editing?"Number keys   Type       A   Done":c.row==4?"RB / E   Text seed      B   Back":"B   Back        Enter   Select",dim);
+            label(65,591,c.editing?(c.typedDigits.empty()?"D-pad   Edit digits     Type to replace":"Backspace   Delete last digit"):"D-pad   Choose        A   Select",cyan);
+            label(605,591,c.editing?"A / Enter   Apply      B / Esc   Cancel":c.row==4?"RB / E   Text seed      B   Back":"B   Back        Enter   Select",dim);
         }
         filament(65,561,900,cyan);leaf(515,561,cyan,.72f);
         U::GUIStyle::set_fontSize(style,size);U::GUI::set_matrix(old);

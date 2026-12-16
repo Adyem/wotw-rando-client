@@ -53,10 +53,11 @@ struct Field {
     bool expired()const{return spent && age>=delay+(kind==Wind?.12f:kind==Frost?.54f:.42f);}
 };
 struct ArrowRule{
-    bool charged=false,hit=false;
+    bool hit=false;
+    Affinity available(Affinity a)const{return hit && a!=Radiant?Original:a;}
     Affinity contact(Affinity a){
-        if(!charged || (hit && a!=Radiant))return Original;
-        hit=true;return a;
+        auto result=available(a);
+        hit=true;return result;
     }
 };
 }

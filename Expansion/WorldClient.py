@@ -23,6 +23,26 @@ for path in (projects / "Core").rglob("*"):
         continue
     rel = path.relative_to(projects)
     source = read(rel)
+    if rel.as_posix() == "Core/settings.cpp":
+        # A normal focus reload must retain wheel choices. A different world
+        # must start with its own preferences, preserving process-wide options.
+        source += '''
+#include "Campaign.h"
+#include "ControllerMode.h"
+extern "C" __declspec(dllexport) void GenesisReloadWorldSettings() {
+    auto& settings = core::settings::get_settings();
+    settings.reload();
+    auto clear = [&](const auto& options) {
+        for (const auto& opt : options)
+            for (const auto* section : {"Flags", "Values"})
+                settings.overrides().erase(common::settings::key_t{section, opt.key});
+    };
+    clear(genesis::mapOptions);
+    clear(genesis::playOptions);
+    genesis::setControllerMode(core::settings::native_controller_support_enabled());
+    modloader::cursor_lock(core::settings::cursor_locked());
+}
+'''
     if path.name != "save_meta.cpp":
         emit(rel, source)
 
@@ -66,6 +86,33 @@ for path in (projects / "Randomizer").rglob("*"):
         continue
     rel = path.relative_to(projects)
     source = read(rel)
+    if rel.as_posix() == "Randomizer/input/sdl_input.cpp":
+        # Keep SDL lifetime separate from the selected slot. Only the polling
+        # thread opens devices, including when the first slot had SDL disabled.
+        first = source.index("        enable_native_controller_support = core::settings::")
+        last = source.index("        next::J2i::Net::XInputWrapper::XboxController::PollerLoop", first)
+        source = source[:first] + '''        genesis::initializeControllerMode(core::settings::native_controller_support_enabled());
+''' + source[last:]
+        source = '#include "ControllerMode.h"\n#include <atomic>\n' + source
+        source = source.replace("bool enable_native_controller_support = false;", "std::atomic_bool sdlReady{false};")
+        source = source.replace("if (enable_native_controller_support) {", "if (sdlReady.exchange(false)) {")
+        guard = "if (!enable_native_controller_support) {"
+        assert source.count(guard) == 2
+        source = source.replace(guard, '''if (genesis::useNativeController()) {
+            static const bool initialized = [] {
+                if (!SDL_Init(SDL_INIT_GAMEPAD)) {
+                    modloader::error("sdl_input", std::format("Failed to initialize SDL, error {}", SDL_GetError()));
+                    return false;
+                }
+                detect_controller();
+                sdlReady.store(true);
+                return true;
+            }();
+            (void)initialized;
+        }
+        if (!genesis::useNativeController() || !sdlReady.load()) {''', 1)
+        source = source.replace(guard, "if (!genesis::useNativeController() || !sdlReady.load()) {")
+        assert "enable_native_controller_support" not in source
     if path.name == "spawning_and_preloading.cpp":
         # The title scene is shared. Keep the standard prologue intact until
         # the randomizer actually commits to its own start sequence.
@@ -82,7 +129,51 @@ for path in (projects / "Randomizer").rglob("*"):
                         auto step = il2cpp::unity::find_child(sequence, name);
                         if (il2cpp::unity::is_valid(step)) il2cpp::unity::destroy_object(step);
                     }''')
+    if path.name == "randomizer.cpp":
+        source = '#include "ControllerMode.h"\n#include <nlohmann/json.hpp>\n' + source
+        # A restored world has no parsed seed until FinishedLoadingSave.
+        check = "if (reach_check_in_progress || !core::api::game::in_game())"
+        assert source.count(check) == 1
+        source = source.replace(check, "if (reach_check_in_progress || !core::api::game::in_game() || randomizer_seed.info().content.empty())")
+        read_seed = "randomizer_seed.read(seed_save_data->seed_content, seed::legacy_parser::parse, show_message);"
+        assert source.count(read_seed) == 1
+        source = source.replace(read_seed, read_seed + '''
+            modloader::info("Genesis", std::format("Restored seed bytes {} parsed {}", seed_save_data->seed_content.size(), randomizer_seed.info().content.size()));
+            const auto directory = modloader::base_path();
+            if (std::getenv("GENESIS_REVIEW") && std::filesystem::exists(directory / "switch.flag")) {
+                std::ofstream(directory / "parsed-seed.txt", std::ios::binary) << randomizer_seed.info().content;
+                std::ofstream(directory / "loaded-options.txt") << core::settings::enable_minimap() << ' ' << core::settings::camera_shake_intensity();
+                using namespace core::settings;
+                nlohmann::json snapshot;
+                snapshot["Flags"] = {
+                    {"EnableMinimap", enable_minimap()}, {"WorldMapEnabled", world_map_enabled()},
+                    {"SelectInLogicFilterByDefault", start_in_logic_filter()}, {"AlwaysShowWarps", always_show_warps()},
+                    {"AlwaysShowKeystones", always_show_keystones()}, {"AlwaysShowKeystoneDoors", always_show_keystone_doors()},
+                    {"HideQuestFilter", hide_quest_filter()}, {"HideWarpFilter", hide_warp_filter()},
+                    {"HideCollectableFilter", hide_collectible_filter()}, {"DisableShowSecrets", !show_secrets()},
+                    {"DisableAutoaim", !autoaim()}, {"InvertSwim", invert_swim()},
+                    {"GrappleMouseControl", grapple_mouse_control()}, {"BurrowMouseControl", burrow_mouse_control()},
+                    {"WaterDashMouseControl", water_dash_mouse_control()}, {"HybridMouseControl", hybrid_mouse_control()},
+                    {"CursorLock", cursor_locked()}, {"NativeControllerSupportEnabled", native_controller_support_enabled()},
+                    {"BoringMoney", use_default_currency_name()}
+                };
+                snapshot["Values"] = {{"CameraShakeIntensity", camera_shake_intensity()},
+                    {"MapPanSpeed", map_pan_speed()}, {"MapIconTransparency", map_icon_transparency()}};
+                snapshot["ControllerMode"] = genesis::useNativeController();
+                snapshot["CursorConfined"] = modloader::cursor_lock();
+                std::ofstream(directory / "loaded-client.json") << snapshot;
+                // Exercise the wheel's override path. The next seed has the opposite value.
+                if (std::filesystem::exists(directory / "second-seed.flag"))
+                    core::settings::enable_minimap(core::settings::enable_minimap());
+            }''')
     if path.name == "main_menu_seed_info.cpp":
+        # The transparent settings view needs no gradient. Its old sprite
+        # outlived its Unity parent when vanilla skipped title unload events.
+        first = source.index("                    sprite = std::make_unique<core::api::graphics::Sprite>(online_group);")
+        last = source.index("                    easy_mode_menu_item_handle =", first)
+        source = source[:first] + source[last:]
+        source = source.replace("        std::unique_ptr<core::api::graphics::Sprite> sprite;", "")
+        source = source.replace("                    sprite = nullptr;", "")
         # A standard world has no seed metadata. Suppress the upstream parse
         # error only when the selected save has been identified as standard.
         original = "void update_text() {"

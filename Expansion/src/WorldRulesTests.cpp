@@ -1,9 +1,21 @@
 #include "WorldRules.h"
+#include "ControllerMode.h"
 #include "WorldSlot.h"
 #include <Common/event_bus.h>
 #include <iostream>
 
 int main(){
+    genesis::initializeControllerMode(false);
+    if(genesis::useNativeController())return 4;
+    for(bool enabled : {true,false,true,false,true}){
+        genesis::setControllerMode(enabled);
+        genesis::initializeControllerMode(!enabled);
+        if(genesis::useNativeController()!=enabled)return 5;
+        genesis::setRandomizerRules(false);
+        if(genesis::useNativeController())return 6;
+        genesis::setRandomizerRules(true);
+        if(genesis::useNativeController()!=enabled)return 7;
+    }
     // Exercise the exact registration code compiled into the local Randomizer.
     common::EventBus<int> rewards;
     int points=0;

@@ -8,8 +8,14 @@
         auto* style=U::GUISkin::get_label(U::GUI::get_skin());
         int oldSize=U::GUIStyle::get_fontSize(style);
         U::GUIStyle::set_fontSize(style,14);
-        constexpr Color cyan{.31f,.91f,1,1},dim{.58f,.78f,.89f,1},jade{.53f,1,.65f,1},gold{1,.8f,.39f,1};
-        if(shopPage && open){
+        constexpr Color jade{.53f,1,.65f,1},gold{1,.8f,.39f,1};
+        if(open && debugSkull>=0 && !shopPage && !talentPage){
+            moonwell(width,height,scale,true);
+            label(65,46,"DEBUGGER    /    SKULLS",gold);
+            draw_skulls(talents.skulls,debugSkull,true);
+        }else if(shopPage && open && !merchant){
+            #include "AffinityView.inl"
+        } else if(shopPage && open){
             #include "ShopView.inl"
         } else if(talentPage && open){
             moonwell(width,height,scale,true);
@@ -34,8 +40,8 @@
                     label(x,106,tree>=12?"General":genesis::treeNames[tree],tree==talentTree?(branchFocus?gold:white):dim);
                 }
             }else label(57,106,"Exploration    /    1 point per 3 unique ore finds",cyan);
-            auto selected=genesis::node(talentTree,talentNode);
-            if(talentTree<5 && talentNode==8){
+            auto selected=genesis::node(talentTree,talentNode,forge.enabled);
+            if(forge.enabled && talentTree<5 && talentNode==8){
                 auto w=Weapon(talentTree);
                 switch(arsenal.get(w).element){
                     case Affinity::Wind:selected.tip=w==Weapon::Sentry?"Wind gains 15% base range and 0.2s stun.":"Gusts travel 25% farther. Hits add 0.2s stun.";break;
@@ -53,7 +59,7 @@
             if(treeSelector.top)label(555,131,seeker?"Down or A   Enter Seeker":"Down or A   Choose a branch",gold);
             else if(branchFocus)label(555,131,std::format("Down or A   Enter {}",genesis::treeNames[talentTree]),gold);
             U::GUIStyle::set_fontSize(style,14);
-            const char* tiers[]={"I    RELIABILITY","II   SKILL IDENTITY","III  AFFINITY","IV  CAPSTONE"};
+            const char* tiers[]={"I    RELIABILITY","II   SKILL IDENTITY",forge.enabled?"III  AFFINITY":"III  MASTERY","IV  CAPSTONE"};
             for(int i=0;i<(seeker?4:15);i++){
                 int row=i/4;
                 float x=202+194*(i%4)+(row==3?97:0),y=156+82*row;
@@ -67,7 +73,7 @@
                     filament(x+6,y+49,157,bought?gold:Color{.18f,.42f,.57f,1});
                 }
                 if(bought)leaf(x+5,y+26,gold,.64f);
-                label(x+12,y+14,std::string(bought?"  ":"")+genesis::node(talentTree,i).name,ink);
+                label(x+12,y+14,std::string(bought?"  ":"")+genesis::node(talentTree,i,forge.enabled).name,ink);
             }
             if(seeker){
                 label(202,269,"Seeker points stay separate from combat.",cyan);
@@ -75,8 +81,11 @@
                 label(202,350,std::format("{} / 12 discoveries toward 4 points",std::min(size_t(12),talents.discoveries.size())),gold);
             }
             label(59,454,std::format("Y / Tab   Build {} of {}     |     {} / 22 points found",talents.profile+1,talents.shrines.size()+1,talents.budget()),gold);
-            if(!branchFocus && talentTree<8 && talents.trained(talentTree) && talentNode==talents.lessonNode(talentTree))
-                label(555,454,genesis::lessons[talentTree].tip,jade);
+            if(!branchFocus && talentTree<8 && talentNode==talents.lessonNode(talentTree)){
+                if(talents.trained(talentTree))
+                    label(555,454,genesis::lessons[talentTree].tip,jade);
+                else label(555,454,std::format("Twillen offers an upgrade for {} Spirit Light.",Forge::lesson(talentTree)),dim);
+            }
             filament(58,488,916,dim);
             if(branchFocus){
                 const int branches=genesis::Talents::branchCount(group);
@@ -103,7 +112,7 @@
                 label(59,544,tip.substr(0,split),cyan);
                 if(split!=std::string::npos)label(59,573,tip.substr(split+1),cyan);
                 bool owned=talents.has(talentTree,talentNode);
-                bool needsElement=talentTree<5 && talentNode>=8 && talentNode<12 && arsenal.get(Weapon(talentTree)).element==Affinity::Original;
+                bool needsElement=forge.enabled && talentTree<5 && talentNode>=8 && talentNode<12 && arsenal.get(Weapon(talentTree)).element==Affinity::Original;
                 const char* status=seeker?(owned?"Exploration bonus active":"Exploration bonus"):
                     talentTree>=12?(owned?"Always active":"General talent"):
                     talentTree>=8?(owned?"Active when you use this move":"Requires the movement skill"):
@@ -122,7 +131,7 @@
         } else if(!open){
             if((forge.enabled || (at_twillen() && talents.enabled)) && (at_twillen() || app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory)){
                 rect(781,87,222,31,{.012f,.06f,.11f,.88f});
-                label(795,91,at_twillen()?"LS   /   F7      FORGE":"LS   /   F7      AFFINITIES",gold);
+                label(795,91,at_twillen()?"LS   /   F7      FORGE":"RB    /    LS     AFFINITIES",gold);
             }
             if(!at_twillen()){
             rect(781,50,222,31,{.012f,.06f,.11f,.88f});
@@ -133,7 +142,9 @@
             auto* p=regen_player();
             moonwell(width,height,scale,true);
             label(58,21,"G E N E S I S     /     PRACTICE",cyan);
-            label(495,21,"MAP           SHARDS           INVENTORY",dim);
+            label(400,21,forge.enabled?
+                (talents.enabled?"MAP       TALENTS       INVENTORY       AFFINITIES":"MAP       SHARDS       INVENTORY       AFFINITIES"):
+                (talents.enabled?"MAP           TALENTS           INVENTORY":"MAP           SHARDS           INVENTORY"),dim);
             label(844,21,"DEBUGGER",white);
             rect(837,49,94,2,cyan);
             rect(58,57,913,1,{.26f,.58f,.71f,.55f});
@@ -149,13 +160,15 @@
                 mp=app::classes::SeinEnergy::get_Current(p->fields.Energy);
                 limit=app::classes::SeinEnergy::get_MaxEnergy(p->fields.Energy);
             }
-            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Add Spirit Light","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Regeneration","Cast on resume","Grant all skills","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode"};
-            std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",lightGrant.labels[lightGrant.choice],name(),arsenal.get(Weapon::Spike).name,arsenal.get(Weapon::Sentry).name,arsenal.get(Weapon::Hammer).name,arsenal.get(Weapon::Arc).name,regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save",talents.enabled?"On":"Off"};
+            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Add Spirit Light","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Light Burst affinity","Regeneration","Cast on resume","Grant all skills","Practice enemy","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode","Skulls"};
+            std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",lightGrant.labels[lightGrant.choice],name(),arsenal.get(Weapon::Spike).name,arsenal.get(Weapon::Sentry).name,arsenal.get(Weapon::Hammer).name,arsenal.get(Weapon::Arc).name,arsenal.get(Weapon::Burst).name,regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",trainingEnemy.get()?std::format("Remove ({} hits)",trainingEnemy.hits):trainingEnemy.queued?"Queued":"Place",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save",talents.enabled?"On":"Off"};
             static_assert(std::size(names)==Rows);
+            values[SkullRow]=std::format("{} active",talents.skulls.count());
+            if(worldClient || forge.randomized)values[TalentMode]+=" (seed locked)";
             for(int i=0;i<Rows;i++){
-                float y=99+22*i+6*(i>=Edge)+6*(i>=Choose);
+                float y=94+19*i+6*(i>=Edge)+6*(i>=Choose);
                 bool focus=cursor==i;
-                if(focus)selection(58,y,495,22);
+                if(focus)selection(58,y,495,21);
                 label(75,y+2,names[i],focus?white:dim);
                 auto col=i==Edge?tone():i==Element?regen_color():focus?white:cyan;
                 label(355,y+2,values[i],col);
@@ -192,7 +205,7 @@
                     label(597,491,std::format("New balance      {}",light_balance()+lightGrant.amount()),gold);
                 label(597,535,"Adds to this save immediately.",dim);
             }else{
-            auto focusWeapon=cursor>=Edge&&cursor<=ArcRow?Weapon(cursor-Edge):Weapon::Edge;
+            auto focusWeapon=cursor>=Edge&&cursor<=BurstRow?Weapon(cursor-Edge):Weapon::Edge;
             const auto& variant=arsenal.get(focusWeapon);
             label(597,218,std::format("{}     /     Tempo {} of 4",variant.name,arsenal.tempo),cyan);
             label(597,244,variant.detail,dim);
@@ -212,7 +225,7 @@
             }
             label(597,469,active.recovery&&!stock?"LOADOUT    /    Quick recovery":"LOADOUT    /    Base recovery",cyan);
             label(597,496,std::format("{}    /    {}    /    {}    /    {}",active.slots[0],active.slots[1],active.slots[2],active.slots[3]));
-            label(597,535,regen_binding_hint(p),gold);
+            label(597,535,hollow()?"Hollow disables Regenerate.":regen_binding_hint(p),gold);
             label(597,562,lastCast,dim);
             }
             rect(58,601,913,1,{.26f,.58f,.71f,.55f});

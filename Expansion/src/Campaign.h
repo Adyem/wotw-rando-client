@@ -1,4 +1,5 @@
 #pragma once
+#include "Skulls.h"
 #include <array>
 #include <algorithm>
 #include <cstdint>
@@ -254,6 +255,8 @@ template<size_t N> constexpr auto defaultsFor(const Preference (&items)[N]){
     return values;
 }
 struct Campaign : SeedValue {
+    Skulls skulls;
+    int skullCursor=-1;
     static constexpr int pageCount=7;
     decltype(defaultsFor(mapOptions)) mapValues=defaultsFor(mapOptions);
     decltype(defaultsFor(playOptions)) playValues=defaultsFor(playOptions);
@@ -275,6 +278,28 @@ struct Campaign : SeedValue {
     bool talents=true,elements=true,shuffle=false;
     int row=0,digit=0;
     bool editing=false,doors=false,wisps=false,trees=false,quests=false;
+    unsigned seedBeforeEdit=0;
+    std::string typedDigits;
+    void beginDigits(){
+        seedBeforeEdit=seed;typedDigits.clear();digit=0;editing=true;
+    }
+    void typeDigit(int value){
+        if(!editing || value<0 || value>9 || typedDigits.size()>=SeedEditor::limit)return;
+        typedDigits.push_back(char('0'+value));
+    }
+    void finishDigits(bool accept){
+        if(!accept)seed=seedBeforeEdit;
+        else if(!typedDigits.empty()){
+            // A seed with leading zeroes is a different generator input.
+            if(typedDigits.size()>9 || (typedDigits.size()>1 && typedDigits.front()=='0')){
+                textSeed=typedDigits;seed=0;
+            }else{
+                textSeed.clear();seed=0;
+                for(char ch:typedDigits)seed=seed*10+unsigned(ch-'0');
+            }
+        }
+        typedDigits.clear();editing=false;
+    }
     int difficulty=1,page=0,option=0,logic=0,spawn=0,relics=0;
     std::array<bool,std::size(tricks)> trick{};
     std::array<bool,std::size(headers)> header{};
@@ -293,7 +318,7 @@ struct Campaign : SeedValue {
             return it!=std::end(headers) && header[it-std::begin(headers)];
         };
         if(enabled("no_quests") && (quests || enabled("quests")))
-            return "All quests conflicts with no_quests.";
+            return "Turn off All quests or the no_quests header.";
         if(enabled("launch_fragments")){
             int count=0,required=0;
             for(size_t i=0;i<values.size();i++){
@@ -359,7 +384,7 @@ struct Campaign : SeedValue {
         else if(row==3)elements=!elements;
     }
     void move(int direction){
-        do {row=(row+direction+8)%8;}while(row>=4 && row<=6 && !shuffle);
+        do {row=(row+direction+9)%9;}while(row>=4 && row<=6 && !shuffle);
     }
 };
 }

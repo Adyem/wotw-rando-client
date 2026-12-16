@@ -9,9 +9,9 @@
     }
     bool owns_weapon(int weapon){
         using A=app::AbilityType__Enum;
-        constexpr A abilities[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow};
+        constexpr A abilities[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade};
         auto* p=regen_player();
-        return p && p->fields.PlayerAbilities && weapon>=0 && weapon<5 &&
+        return p && p->fields.PlayerAbilities && weapon>=0 && weapon<Forge::weaponCount &&
             app::classes::PlayerAbilities::HasAbility(p->fields.PlayerAbilities,abilities[weapon]);
     }
     auto* currency_inventory(){
@@ -34,11 +34,26 @@
         auto* wallet=il2cpp::unity::get_component_in_children<app::SpellUIExperience>(
             il2cpp::unity::get_game_object(ui),types::SpellUIExperience::get_class());
         if(!wallet || !il2cpp::unity::is_valid(wallet) || !SpellUIExperience::CanSpend(wallet,price))return false;
-        if(!SpellUIExperience::Spend(wallet,price))return false;
-        if(light_balance()==balance-price && save_talents())return true;
-        inv->fields.m_experience=balance;
-        Moon::uberSerializationWisp::PlayerUberStateInventory::RunSetDirtyCallback(inv);
-        return false;
+        auto* spent=worldClient?randomized_stat(4):nullptr; // RandoStats.spiritLightSpent
+        if(worldClient && !spent)return false;
+        return genesis::checkout(price,
+            [&]{return genesis::LightAccount{light_balance(),spent?Moon::SerializedIntUberState::get_Value(spent):0};},
+            [&](int amount){return SpellUIExperience::Spend(wallet,amount);},
+            [&](genesis::LightAccount prior){
+                if(spent && Moon::SerializedIntUberState::get_Value(spent)!=prior.totalSpent)
+                    Moon::SerializedIntUberState::set_Value(spent,prior.totalSpent);
+                if(inv->fields.m_experience!=prior.balance){
+                    inv->fields.m_experience=prior.balance;
+                    Moon::uberSerializationWisp::PlayerUberStateInventory::RunSetDirtyCallback(inv);
+                }
+            },save_talents);
+    }
+    std::string lesson_status(int tree){
+        if(!talents.has(tree,talents.lessonNode(tree)))
+            return std::format("Select {} in Talents to activate.",genesis::lessons[tree].name);
+        if(!talent_bound(tree))
+            return std::format("Bind {} to the hotbar to activate.",genesis::treeNames[tree]);
+        return talents.trained(tree)?"Lesson active in this build.":"Lesson will activate on purchase.";
     }
     void shop_action(){
         if(shopTab==0){
@@ -49,7 +64,7 @@
             shopConfirm=false;
             talents.upgrades|=1u<<shopRow;
             if(!buy(price)){talents.upgrades&=~(1u<<shopRow);feedback="Purchase failed. No payment taken.";return;}
-            feedback="Upgrade learned. Select its talent to activate.";return;
+            feedback=std::format("Learned {} from Twillen.",genesis::lessons[shopRow].name);return;
         }
         int w=shopTab-1;
         auto result=forge.quote(w,shopRow,owns_weapon(w),int(talents.discoveries.size()),light_balance(),merchant);
@@ -78,7 +93,38 @@
     void enter_shop(bool store){
         enter_debug(0);merchant=store;shopPage=true;shopConfirm=false;
         shopTab=merchant && talents.enabled?0:1;shopRow=0;
-        feedback=merchant?"Choose a lesson or an affinity.":"Switch between unlocked variants.";
+        feedback=!merchant?"Switch between unlocked variants.":!talents.enabled?"Choose a weapon affinity.":
+            !forge.enabled?"Choose a talent lesson.":"Choose a lesson or an affinity.";
+    }
+    void enter_affinities(int from){
+        enter_shop(false);
+        enteredFrom=from;
+        shopRow=arsenal.slot[0];
+        feedback.clear();
+    }
+    void affinity_update(unsigned keys){
+        if(keys&Next){
+            clear_shop();enter_debug(enteredFrom);return;
+        }
+        if(keys&Prev){
+            leave_debug();
+            if(enteredFrom<0 && tabs && il2cpp::unity::is_valid(tabs))
+                next::MenuTabManager::OpenPreviousTab(tabs);
+            return;
+        }
+        if(keys&(Up|Down|Left|Right)){
+            feedback.clear();
+            if(keys&(Up|Down)){
+                shopTab=1+(shopTab-1+Forge::weaponCount+((keys&Down)?1:-1))%Forge::weaponCount;
+                shopRow=std::min(shopRow,genesis::variants(shopTab-1));
+            }else{
+                int count=1+genesis::variants(shopTab-1);
+                shopRow=(shopRow+count+((keys&Right)?1:-1))%count;
+            }
+        }else if(keys&Accept){
+            if(!owns_weapon(shopTab-1)){feedback="Unlock the original ability first.";return;}
+            shop_action();
+        }
     }
     void shop_update(){
         unsigned keys=pending;pending=0;
@@ -90,9 +136,10 @@
                 app::classes::MenuScreenManager::HideMenuScreen(app::classes::Game::UI::get_Menu(),false,true);
             return;
         }
+        if(!merchant){affinity_update(keys);return;}
         if(keys&(Prev|Next)){
             int first=merchant && talents.enabled?0:1;
-            int count=forge.enabled?6-first:1;
+            int count=forge.enabled?Forge::weaponCount+1-first:1;
             shopTab=first+(shopTab-first+count+((keys&Next)?1:-1))%count;
             shopRow=0;shopConfirm=false;feedback="";return;
         }

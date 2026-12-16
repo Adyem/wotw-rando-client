@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include "Generator.h"
 #include "Seed.h"
+#include "WorldPreferences.h"
 #include <Windows.h>
 #include <fstream>
 namespace genesis {
@@ -92,10 +93,18 @@ bool applyWorldSettings(const fs::path& session,const fs::path& world){
     try{
         auto module=GetModuleHandleW(L"Core.dll");
         if(!module)return false;
-        auto reload=reinterpret_cast<void(*)()>(GetProcAddress(module,"?reload@settings@core@@YAXXZ"));
+        auto reload=reinterpret_cast<void(*)()>(GetProcAddress(module,"GenesisReloadWorldSettings"));
+#ifndef GENESIS_WORLD_CLIENT
+        if(!reload)reload=reinterpret_cast<void(*)()>(GetProcAddress(module,"?reload@settings@core@@YAXXZ"));
+#endif
         if(!reload)return false;
         auto settings=nlohmann::json::object();
-        if(fs::exists(world/"settings.json"))settings=nlohmann::json::parse(std::ifstream(world/"settings.json"));
+        if(fs::exists(world/"campaign.json")){
+            auto meta=nlohmann::json::parse(std::ifstream(world/"campaign.json"));
+            settings=readWorldPreferences(world,meta).settings;
+        }else if(fs::exists(world/"settings.json")){
+            settings=nlohmann::json::parse(std::ifstream(world/"settings.json"));
+        }
         if(!settings.is_object())return false;
         store(session/"settings.json",settings.dump(2));
         reload();

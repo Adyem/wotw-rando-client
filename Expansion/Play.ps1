@@ -17,6 +17,9 @@ if($preload -and (!(Test-Path "$env:LOCALAPPDATA\Programs\Ori and the Will of th
     Write-Warning 'Randomizer unavailable. Starting in standard mode.'
     $preload=$false
 }
+if($preload -and $CampaignLauncher -and !$ReviewId -and (Test-Path -LiteralPath "$PSScriptRoot\build\unified\runtime\GenesisPractice.dll" -PathType Leaf)){
+    $Unified=$true
+}
 if($Unified -and !$preload){throw 'Unified mode requires the local world client and seed generator.'}
 # Run one process at a time. The randomized client and the campaign list use separate save roots.
 while($true){
