@@ -66,6 +66,10 @@
             }
             worldSlot=campaignSlot;fangReward=true;legacyRewards=false;
             campaignOpen=false;confirmed=true;worldOpened=U::Time::get_unscaledTime();
+            if(setupCheck && review::playing()){
+                setupCheck=false;worldCheck=true;
+                review::note("checking live world in the original process");
+            }
             modloader::info("Genesis",std::format("Live seed confirmed for slot {}",worldSlot));
             SaveSlotsUI::EmptySaveSlotSelected(setupUI);
             return;
@@ -152,7 +156,10 @@
                 if(step==14 || step==17)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(step==14?"Controls.png":"Map.png")).wstring()));
                 if(step==20)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Campaign.png").wstring()));
                 if(step>=int(std::size(launch))){review::finish("generation failed");return;}
-                k=launch[step++];
+                // The preloaded client already has Randomizer selected.
+                if(step==1 && sharedWorld() && !c.shuffle){review::finish("randomizer default missing");return;}
+                k=(step==1 && c.shuffle)?0u:launch[step];
+                ++step;
                 }
             }else{
             if(step==3 || step==17 || step==19 || step==23 || step==25 || step==28 || step==34 || step==36 || step==42 || step==48 || step==53){

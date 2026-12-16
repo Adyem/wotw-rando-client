@@ -1,4 +1,8 @@
-param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck)
+param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$LiveCheck)
+if($LiveCheck){
+    if($HandoffCheck -or $ResumeRun -or $WorldCheck -or $StandardCheck -or $GeneratedRun){throw 'Run the preloaded world check separately'}
+    $GenerateCheck=$true
+}
 if($SentryCheck){$ArsenalCheck=$true}
 if($ArsenalCheck -and ($StandardCheck -or $PickupCheck -or $SetupCheck -or $GenerateCheck -or $ResumeRun -or $HandoffCheck -or $WorldCheck -or $TalentCheck -or $ShopCheck -or $Retry)){throw 'Run the arsenal check separately'}
 if($StandardCheck){
@@ -157,6 +161,28 @@ Write-Output "Run $run"
 $old=$env:GENESIS_REVIEW
 try {
     $env:GENESIS_REVIEW='1'
+    if($LiveCheck){
+        $session=Join-Path $run 'WorldSession'
+        $null=New-Item -ItemType Directory -Path $session
+        foreach($flag in 'review','setup','generate'){
+            Copy-Item -LiteralPath "$run\$flag.flag" -Destination $session
+        }
+        $game=& "$PSScriptRoot\Play.ps1" -PracticeBuild $profile -ReviewId $id -LiveReview
+        $proc=Get-Process -Id $game.Id
+        Invoke-ReviewCapture $proc $session
+        if($proc.HasExited -or (Test-Path "$session\next-world.txt")){throw 'The game exited or requested a restart'}
+        if((Get-Content "$session\done.txt") -ne 'world ready'){throw 'Preloaded game did not verify the randomized rewards'}
+        if((Get-Content "$session\source-request.txt") -cne (Get-Content "$session\source-ready.txt")){throw 'No matching seed acknowledgment'}
+        foreach($name in 'Campaign.png','Map.png','Controls.png','World.png','review.mp4'){
+            if(!(Test-Path "$session\$name" -PathType Leaf)){throw "Missing $name"}
+        }
+        $branch=Join-Path $run 'Worlds\1'
+        $settings=Get-Content -Raw "$session\settings.json" | ConvertFrom-Json
+        if(!$settings.Flags.EnableMinimap -or $settings.Values.CameraShakeIntensity -ne 0.95){throw 'Live preferences mismatch'}
+        if(!(Test-Path "$branch\SandboxSaves\saveFile1.uberstate") -or !(Test-Path "$branch\SandboxSaves\talents-1-*.json") -or (Test-Path "$session\SandboxSaves\saveFile1.uberstate")){throw 'Wrong randomized save folder'}
+        Write-Output "Verified the menu, live seed, client options and shuffled rewards in one process (PID $($proc.Id))."
+        return
+    }
     if($HandoffCheck){
         $branch="$run\Worlds\1"
         if($ResumeRun){

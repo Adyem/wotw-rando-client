@@ -1,4 +1,4 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$StandardOnly, [switch]$LoaderOnly, [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$LiveReview,[switch]$StandardOnly, [switch]$LoaderOnly, [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
 $ErrorActionPreference='Stop'
 # Ordinary launches and controller reviews share the same campaign-enabled DLL.
 if($LoaderOnly -and ($PracticeBuild -or $World -or $CampaignLauncher -or $ReviewId)){throw 'LoaderOnly cannot start a campaign or review.'}
@@ -8,8 +8,12 @@ if(!$LoaderOnly -and !$CheckStartup){
 }
 $returnSlot=$null
 $standardOptions=$null
-$preload=$CampaignLauncher -and !$ReviewId -and !$World -and !$StandardOnly -and !$CheckStartup
+if($LiveReview -and (!$ReviewId -or $World -or $LoaderOnly -or $StandardOnly -or $CampaignLauncher -or $CheckStartup)){
+    throw 'Live review requires its own isolated review folder.'
+}
+$preload=$LiveReview -or ($CampaignLauncher -and !$ReviewId -and !$World -and !$StandardOnly -and !$CheckStartup)
 if($preload -and (!(Test-Path "$env:LOCALAPPDATA\Programs\Ori and the Will of the Wisps Randomizer\randomizer\Randomizer.dll") -or !(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py"))){
+    if($LiveReview){throw 'Live review requires the installed randomizer and receiver.'}
     Write-Warning 'Randomizer unavailable. Starting in standard mode.'
     $preload=$false
 }
@@ -41,7 +45,7 @@ if ($PracticeBuild) {
             $World=Join-Path $runtime "Worlds\$World"
             if(!(Test-Path "$World\campaign.json")){throw 'Missing campaign settings'}
         }
-        if($ReviewId){$runtime=$World}
+        if($ReviewId -and !$LiveReview){$runtime=$World}
         else{
             foreach($n in 0..9){
                 $dir=Join-Path $runtime "Worlds\$n\SandboxSaves"
@@ -116,7 +120,7 @@ try {
     $env:GENESIS_STANDARD_OPTIONS=$standardOptions
     $env:GENESIS_RETURN_SLOT=$returnSlot
     $env:GENESIS_HANDOFF=if($CampaignLauncher){'1'}else{$null}
-    $env:GENESIS_SHARED_WORLD=if(($preload -or $World) -and !$ReviewId){'1'}else{$null}
+    $env:GENESIS_SHARED_WORLD=if($LiveReview -or (($preload -or $World) -and !$ReviewId)){'1'}else{$null}
     $env:GENESIS_WORLD=if($preload -or $World){'1'}else{$null}
     $env:GENESIS_PRACTICE = if ($PracticeBuild) {'1'} else {$null}
     if ($CheckStartup) { $env:GENESIS_CHECK_STARTUP='1' } else { $env:GENESIS_CHECK_STARTUP=$null }

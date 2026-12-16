@@ -178,6 +178,14 @@ struct Talents {
     int spent(int tree) const {return std::popcount(selected[tree]);}
     int budget()const{return std::min(22,int(pickups.size()));}
     int unspent()const{int n=budget();for(int i=0;i<trees;i++)n-=spent(branchOrder[i]);return n;}
+    // Older randomized saves used coordinates. Keep their credit as a floor.
+    // The total collected is monotonic across purchases, unlike the wallet balance.
+    int syncOre(int total){
+        const int before=int(discoveries.size());
+        if(total<=before || total>10000)return 0;
+        for(int i=before+1;i<=total;i++)discoveries.insert("seed-ore-"+std::to_string(i));
+        return int(discoveries.size())-before;
+    }
     int seekerFree()const{return std::min(4,int(discoveries.size())/3)-spent(7);}
     bool has(int tree,int i)const{return enabled && (selected[tree] & (1u<<i));}
     float pickupRange(float base)const{return base*(has(7,1)?2.f:1.f)*(has(13,0)?1.25f:1.f);}

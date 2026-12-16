@@ -12,6 +12,7 @@
     genesis::TreeSelector treeSelector;
     int talentTree=12,talentNode=0;
     bool talentPage=false,branchFocus=false;
+    bool oreBaseline=false,worldSavePending=false;
     float lastLaunch=-100,lastOre=-100;
     float verticalLaunch=0;
     bool followUp=false;
@@ -74,7 +75,7 @@
         }catch(...){return false;}
     }
     void load_talents(bool inGame){
-        if(!inGame){movement={};savedCampaign.seed=0;savedCampaign.textSeed.clear();foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
+        if(!inGame){oreBaseline=worldSavePending=false;movement={};savedCampaign.seed=0;savedCampaign.textSeed.clear();foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
         if(!talentFile.empty() || (review::requested && !review::talentCheck && !worldCheck && !pickupCheck && !standardCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
         auto* slot=app::classes::SaveSlotsManager::get_CurrentSaveSlot();
         if(!slot || !slot->fields.Identifier)return;
@@ -138,11 +139,7 @@
         }
         next::SeinPickupProcessor::OnCollectedShardSlotUpgrade(self,item);
     }
-    IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectOrePickup,app::SeinPickupProcessor* self,app::OrePickup* item){
-        auto key=(talents.enabled || forge.enabled) && !talentFile.empty() && item?discovery_key(reinterpret_cast<app::Component_1*>(item)):std::string{};
-        next::SeinPickupProcessor::OnCollectOrePickup(self,item);
-        if(key.empty() || !talents.discoveries.insert(key).second)return;
-        if(!save_talents())modloader::info("Genesis","Failed to save discovery "+key);
+    void apply_ore_bonus(){
         auto* p=regen_player();
         float now=U::Time::get_time();
         if(p && talents.has(7,2))app::classes::SeinEnergy::Gain(p->fields.Energy,1.f);
@@ -155,6 +152,22 @@
         if(p && p->fields.Level && talents.has(7,3) && now>=lastOre && now-lastOre<=90)
             app::classes::SeinLevel::GainExperience(p->fields.Level,50);
         lastOre=now;
+    }
+    IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectOrePickup,app::SeinPickupProcessor* self,app::OrePickup* item){
+        auto key=!worldClient && (talents.enabled || forge.enabled) && !talentFile.empty() && item?discovery_key(reinterpret_cast<app::Component_1*>(item)):std::string{};
+        next::SeinPickupProcessor::OnCollectOrePickup(self,item);
+        if(key.empty() || !talents.discoveries.insert(key).second)return;
+        if(!save_talents())modloader::info("Genesis","Failed to save discovery "+key);
+        apply_ore_bonus();
+    }
+    int randomized_ore_count(){
+        using namespace app::classes;
+        app::UberID group{},id{};
+        group.klass=id.klass=types::UberID::get_class();
+        group.fields.m_id=14;id.fields.m_id=5; // RandoStats.oreCollected, unaffected by spending.
+        auto* raw=Moon::UberStateCollection::GetState(&group,&id);
+        if(!raw || reinterpret_cast<void*>(raw->klass)!=reinterpret_cast<void*>(types::SerializedIntUberState::get_class()))return -1;
+        return Moon::SerializedIntUberState::get_Value(reinterpret_cast<app::SerializedIntUberState*>(raw));
     }
     IL2CPP_INTERCEPT(void, GameWorld, VisitMapAreasAtPosition,app::GameWorld* self,app::Vector3 where){
         next::GameWorld::VisitMapAreasAtPosition(self,where);
@@ -205,7 +218,17 @@
         float now=U::Time::get_unscaledTime();
         if(now<due)return;
         due=now+.25f;
-        bool dirty=false;
+        bool dirty=worldSavePending;
+        if(talents.enabled || forge.enabled){
+            const int count=randomized_ore_count();
+            if(count>=0){
+                int gained=talents.syncOre(count);
+                dirty|=gained>0;
+                // Restore missed discoveries on load without healing or paying out a chain.
+                if(oreBaseline)for(int i=0;i<gained;i++)apply_ore_bonus();
+                oreBaseline=true;
+            }
+        }
         if(talents.enabled){
             for(int i=0;i<22;i++)if(!talents.pickups.contains(genesis::mapShards[i]) && world_flag(i))
                 dirty|=talents.pickups.insert(genesis::mapShards[i]).second;
@@ -217,5 +240,9 @@
         if(forge.enabled && fangReward && !forge.unlocked(0,5) && world_flag(genesis::weaponStart+20)){
             forge.grant(0,5);dirty=true;
         }
-        if(dirty && !save_talents())announce("Unable to save world rewards");
+        if(dirty){
+            bool saved=save_talents();
+            if(!saved && !worldSavePending)announce("Unable to save world rewards. Retrying.");
+            worldSavePending=!saved;
+        }
     }

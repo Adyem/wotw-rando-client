@@ -260,6 +260,18 @@ int main(int argc, char** argv) {
         legacy["builds"][1].erase(0);
         CHECK(!decodeProgress(legacy,migrated,gear,seed) && before==encodeProgress(migrated,gear,seed));
     }
+    {
+        Talents seekerProgress;seekerProgress.enabled=true;
+        seekerProgress.discoveries={"-501/-4340"};
+        CHECK(seekerProgress.syncOre(0)==0 && seekerProgress.syncOre(1)==0);
+        CHECK(seekerProgress.syncOre(3)==2 && seekerProgress.seekerFree()==1);
+        CHECK(seekerProgress.toggle(7,1) && seekerProgress.seekerFree()==0);
+        CHECK(seekerProgress.syncOre(1)==0 && seekerProgress.syncOre(3)==0);
+        CHECK(seekerProgress.syncOre(12)==9 && seekerProgress.seekerFree()==3);
+        CHECK(seekerProgress.syncOre(13)==1 && seekerProgress.seekerFree()==3);
+        CHECK(seekerProgress.syncOre(-1)==0 && seekerProgress.syncOre(2147483647)==0);
+        CHECK(seekerProgress.valid() && seekerProgress.unspent()==0);
+    }
     TreeSelector selector;
     CHECK(selector.move(0,-1)==12 && selector.move(12,1)==0);
     selector.top=true;

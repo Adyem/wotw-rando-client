@@ -103,6 +103,7 @@ Run GenesisTests.exe --seed-test from the runtime directory to verify 20 local g
 Run these separately from Expansion. Each uses a fresh review directory and leaves the original ShadowPlay video in Videos. The launcher checks the source practice save hash after capture.
 
 - `Review.cmd -StandardCheck` chooses Hard with talents on and elemental weapons off. It checks the difficulty reported by the game and the new slot's expansion settings.
+- `Review.cmd -LiveCheck` runs the preloaded launcher in a disposable WorldSession. It checks that the original process stays alive, the requested seed is acknowledged, map and camera preferences apply, the save stays in the chosen slot and the shuffled rewards work. It records the menu and gameplay in one ShadowPlay clip.
 - `Review.cmd -HandoffCheck` starts seed 12345 from the combined menu. It records both sides of the automatic restart and checks a build slot, a point and a weapon at their shuffled locations.
 - `Review.cmd -ResumeRun review-YYYYMMDD-HHMMSS-fff` takes the folder name printed by a successful handoff. It copies that test world into another disposable run, resumes it and checks the rewards and saved seed without visiting the pickups again.
 - `Review.cmd -PickupCheck` streams the 22 standard shard locations and moves the disposable character onto each pickup. The timeline reports whether the point was awarded and whether a shard entered the inventory. This checks collection, not route accessibility.
