@@ -208,7 +208,47 @@ struct SeedValue {
     std::string textSeed;
     std::string seedValue()const{return textSeed.empty()?std::to_string(seed):textSeed;}
 };
+// Gameplay preferences consumed by the randomizer client in this save directory.
+struct Preference {const char* key;const char* name;int initial;int min=0,max=1,step=1;bool inverted=false;};
+inline constexpr Preference mapOptions[]={
+    {"EnableMinimap","Minimap",0},
+    {"WorldMapEnabled","World map",1},
+    {"SelectInLogicFilterByDefault","Start on In Logic filter",1},
+    {"AlwaysShowWarps","Always show warps",0},
+    {"AlwaysShowKeystones","Always show keystones",0},
+    {"AlwaysShowKeystoneDoors","Always show keystone doors",0},
+    {"MapIconTransparency","Icon transparency",0,0,100,5},
+    {"MapPanSpeed","Map pan speed",100,25,200,5},
+    {"HideQuestFilter","Hide quest filter",0},
+    {"HideWarpFilter","Hide warp filter",0},
+    {"HideCollectableFilter","Hide collectible filter",0},
+    {"DisableShowSecrets","Show secrets",1,0,1,1,true}
+};
+inline constexpr Preference playOptions[]={
+    {"CameraShakeIntensity","Camera shake",100,0,100,5},
+    {"DisableAutoaim","Auto aim",1,0,1,1,true},
+    {"InvertSwim","Invert swimming",0},
+    {"GrappleMouseControl","Aim Grapple with mouse",0},
+    {"BurrowMouseControl","Aim Burrow with mouse",0},
+    {"WaterDashMouseControl","Aim Water Dash with mouse",0},
+    {"HybridMouseControl","Hybrid mouse control",0},
+    {"CursorLock","Lock cursor",0},
+    {"NativeControllerSupportEnabled","Native controller support",1},
+    {"BoringMoney","Original currency name",0}
+};
+template<size_t N> constexpr auto defaultsFor(const Preference (&items)[N]){
+    std::array<int,N> values{};
+    for(size_t i=0;i<N;i++)values[i]=items[i].initial;
+    return values;
+}
 struct Campaign : SeedValue {
+    static constexpr int pageCount=7;
+    decltype(defaultsFor(mapOptions)) mapValues=defaultsFor(mapOptions);
+    decltype(defaultsFor(playOptions)) playValues=defaultsFor(playOptions);
+    void turnPage(int d){
+        page=1+(page-1+pageCount+d)%pageCount;
+        option=0;
+    }
     bool disableFilter=false;
     int relicChance=0;
     std::array<int,std::size(parameters)> values=[](){
@@ -236,6 +276,8 @@ struct Campaign : SeedValue {
     bool applyPreset(int index);
     bool spawnSupport()const{return header[0] && header[40] && header[41];}
     int count()const{
+        if(page==6)return int(mapValues.size());
+        if(page==7)return int(playValues.size());
         if(page==5){
             int n=0;for(auto& p:parameters)if(header[p.header])n++;
             return std::max(1,n);
@@ -243,6 +285,13 @@ struct Campaign : SeedValue {
         return int(page==1?9:page==2?trick.size():page==3?header.size():std::size(presets)+2);
     }
     void configure(int d){
+        if(page==6 || page==7){
+            if(page==6 && option==2 && disableFilter)return;
+            const auto& opt=page==6?mapOptions[option]:playOptions[option];
+            auto& current=page==6?mapValues[option]:playValues[option];
+            current=opt.max==1?!current:std::clamp(current+opt.step*d,opt.min,opt.max);
+            return;
+        }
         if(page==5){
             int i=parameterIndex(option);
             if(i<0)return;

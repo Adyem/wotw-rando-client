@@ -1,5 +1,11 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
+param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$LoaderOnly, [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
 $ErrorActionPreference='Stop'
+# Ordinary launches and controller reviews share the same campaign-enabled DLL.
+if($LoaderOnly -and ($PracticeBuild -or $World -or $CampaignLauncher -or $ReviewId)){throw 'LoaderOnly cannot start a campaign or review.'}
+if(!$LoaderOnly -and !$CheckStartup){
+    if(!$PracticeBuild){$PracticeBuild=Join-Path $PSScriptRoot 'Ember.json'}
+    if(!$World -and !$ReviewId){$CampaignLauncher=$true}
+}
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
 $runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
 $expected = @{

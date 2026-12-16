@@ -40,7 +40,7 @@
     genesis::SeedEditor seedEditor;
     genesis::SeedValue savedCampaign;
     int campaignSlot=-1;
-    bool campaignOpen=false,confirmed=false,setupCheck=false;
+    bool campaignOpen=false,campaignFresh=false,confirmed=false,setupCheck=false;
     app::SaveSlotsUI* setupUI=nullptr;
     unsigned roll_seed(){
         return unsigned(std::chrono::steady_clock::now().time_since_epoch().count()%1000000000);
@@ -111,6 +111,9 @@
             static int prior=-1;
             static float since=0;
             if(prior!=int(screen)){prior=int(screen);since=U::Time::get_unscaledTime();note(std::format("screen {}",prior));}
+            if(setupCheck && !worldCheck && screen==S::ProfileSelected && !campaignOpen && !loaded){
+                finish("unexpected stock difficulty");return;
+            }
             if(screen==S::MainMenu && U::Time::get_unscaledTime()-since>1.5f){
                 since=U::Time::get_unscaledTime()+30;
                 TitleScreenManager::SetScreen(S::SaveSlots);
@@ -137,7 +140,8 @@
            SaveSlotsUI::get_IsCopying(self) || (review::requested && !setupCheck))
             return next::SaveSlotsUI::EmptySaveSlotSelected(self);
         browser={};seedEditor={};campaign={};campaign.seed=roll_seed();confirmed=false;
-        setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;campaignOpen=true;
+        setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;campaignOpen=true;campaignFresh=true;
+        if(setupCheck && review::playing())review::loaded=true;
         campaignHint.clear();
         auto folder=modloader::base_path()/"Worlds"/std::to_string(campaignSlot);
         resumeWorld=std::filesystem::exists(folder/"SandboxSaves"/std::format("saveFile{}.uberstate",campaignSlot));
@@ -169,8 +173,53 @@
     }
     IL2CPP_INTERCEPT(void, SaveSlotsUI, FixedUpdate,app::SaveSlotsUI* self){
         if(campaignOpen)return;
-        next::SaveSlotsUI::FixedUpdate(self);
         using namespace app::classes;
+        const bool local=enabled && !worldClient && (!review::requested || setupCheck) &&
+            self->fields.Active && !Grdk::Wrapper::get_InitializedOk() &&
+            TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::SaveSlots &&
+            !SaveSlotsUI::get_IsCopying(self) && !SaveSlotsUI::get_PromptIsOpen(self);
+        const bool wasSelecting=local && SaveSlotsUI::get_SelectingDifficulty(self);
+        auto handleSlot=[&]{
+            if(local && !wasSelecting && !self->fields.m_isLockedDownloadingSaves){
+                auto* selected=SaveSlotsUI::get_CurrentSaveSlot(self);
+                auto* button=Core::Input::GetCommand(app::Input_Command__Enum::MenuSelect);
+                bool accept=button && button->fields.IsPressed && !button->fields.WasPressed && !button->fields.Used;
+                if(selected && SaveSlotUI::get_IsReady(selected) && !SaveSlotUI::get_HasSave(selected) &&
+                   (accept || SaveSlotsUI::get_ClickedCurrentItem(self))){
+                    if(accept)button->fields.Used=true;
+                    modloader::info("Genesis","Opening campaign before profile selection");
+                    SaveSlotsUI::EmptySaveSlotSelected(self);
+                    return;
+                }
+            }
+            next::SaveSlotsUI::FixedUpdate(self);
+        };
+        static bool press=false;
+        if(press){
+            press=false;
+            auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
+            auto* select=Core::Input::GetCommand(app::Input_Command__Enum::MenuSelect);
+            if(!local || !slot || slot->fields.SaveSlotIndex!=1 || SaveSlotUI::get_HasSave(slot) || !select){
+                review::finish("unexpected menu target");return;
+            }
+            auto& b=select->fields;
+            bool prior=b.WasPressed,current=b.IsPressed,used=b.Used;
+            b.WasPressed=false;b.IsPressed=true;b.Used=false;
+            handleSlot();
+            b.WasPressed=prior;b.IsPressed=current;b.Used=used;
+        }else handleSlot();
+        if(campaignOpen)return;
+        // Some native navigation paths can enter difficulty without calling the slot callback.
+        if(local && !wasSelecting && SaveSlotsUI::get_SelectingDifficulty(self)){
+            auto* selected=SaveSlotsUI::get_CurrentSaveSlot(self);
+            if(selected && SaveSlotUI::get_IsReady(selected) && !SaveSlotUI::get_HasSave(selected) &&
+               !SaveSlotsUI::get_IsCopying(self)){
+                modloader::info("Genesis","Redirecting native difficulty to campaign setup");
+                SaveSlotsUI::CancelDifficultyScreen(self);
+                SaveSlotsUI::EmptySaveSlotSelected(self);
+                return;
+            }
+        }
         if((!review::playing() && !worldBoot) || review::loaded || !self->fields.Active || self->fields.m_isLockedDownloadingSaves ||
             Grdk::Wrapper::get_InitializedOk() || TitleScreenManager::get_CurrentScreen()!=app::TitleScreenManager_Screen__Enum::SaveSlots ||
             SaveSlotsUI::get_PromptIsOpen(self) || SaveSlotsUI::get_SelectingDifficulty(self) || SaveSlotsUI::get_IsCopying(self)) return;
@@ -206,6 +255,16 @@
             if(!std::filesystem::exists(modloader::base_path()/"ready.flag"))
                 std::ofstream(modloader::base_path()/"ready.flag")<<"empty slot";
             if(!std::filesystem::exists(modloader::base_path()/"record.flag"))return;
+            if(setupCheck && !worldCheck){
+                // Exercise the real slot selection from the input command, including any inlined calls.
+                static int attempts=0;
+                if(++attempts>90){review::finish("menu select failed");return;}
+                if(attempts%15==1){
+                    review::note("pressing menu select on empty slot");
+                    press=true;
+                }
+                return;
+            }
             review::loaded=true;
             if(worldCheck){
                 campaignSlot=target;campaign.shuffle=true;campaign.seed=12345;

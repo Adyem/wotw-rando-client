@@ -146,6 +146,7 @@ std::string Generator::poll(){
     try{
         auto data=nlohmann::json::parse(std::ifstream(directory/"generator.json"));
         auto seed=adaptSeed(settings,data.at("seedFiles").at(0).get<std::string>());
+        store(directory/"settings.json",clientPreferences(settings).dump(2));
         store(directory/"rewards.json",seed.rewards.dump(2));
         store(directory/"world.wotwr",seed.text);
         return "ready";

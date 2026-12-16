@@ -38,6 +38,20 @@ inline void loadSeed(SeedValue& c,const nlohmann::json& value){
         c.seed=value.get<unsigned>();c.textSeed.clear();
     }
 }
+inline nlohmann::json clientPreferences(const Campaign& c){
+    nlohmann::json settings;
+    auto append=[&](const auto& options,const auto& values){
+        for(size_t i=0;i<values.size();i++){
+            const auto& opt=options[i];
+            if(opt.max==1)settings["Flags"][opt.key]=bool(values[i])!=opt.inverted;
+            else settings["Values"][opt.key]=values[i]/100.;
+        }
+    };
+    append(mapOptions,c.mapValues);
+    append(playOptions,c.playValues);
+    if(c.disableFilter)settings["Flags"]["SelectInLogicFilterByDefault"]=false;
+    return settings;
+}
 inline std::vector<std::string> arguments(const Campaign& c){
     std::vector<std::string> args={"seed","--json","--tostdout","--seed="+c.seedValue(),
         "--difficulty",logicNames[c.logic],"--hard",c.difficulty==2?"true":"false",

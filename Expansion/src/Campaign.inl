@@ -19,6 +19,7 @@
         using namespace app::classes;
         if(!campaignOpen)return;
         auto& c=campaign;
+        if(campaignFresh){pending=0;previous=~0u;campaignFresh=false;}
         if(launchingWorld){
             if(review::requested && std::filesystem::exists(modloader::base_path()/"capture-complete.flag")){
                 campaignOpen=false;
@@ -49,7 +50,7 @@
             if(now-start<.45f*step+.55f)return;
             static bool generate=std::filesystem::exists(modloader::base_path()/"generate.flag");
             constexpr unsigned actions[]={Right,Down,Accept,0,0,Down,Down,Down,Accept,Up,Right,Down,Accept,Down,Down,Accept,Right,0,Next,0,Next,Down,Accept,0,Next,0,Next,Accept,0,Next,Down,Accept,Right,Down,0,Accept,0,Prev,Prev,Down,Down,Accept,0,Down,Down,Down,Down,Accept,0,Down,Accept,0,Accept,0,Back,Back};
-            constexpr unsigned launch[]={Down,Accept,Down,Down,Down,Accept,Right,Left,Accept,Down,Down,Down,0,Accept};
+            constexpr unsigned launch[]={Down,Accept,Down,Down,Down,Accept,Right,Left,Accept,Down,Down,Accept,Prev,Left,0,Prev,Accept,0,Back,Down,0,Accept};
             if(standardCheck){
                 constexpr unsigned standard[]={Right,Down,Down,Down,Accept,Down,0,Accept};
                 if(step>=int(std::size(standard))){review::finish("standard menu failed");return;}
@@ -61,7 +62,8 @@
                     k=step++<3?0u:unsigned(Accept);
                 }else{
                 if(step==0)c.seed=12345;
-                if(step==12)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Campaign.png").wstring()));
+                if(step==14 || step==17)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(step==14?"Controls.png":"Map.png")).wstring()));
+                if(step==20)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Campaign.png").wstring()));
                 if(step>=int(std::size(launch))){review::finish("generation failed");return;}
                 k=launch[step++];
                 }
@@ -70,6 +72,16 @@
                 auto path=modloader::base_path()/(step==34?std::string("SpawnPicker.png"):step==36?std::string("SpawnSelected.png"):step==42?std::string("PresetApplied.png"):step==48?std::string("SpawnSupport.png"):step==53?std::string("PresetUndo.png"):step==3?std::string("Campaign.png"):std::format("Randomizer-{}.png",c.page));
                 U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
             }
+            static int extra=0;
+            constexpr unsigned clientPages[]={Next,Accept,0,Next,Left,0};
+            if((step==29 && extra<6) || (step==37 && extra<8)){
+                if(extra==2 || extra==5)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(extra==2?"Map.png":"Controls.png")).wstring()));
+                if(step==29 && extra<6){
+                    k=clientPages[extra++];start+=.45f;
+                }else{
+                    k=Prev;extra++;start+=.45f;
+                }
+            }else{
             static int typing=0;
             constexpr unsigned enterText[]={Next,Accept,Down,Accept,Right,Accept,0,Next,0,Next,Accept,Back};
             if(step==13 && typing<int(std::size(enterText))){
@@ -78,6 +90,7 @@
                 start+=.45f;
             }else if(step==13 && c.textSeed!="0AB"){review::finish("text seed failed");return;}
             else k=step<int(std::size(actions))?actions[step++]:unsigned(Back);
+            }
             }
         }
         if(browser.browsing){
@@ -99,7 +112,7 @@
         if(c.page){
             if(k)browser.feedback.clear();
             if(k&Back){c.page=0;return;}
-            if(k&(Prev|Next)){c.page=1+(c.page-1+((k&Next)?1:4))%5;c.option=0;}
+            if(k&(Prev|Next)){c.turnPage(k&Next?1:-1);}
             if(k&(Up|Down))c.option=(c.option+((k&Down)?1:c.count()-1))%c.count();
             if(c.page==1 && c.option==1 && (k&Accept)){browser.open();return;}
             if(c.page==4){if(k&Accept)browser.preset();return;}
@@ -134,7 +147,7 @@
         }
         if(k&Back){
             close();campaignSlot=-1;
-            if(setupCheck)review::finish(c.shuffle && c.row==6 && c.difficulty==2 && c.logic==1 && c.header[1] && c.values[0]==0 && c.customSpawn=="MarshSpawn.OpherBarrier" && browser.history.empty() && !c.spawnSupport() && !c.header[14]?"setup passed":"setup failed");
+            if(setupCheck)review::finish(c.shuffle && c.mapValues[0]==1 && c.playValues[0]==95 && c.row==6 && c.difficulty==2 && c.logic==1 && c.header[1] && c.values[0]==0 && c.customSpawn=="MarshSpawn.OpherBarrier" && browser.history.empty() && !c.spawnSupport() && !c.header[14]?"setup passed":"setup failed");
             return;
         }
         if(resumeWorld){

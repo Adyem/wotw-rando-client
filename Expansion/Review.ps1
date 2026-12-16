@@ -171,6 +171,7 @@ try {
             $prior="$root\$ResumeRun\Worlds\1"
             if(!(Test-Path "$prior\SandboxSaves\saveFile1.uberstate")){throw 'No randomized test save'}
             $null=New-Item -ItemType Directory -Path "$branch\SandboxSaves" -Force
+            if(Test-Path "$prior\settings.json"){Copy-Item -LiteralPath "$prior\settings.json" -Destination $branch}
             foreach($file in 'campaign.json','world.wotwr','rewards.json'){
                 Copy-Item -LiteralPath "$prior\$file" -Destination $branch
             }
@@ -217,11 +218,14 @@ if($StandardCheck){
 }
 if($GenerateCheck){
     if((Get-Content "$run\done.txt") -ne 'generated' -or (Get-Content "$run\next-world.txt") -ne '1' -or !(Test-Path "$run\Worlds\1\campaign.json")){throw 'Menu seed generation failed'}
+    $settings=Get-Content -Raw "$run\Worlds\1\settings.json" | ConvertFrom-Json
+    if(!$settings.Flags.EnableMinimap -or $settings.Values.CameraShakeIntensity -ne 0.95){throw 'Missing per-world client settings'}
     Write-Output "Generated run $id"
     return
 }
 if($SetupCheck){
     if((Get-Content "$run\done.txt") -ne 'setup passed' -or !(Test-Path "$run\Campaign.png") -or (Test-Path "$run\SandboxSaves\saveFile1.uberstate")){throw 'Campaign check failed'}
+    if(!(Test-Path "$run\Map.png") -or !(Test-Path "$run\Controls.png")){throw 'Missing map or controls screenshot'}
     Write-Output 'Campaign settings opened and cancelled without creating a save.'
     return
 }

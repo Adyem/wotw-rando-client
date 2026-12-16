@@ -40,11 +40,18 @@ int main(int argc, char** argv) {
             }
             if(i==2){c.difficulty=2;c.seed=56789;c.logic=1;c.wisps=true;c.trees=true;c.trick[0]=true;c.trick[1]=true;c.doors=true;c.header[1]=true;c.values[0]=0;c.disableFilter=true;}
             if(i>=17)c.textSeed=i==19?"-00 Nibel":"00 Nibel";
+            if(i==1){
+                c.page=6;c.option=0;c.configure(1);
+                c.turnPage(1);c.configure(-1);
+            }
             Generator job;
             CHECK(job.start(c,std::format("seed-check-{}",i)));
             std::string status;
             do{std::this_thread::sleep_for(std::chrono::milliseconds(100));status=job.poll();}while(status.empty());
             std::cout<<status<<std::endl;CHECK(status=="ready");
+            auto preferences=Json::parse(std::ifstream(job.directory/"settings.json"));
+            CHECK(preferences==clientPreferences(c));
+            if(i==1)CHECK(preferences["Flags"]["EnableMinimap"]==true && preferences["Values"]["CameraShakeIntensity"]==.95);
             auto raw=Json::parse(std::ifstream(job.directory/"generator.json")).at("seedFiles").at(0).get<std::string>();
             auto config=Json::parse(raw.substr(raw.rfind("// Config: ")+11));
             CHECK(config.at("seed")==c.seedValue());
@@ -87,6 +94,30 @@ int main(int argc, char** argv) {
         }else if(i<31) CHECK(take.recovery==i-25);
         else CHECK(take.enemy && take.affinity==i-31);
     }
+    Campaign prefs;
+    auto defaults=clientPreferences(prefs);
+    CHECK(defaults.at("Flags").size()==19 && defaults.at("Values").size()==3);
+    CHECK(defaults["Flags"]["DisableAutoaim"]==false && defaults["Flags"]["DisableShowSecrets"]==false);
+    auto originalArgs=arguments(prefs);
+    prefs.page=1;prefs.turnPage(-1);
+    CHECK(prefs.page==7 && prefs.count()==10);
+    for(int page:{7,6}){
+        prefs.page=page;
+        for(int i=0;i<prefs.count();i++){
+            prefs.option=i;
+            const auto& item=page==7?playOptions[i]:mapOptions[i];
+            int d=item.initial==item.max?-1:1;
+            prefs.configure(d);
+            auto settings=clientPreferences(prefs);
+            auto section=item.max==1?"Flags":"Values";
+            CHECK(settings.at(section).at(item.key)!=defaults.at(section).at(item.key));
+            CHECK(arguments(prefs)==originalArgs);
+            prefs.configure(-d);CHECK(clientPreferences(prefs)==defaults);
+        }
+    }
+    prefs.option=2;prefs.disableFilter=true;prefs.configure(1);
+    CHECK(clientPreferences(prefs)["Flags"]["SelectInLogicFilterByDefault"]==false && prefs.mapValues[2]==1);
+    prefs.turnPage(1);prefs.turnPage(1);CHECK(prefs.page==1 && prefs.option==0);
     Campaign setup;
     setup.row=3;setup.move(1);CHECK(setup.row==7);
     setup.row=1;setup.adjust(1);CHECK(setup.shuffle);

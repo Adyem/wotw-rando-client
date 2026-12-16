@@ -17,4 +17,5 @@ $config=Get-Content -Raw "$Runtime\modloader_config.json" | ConvertFrom-Json
 $config.cpp=@('Core.dll','Randomizer.dll','Expansion.dll')
 [IO.File]::WriteAllText("$Runtime\modloader_config.json",($config | ConvertTo-Json -Depth 6),$utf)
 [IO.File]::WriteAllText("$Runtime\.newgameseedsource",("file:"+$seed),$utf)
+if($Runtime -ne $World -and (Test-Path "$World\settings.json")){Copy-Item -LiteralPath "$World\settings.json" -Destination $Runtime}
 if(!(Test-Path "$Runtime\settings.json")){[IO.File]::WriteAllText("$Runtime\settings.json",'{}',$utf)}

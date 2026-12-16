@@ -9,7 +9,7 @@
         moonwell(width,height,scale,campaign.page || browser.browsing || seedEditor.open);
         auto& c=campaign;
         U::GUIStyle::set_fontSize(style,15);
-        U::GUIStyle::set_fontSize(style,22);
+        U::GUIStyle::set_fontSize(style,18);
         label(83,46,resumeWorld?"Continue your journey":"Begin a new journey",white);
         U::GUIStyle::set_fontSize(style,15);
         label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
@@ -57,10 +57,11 @@
             label(832,584,std::format("{} / {}",browser.location+1,list.size()),gold);
             label(65,619,c.spawnSupport()?"Spawn support enabled. Some starts require different logic.":"If a route fails, try Spawn support on the Presets tab.",dim);
         }else if(c.page){
-            const char* tabs[]={"World","Logic tricks","Headers","Presets","Parameters"};
-            for(int i=0;i<5;i++){
-                label(65+182*i,107,tabs[i],i+1==c.page?white:dim);
-                filament(65+182*i,138,152,i+1==c.page?cyan:dim);
+            const char* tabs[]={"World","Logic tricks","Headers","Presets","Parameters","Map","Controls"};
+            static_assert(std::size(tabs)==genesis::Campaign::pageCount);
+            for(int i=0;i<genesis::Campaign::pageCount;i++){
+                label(65+130*i,107,tabs[i],i+1==c.page?white:dim);
+                filament(65+130*i,138,110,i+1==c.page?cyan:dim);
             }
             const char* world[]={"Logic difficulty","Spawn","Randomize doors","All wisps","All trees","All quests","Relic count","Relic chance","Disable logic filter"};
             int first=c.option/8*8;
@@ -72,6 +73,15 @@
                     const char* hints[]={"Extra jumps, dashes and weapon upgrades","Enable all 31 movement and combat tricks","Advanced routes and Quality of Life","Beginner routes, sword start and no quests","Skip cutscenes, auto-plant and refill at wells","Start at a random teleporter","Open key paths, add teleporters and refills","Restore prior logic, spawn and modifiers"};
                     label(83,y+8,names[i],i==7?gold:white);
                     label(422,y+8,hints[i],dim);
+                    continue;
+                }
+                if(c.page==6 || c.page==7){
+                    const auto& p=c.page==6?genesis::mapOptions[i]:genesis::playOptions[i];
+                    int value=c.page==6?c.mapValues[i]:c.playValues[i];
+                    bool disabled=c.page==6 && i==2 && c.disableFilter;
+                    label(83,y+8,p.name,disabled?dim:white);
+                    label(disabled?570:830,y+8,disabled?"Disabled by world logic filter":
+                        p.max==1?std::string(value?"On":"Off"):std::format("{}%",value),disabled?dim:cyan);
                     continue;
                 }
                 if(c.page==5){
@@ -105,6 +115,7 @@
                 label(83,507,browser.feedback.empty()?"Presets add to your current settings.":browser.feedback,cyan);
                 label(585,507,std::format("{}   /   {}",genesis::logicNames[c.logic],c.spawnName()),gold);
             }
+            if(c.page>=6)label(83,531,"These settings apply only to this world.",dim);
             label(65,588,c.page==4?"LB / RB   Page       A   Apply       B   Return":"LB / RB   Page      D-pad   Adjust      B   Return",cyan);
             label(826,588,std::format("{} / {}",c.option+1,c.count()),gold);
         }else{
