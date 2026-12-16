@@ -124,7 +124,7 @@
     void affect_target(Field& f,app::DamageReceiver* receiver,app::SeinCharacter* p){
         using namespace app::classes;
         auto* enemy=receiver->fields.m_enemyEntity;
-        if(f.kind==Affinity::Ember){effects.hit(enemy,f.source,f.kind,f.lingering);return;}
+        if(f.kind==Affinity::Ember){effects.debuff(enemy,f.kind,f.lingering);return;}
         if(f.kind==Affinity::Frost){
             slows[enemy]={Moon::Entity::get_EntityRootPosition(reinterpret_cast<app::Entity*>(enemy)),f.chillDuration()};
             if(review::running)review::note(std::format("slow-applied,{}",f.chillDuration()));

@@ -48,6 +48,8 @@ Close Ori and stop any manual recording first. Leave Steam and the NVIDIA overla
 
 Each run copies practice slot 2 into its own slot 1 and checks the source hash after recording. Use `Review.cmd -Slot 0` for practice slot 1. The original ShadowPlay file stays in Videos. Open `build\phase1\runtime\review-...\review.html` beside its MP4. Select a row to loop the take with the original on the right. Adjust the time offset if the clock differs from the video. The report uses one-based take numbers. Raw timeline events are zero-based.
 
+Any successful weapon hit before Luminous Seal is ready restarts its timer, including hits from a different element. The seal retains its original source and duration. Fire and Umbral modifiers can coexist with the seal and multiply its payoff. A damaging gust or crystal burst counts as a hit. Applying a debuff without damage does not. Swapping affinity preserves marks on living enemies.
+
 Storm Edge keeps the original tempo damage bonus. Tempest Fang occupies a fifth sword slot and releases a gust each swing. In standard play it requires Spirit Edge, eight ore discoveries and 550 Spirit Light. Existing randomized worlds retain their original placements. Generate a new world with elemental weapons enabled to include Fang.
 
 Frost Hammer, Glacier Spike, Frost Arc and Frost Sentry plant ice at the impact point. The crystal grows, brightens before detonation and breaks into fragments. Enemies can leave the area before the burst. The movement penalty reduces short movement steps by 35% for two seconds. Large jumps in position are skipped to avoid pulling an enemy back after a teleport.

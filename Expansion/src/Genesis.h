@@ -56,10 +56,12 @@ inline std::string apply(Build& active, const Build& draft, const Access& now, c
     return {};
 }
 
-// One record per enemy, including enemies with multiple damage receivers.
+// A seal is independent of the current Frenzy or Veil on the same enemy.
 template<class Enemy>
 class Effects {
-    struct Mark { std::string kind; double time; double payoff=0; double duration=4; double headStart=0; };
+    struct Mark { std::string kind; double time; double duration; };
+    struct Seal { double time; double headStart; bool hammer; };
+    std::unordered_map<Enemy,Seal> radiant;
     std::unordered_map<Enemy, Mark> marks;
     std::unordered_map<Enemy,double> sentry;
     double clock = 0;
@@ -69,57 +71,60 @@ public:
         clock += dt;
         std::erase_if(sentry,[this](const auto& entry){return clock-entry.second>=2;});
         std::erase_if(marks,[this](const auto& entry) {
-            return entry.second.kind!="radiant" && clock-entry.second.time+0.000001>=entry.second.duration;
+            return clock-entry.second.time+0.000001>=entry.second.duration;
         });
     }
-    bool marked(Enemy id)const{return marks.contains(id);}
+    bool marked(Enemy id)const{return marks.contains(id) || radiant.contains(id);}
     double remaining(Enemy id)const{
         auto i=marks.find(id);
         return i==marks.end()?0.:std::max(0.,i->second.duration-(clock-i->second.time));
     }
-    bool empty() const { return marks.empty(); }
+    bool empty() const { return marks.empty() && radiant.empty(); }
     template<class Visitor> void visit(Visitor visitor) const {
         for(const auto& [id,mark]:marks)
-            visitor(id,mark.kind,clock-mark.time,ready(id));
+            visitor(id,mark.kind,clock-mark.time,false);
+        for(const auto& [id,seal]:radiant)
+            visitor(id,"radiant",clock-seal.time,ready(id));
     }
-    void clear() { marks.clear();sentry.clear(); }
-    void forget(Enemy id) { marks.erase(id);sentry.erase(id); }
+    void clear() { marks.clear();radiant.clear();sentry.clear(); }
+    void forget(Enemy id) { marks.erase(id);radiant.erase(id);sentry.erase(id); }
+    bool sealed(Enemy id)const{return radiant.contains(id);}
     bool ready(Enemy id)const{
-        auto i=marks.find(id);
-        return i!=marks.end() && i->second.kind=="radiant" && clock-i->second.time+1e-6>=3.;
+        auto i=radiant.find(id);
+        return i!=radiant.end() && clock-i->second.time+1e-6>=3.;
+    }
+    bool hammerBurst(Enemy id)const{return ready(id) && radiant.at(id).hammer;}
+    double sealFactor(Enemy id)const{
+        return ready(id)?(radiant.at(id).hammer?2.5:4.):1.;
     }
     double multiplier(Enemy id, bool outgoing = false) const {
-        auto it = marks.find(id);
-        if (it == marks.end()) return 1;
-        // Accommodate roundoff from Unity's single-precision fixed step.
-        const double age = clock - it->second.time + 0.000001;
-        if (it->second.kind == "radiant") return !outgoing && ready(id)?it->second.payoff:1;
-        if (age >= it->second.duration) return 1;
-        return it->second.kind == "ember" ? 1.25 : .75;
+        auto it=marks.find(id);
+        double factor=it==marks.end()?1.:it->second.kind=="ember"?1.25:.75;
+        return outgoing?factor:factor*sealFactor(id);
     }
-    bool hammerBurst(Enemy id)const{return ready(id) && multiplier(id)==2.5;}
-    // Called only for accepted damage. Area hits can consume a seal without
-    // applying a second copy of their source weapon's on-hit effect.
+    // A hit restarts the original seal, preserving its source, bonus and duration.
     bool resolveSeal(Enemy id){
-        auto current=marks.find(id);
-        if(current==marks.end() || current->second.kind!="radiant")return false;
-        if(ready(id)){forget(id);return true;}
+        auto current=radiant.find(id);
+        if(current==radiant.end())return false;
+        if(ready(id)){radiant.erase(current);return true;}
         current->second.time=clock-current->second.headStart;
         return false;
     }
+    void debuff(Enemy id,Affinity element,bool linger=false){
+        if(element==Ember || element==Umbral)
+            marks[id]={element==Ember?"ember":"umbral",clock,linger?5.:4.};
+    }
     void hit(Enemy id,Weapon w,Affinity element,bool linger=false){
-        if(resolveSeal(id))return;
+        const bool consumed=resolveSeal(id);
+        if(element==Radiant){
+            if(!consumed && !sealed(id)){
+                double lead=linger?.35:0.;
+                radiant[id]={clock-lead,lead,w==Weapon::Hammer};
+            }
+            return;
+        }
         if(w==Weapon::Sentry && element==Ember && !sentry.erase(id)){sentry[id]=clock;return;}
-        switch(element){
-            case Ember: marks[id]={"ember",clock};break;
-            case Radiant: marks[id]={"radiant",clock,w==Weapon::Hammer?2.5:4.};break;
-            case Umbral: marks[id]={"umbral",clock};break;
-            default: return;
-        }
-        if(linger){
-            if(element==Radiant){marks[id].headStart=.35;marks[id].time-=.35;}
-            else marks[id].duration=5;
-        }
+        debuff(id,element,linger);
     }
     // Call only after a successful hit. A miss cannot consume the seal.
     void landed(Enemy id, const Build& build, bool sword) {

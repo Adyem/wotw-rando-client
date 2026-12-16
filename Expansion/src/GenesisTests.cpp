@@ -339,6 +339,39 @@ int main(int argc, char** argv) {
     CHECK(Field::make(Weapon::Spike,Frost,0,0,0).radius>Field::make(Weapon::Arc,Frost,0,0,0).radius);
     auto gust=Field::make(Weapon::Edge,Wind,0,0,0,-1,0);
     CHECK(!gust.advance(.2f) && gust.x<-4 && gust.advance(.2f) && gust.x<-9);
+    for(auto caster:{Weapon::Hammer,Weapon::Edge,Weapon::Arc}){
+        for(int w=0;w<int(Weapon::Count);++w)for(int slot=0;slot<=variants(w);++slot){
+            Effects<int> mixed;
+            mixed.hit(1,caster,Radiant);
+            mixed.hit(2,caster,Radiant);
+            auto element=weapons[w][slot].element;
+            mixed.advance(2.99,false);
+            mixed.hit(1,Weapon(w),element);
+            mixed.advance(.02,false);
+            CHECK(!mixed.ready(1) && mixed.ready(2));
+            mixed.advance(2.97,false);
+            CHECK(!mixed.ready(1));
+            mixed.advance(.01,false);
+            CHECK(mixed.ready(1) && mixed.hammerBurst(1)==(caster==Weapon::Hammer));
+            CHECK(mixed.sealFactor(1)==(caster==Weapon::Hammer?2.5:4.));
+            mixed.hit(1,Weapon::Edge,Original);
+            CHECK(!mixed.sealed(1) && mixed.ready(2));
+        }
+    }
+    Effects<int> coexist;
+    coexist.hit(1,Weapon::Hammer,Radiant);
+    coexist.advance(1,false);
+    coexist.hit(1,Weapon::Edge,Ember);
+    coexist.advance(3,false);
+    CHECK(coexist.hammerBurst(1) && coexist.multiplier(1)==3.125 && coexist.multiplier(1,true)==1.25);
+    coexist.hit(1,Weapon::Spike,Umbral);
+    CHECK(!coexist.sealed(1) && coexist.multiplier(1)==.75);
+    coexist.hit(1,Weapon::Edge,Radiant);
+    coexist.advance(2.9,false);
+    coexist.debuff(1,Ember);
+    coexist.advance(.1,false);
+    CHECK(coexist.ready(1));
+    coexist.forget(1);CHECK(coexist.empty());
     Effects<int> hammer;
     hammer.hit(1,Weapon::Hammer,Radiant);hammer.advance(2,false);hammer.hit(1,Weapon::Edge,Original);
     hammer.advance(2,false);CHECK(!hammer.ready(1));hammer.advance(1,false);CHECK(hammer.multiplier(1)==2.5);

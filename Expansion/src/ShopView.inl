@@ -38,7 +38,12 @@
                 U::GUIStyle::set_fontSize(style,21);
                 label(545,204,item.name);
                 U::GUIStyle::set_fontSize(style,14);
-                label(545,248,item.detail,dim);
+                if(item.element==Affinity::Radiant){
+                    const char* wait=lingering(Weapon(w))?"2.65s":"3s";
+                    const char* effect=w==int(Weapon::Hammer)?"2.5x damage and a burst":"4x damage";
+                    label(545,248,std::format("{} after {} for {}.",w==int(Weapon::Arc)?"Charge to seal. Hit":"Seal on hit. Hit",wait,effect),dim);
+                    label(545,276,"Early hits from any weapon reset the timer.",cyan);
+                }else label(545,248,item.detail,dim);
                 label(545,312,std::format("Base ability    /    {}",owns_weapon(w)?"Unlocked":"Required"),owns_weapon(w)?jade:gold);
                 if(!owned){
                     if(forge.randomized)label(545,350,"Find this affinity in the world.",gold);

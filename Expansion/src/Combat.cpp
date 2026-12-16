@@ -688,13 +688,34 @@ namespace {
         if (!enabled || resolving || !enemy || !hit || !(hit->fields.m_amount > 0))
             return next::Moon::DamageReceiver::ResolveDamage(self, hit);
         const auto kind = hit->fields.m_damageType;
-        // Limit the initial experiment to direct hits. Leave companion and periodic damage alone.
         using Type = app::DamageType__Enum;
         const auto weapon=attack_source(hit);
         if(review::running && review::arsenalCheck)
             review::note(std::format("damage,{},{},{},{:.2f},{}",int(kind),int(hit->fields.m_abilityType),int(weapon),hit->fields.m_amount,sentryImpact));
-        if(weapon==Weapon::Count)
-            return next::Moon::DamageReceiver::ResolveDamage(self, hit);
+        if(weapon==Weapon::Count){
+            // Include other player weapons such as Spirit Star and Blaze without
+            // attributing environmental or enemy damage to Ori's weapons.
+            if(!effects.sealed(enemy))return next::Moon::DamageReceiver::ResolveDamage(self,hit);
+            auto* ori=regen_player();
+            const bool owned=ori && hit->fields.DamageOwner &&
+                hit->fields.DamageOwner==app::classes::SeinCharacter::get_DamageOwner(ori);
+            if(!owned && kind!=Type::Chakram && kind!=Type::Blaze && kind!=Type::SpiritCresent &&
+                kind!=Type::SpiritSlash && kind!=Type::HeavySpiritSlash)
+                return next::Moon::DamageReceiver::ResolveDamage(self,hit);
+            const float base=hit->fields.m_amount;
+            const bool burst=effects.hammerBurst(enemy);
+            const auto center=burst?enemy_center(self):app::Vector3{};
+            hit->fields.m_amount*=float(effects.multiplier(enemy));
+            resolving=enemy;
+            auto result=next::Moon::DamageReceiver::ResolveDamage(self,hit);
+            hit->fields.m_amount=base;
+            resolving=nullptr;
+            if(result.AmountReceived>0){
+                if(effects.resolveSeal(enemy))seals.erase(enemy);
+                if(burst && sealBursts.size()<48)sealBursts.emplace_back(center,enemy);
+            }
+            return result;
+        }
         auto amount = hit->fields.m_amount;
         auto element=arsenal.get(weapon).element;
         auto force=hit->fields.m_force;
@@ -911,8 +932,7 @@ namespace {
         release_effects(0,true);
         clear_bursts();
         stock=base;
-        effects.clear();
-        seals.clear();
+        // Changing affinity resets the practice targets only.
         practice.clear();
         targets[0] = targets[1] = {};
         contact = -10;
@@ -1551,7 +1571,7 @@ void draw_genesis(bool title) {
         U::GUIStyle::set_fontSize(style,size);
         U::GUI::set_matrix(matrix);
     }
-    if(title){clear_fields();placed=false;playingRegen=false;regen.reset();wheelHeld=regenHeld=false;}
+    if(title){effects.clear();seals.clear();clear_fields();placed=false;playingRegen=false;regen.reset();wheelHeld=regenHeld=false;}
     if(tints.empty()) touched=false;
     if(!title && (!fields.empty() || regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
         auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
