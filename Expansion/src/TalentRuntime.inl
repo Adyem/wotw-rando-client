@@ -9,15 +9,50 @@
     }
     bool restoreGear=false;
     void change(int index);
-    int talentTree=0,talentNode=0;
+    genesis::TreeSelector treeSelector;
+    int talentTree=12,talentNode=0;
     bool talentPage=false,branchFocus=false;
     float lastLaunch=-100,lastOre=-100;
     float verticalLaunch=0;
     bool followUp=false;
+    struct MovementWindow {int tree=-1;float start=0;bool pending=false;} movement;
+    void start_motion(int tree){
+        if(talents.enabled && talents.selected[tree])
+            movement={tree,U::Time::get_time(),true};
+    }
+    IL2CPP_INTERCEPT(void, SeinDoubleJump, PerformDoubleJump,app::SeinDoubleJump* self){
+        auto base=self->fields.JumpStrength;
+        if(talents.has(8,4))self->fields.JumpStrength*=1.1f;
+        next::SeinDoubleJump::PerformDoubleJump(self);
+        if(talents.has(8,4))self->fields.JumpStrength=base;
+        start_motion(8);
+    }
+    IL2CPP_INTERCEPT(void, SeinBashAttack, JumpOffTarget,app::SeinBashAttack* self,float angle){
+        auto base=self->fields.BashVelocity;
+        if(talents.has(9,4))self->fields.BashVelocity*=1.1f;
+        next::SeinBashAttack::JumpOffTarget(self,angle);
+        if(talents.has(9,4))self->fields.BashVelocity=base;
+        start_motion(9);
+    }
+    IL2CPP_INTERCEPT(void, SeinDashNew, EnterMove,app::SeinDashNew* self){
+        next::SeinDashNew::EnterMove(self);
+        start_motion(10);
+    }
+    IL2CPP_INTERCEPT(void, SeinDashNew, OnProcessRootMotion,app::SeinDashNew* self,app::Vector3 v){
+        if(talents.has(10,4)){v.x*=1.1f;v.y*=1.1f;v.z*=1.1f;}
+        next::SeinDashNew::OnProcessRootMotion(self,v);
+    }
+    IL2CPP_INTERCEPT(void, SeinSpiritLeashAbility, EnterFling,app::SeinSpiritLeashAbility* self){
+        auto base=self->fields.HookFlingSpeedMaximum;
+        if(talents.has(11,4))self->fields.HookFlingSpeedMaximum*=1.1f;
+        next::SeinSpiritLeashAbility::EnterFling(self);
+        if(talents.has(11,4))self->fields.HookFlingSpeedMaximum=base;
+        start_motion(11);
+    }
     std::filesystem::path talentFile;
     bool talent_bound(int tree){
         if(!talents.enabled) return false;
-        if(tree==7)return true;
+        if(tree>=7)return true;
         auto* p=regen_player();
         using E=app::EquipmentType__Enum;
         constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_Meditate,E::Spell_ChargeJump};
@@ -26,7 +61,7 @@
     bool save_talents(){
         if(talentFile.empty() || !talents.valid() || !forge.valid())return false;
         try{
-            genesis::Json data={{"schema",5},{"profile",talents.profile},{"builds",talents.builds},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
+            genesis::Json data={{"schema",6},{"profile",talents.profile},{"builds",talents.builds},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
                 {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
                 {"pickups",talents.pickups},{"upgrades",talents.upgrades}};
             auto temp=talentFile;temp+=".tmp";
@@ -41,21 +76,22 @@
         }catch(...){return false;}
     }
     void load_talents(bool inGame){
-        if(!inGame){savedCampaign.seed=0;savedCampaign.textSeed.clear();foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
+        if(!inGame){movement={};savedCampaign.seed=0;savedCampaign.textSeed.clear();foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;}
         if(!talentFile.empty() || (review::requested && !review::talentCheck && !worldCheck && !pickupCheck && !standardCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
         auto* slot=app::classes::SaveSlotsManager::get_CurrentSaveSlot();
         if(!slot || !slot->fields.Identifier)return;
         auto id=slot->fields.Identifier->fields;
         if(!(id.A||id.B||id.C||id.D))return;
         if(standardCheck)modloader::info("Genesis",std::format("Standard selected {} expected {} confirmed {}",app::classes::SaveSlotsManager::get_CurrentSlotIndex(),campaignSlot,confirmed));
-        auto path=modloader::base_path()/"SandboxSaves"/std::format("talents-{}-{}-{}-{}-{}.json",
+        auto folder=sharedWorld()?worldFolder(app::classes::SaveSlotsManager::get_CurrentSlotIndex()):modloader::base_path();
+        auto path=folder/"SandboxSaves"/std::format("talents-{}-{}-{}-{}-{}.json",
             app::classes::SaveSlotsManager::get_CurrentSlotIndex(),id.A,id.B,id.C,id.D);
         try{
             if(std::filesystem::exists(path)){
                 auto data=genesis::Json::parse(std::ifstream(path));
                 int version=data.at("schema");
-                if(version<1 || version>5)return;
-                if(data.at("trees").size()!=(version==1?6:8))return;
+                if(version<1 || version>6)return;
+                if(data.at("trees").size()!=(version==1?6:version<6?8:15))return;
                 genesis::Talents pending;
                 data.at("enabled").get_to(pending.enabled);
                 for(size_t i=0;i<data.at("trees").size();i++)pending.selected[i]=data.at("trees").at(i).get<unsigned>();
@@ -67,7 +103,13 @@
                 if(version>=5){
                     data.at("upgrades").get_to(pending.upgrades);
                     data.at("profile").get_to(pending.profile);
-                    data.at("builds").get_to(pending.builds);
+                    const auto& builds=data.at("builds");
+                    if(!builds.is_array() || builds.size()!=pending.builds.size())return;
+                    for(size_t n=0;n<builds.size();n++){
+                        const auto& row=builds.at(n);
+                        if(!row.is_array() || row.size()!=(version==5?7:genesis::Talents::trees))return;
+                        for(size_t i=0;i<row.size();i++)pending.builds[n][i]=row.at(i).get<unsigned>();
+                    }
                 }else{
                     int count=data.at("shop").get<int>();
                     if(count<0 || count>8)return;
@@ -165,6 +207,9 @@
             next::GameWorld::VisitMapAreasAtPosition(self,{where.x+d,where.y,where.z});
             next::GameWorld::VisitMapAreasAtPosition(self,{where.x,where.y+d,where.z});
         }
+    }
+    IL2CPP_INTERCEPT(float, SeinSpiritMagnet, get_AttractionDistance,app::SeinSpiritMagnet* self){
+        return talents.pickupRange(next::SeinSpiritMagnet::get_AttractionDistance(self));
     }
     IL2CPP_INTERCEPT(float, SeinChargeJump, get_MoveCooldown,app::SeinChargeJump* self){
         auto base=next::SeinChargeJump::get_MoveCooldown(self);

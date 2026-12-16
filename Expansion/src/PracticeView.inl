@@ -20,16 +20,19 @@
                 std::format("{} shared points free    /    {} of 5 in this branch",talents.unspent(),talents.spent(talentTree)),gold);
             for(int i=0;i<4;i++){
                 float x=57+232*i;
+                if(treeSelector.top && i==group)selection(x-10,57,211,29);
                 label(x,62,genesis::groups[i],i==group?white:dim);
                 filament(x,89,207,i==group?cyan:dim);
             }
-            if(group==0){
-                for(int i=0;i<5;i++){
-                    float x=57+186*i;
-                    if(i==talentTree)selection(x-12,104,161,29);
-                    label(x,106,genesis::treeNames[i],i==talentTree?white:dim);
+            if(!seeker){
+                int column=0;
+                for(int tree:genesis::branchOrder){
+                    if(genesis::group(tree)!=group)continue;
+                    float x=57+155*column++;
+                    if(tree==talentTree && branchFocus && !treeSelector.top)selection(x-8,104,151,27);
+                    label(x,106,tree>=12?"General":genesis::treeNames[tree],tree==talentTree?(branchFocus?gold:white):dim);
                 }
-            }else label(57,106,seeker?"Exploration    /    1 point per 3 unique ore finds":genesis::treeNames[talentTree],cyan);
+            }else label(57,106,"Exploration    /    1 point per 3 unique ore finds",cyan);
             auto selected=genesis::node(talentTree,talentNode);
             if(talentTree<5 && talentNode==8){
                 auto w=Weapon(talentTree);
@@ -42,6 +45,13 @@
                     default:selected.tip="Equip an elemental variant to use this talent.";break;
                 }
             }
+            U::GUIStyle::set_fontSize(style,13);
+            label(57,131,treeSelector.top?"Left / Right   Change tree":branchFocus?"Left / Right   Change branch     Up   Choose tree":
+                talentNode<4?"Press Up to choose a branch or tree":"Up from the top row   Choose a weapon or tree",
+                branchFocus || talentNode<4?gold:cyan);
+            if(treeSelector.top)label(555,131,seeker?"Down or A   Enter Seeker":"Down or A   Choose a branch",gold);
+            else if(branchFocus)label(555,131,std::format("Down or A   Enter {}",genesis::treeNames[talentTree]),gold);
+            U::GUIStyle::set_fontSize(style,14);
             const char* tiers[]={"I    RELIABILITY","II   SKILL IDENTITY","III  AFFINITY","IV  CAPSTONE"};
             for(int i=0;i<(seeker?4:15);i++){
                 int row=i/4;
@@ -64,24 +74,31 @@
                 label(202,350,std::format("{} / 12 discoveries toward 4 points",std::min(size_t(12),talents.discoveries.size())),gold);
             }
             label(59,454,std::format("Y / Tab   Build {} of {}     |     {} / 22 points found",talents.profile+1,talents.shrines.size()+1,talents.budget()),gold);
-            if(talents.trained(talentTree) && talentNode==talents.lessonNode(talentTree))
+            if(talentTree<8 && talents.trained(talentTree) && talentNode==talents.lessonNode(talentTree))
                 label(555,454,genesis::lessons[talentTree].tip,jade);
             filament(58,488,916,dim);
             U::GUIStyle::set_fontSize(style,18);
             label(59,507,selected.name,white);
             U::GUIStyle::set_fontSize(style,14);
-            label(59,544,selected.tip,cyan);
+            const std::string tip=selected.tip;
+            const auto split=tip.find('\n');
+            label(59,544,tip.substr(0,split),cyan);
+            if(split!=std::string::npos)label(59,573,tip.substr(split+1),cyan);
             bool owned=talents.has(talentTree,talentNode);
             bool needsElement=talentTree<5 && talentNode>=8 && talentNode<12 && arsenal.get(Weapon(talentTree)).element==Affinity::Original;
             const char* status=seeker?(owned?"Exploration bonus active":"Exploration bonus"):
+                talentTree>=12?(owned?"Always active":"General talent"):
+                talentTree>=8?(owned?"Active when you use this move":"Requires the movement skill"):
                 !talent_bound(talentTree)?"Bind this skill to activate talents":
                 needsElement?"On hotbar    /    Needs an element":
                 owned?"On hotbar    /    Active":"On hotbar    /    Unspent";
             label(555,510,status,gold);
-            label(555,544,branchFocus?"Left / Right   Select weapon":talents.hint(talentTree,talentNode),cyan);
+            if(talentTree>=8 && talentTree<=11)
+                label(555,454,std::format("First weapon hit within {:.0f}s of {}",talents.motionWindow(talentTree),talentTree==11?"a Grapple fling":genesis::treeNames[talentTree]),jade);
+            label(555,544,treeSelector.top?"Select a tree above":branchFocus?"Up   Choose tree     Down   Enter branch":talents.hint(talentTree,talentNode),cyan);
             if(!branchFocus && !feedback.empty() && feedback!=talents.hint(talentTree,talentNode))label(555,573,feedback,dim);
-            label(59,612,"D-pad   Move       A   Choose or refund",white);
-            label(555,612,"LB / RB   Tree     Up   Branch     B   Close",white);
+            label(59,612,treeSelector.top?"Left / Right   Change tree     Down   Enter":branchFocus?"Left / Right   Change branch     Down   Enter":"D-pad   Move     A   Choose or refund",white);
+            label(555,612,"LB / RB   Screens     B   Close",white);
             if(!tabShot){screenshot();tabShot=true;}
         } else if(!open){
             if((forge.enabled || (at_twillen() && talents.enabled)) && (at_twillen() || app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory)){

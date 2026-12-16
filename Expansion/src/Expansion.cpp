@@ -31,7 +31,9 @@ namespace {
 
     IL2CPP_INTERCEPT(void, SaveFileInfo, ctor, app::SaveFileInfo* self, app::String* folder,
                      app::String* name, int32_t slot, int32_t backup) {
-        const auto directory = modloader::base_path() / "SandboxSaves";
+        auto directory = modloader::base_path() / "SandboxSaves";
+        if(slot>=0 && slot<10 && std::getenv("GENESIS_SHARED_WORLD"))
+            directory=std::filesystem::weakly_canonical(modloader::base_path()).parent_path()/"Worlds"/std::to_string(slot)/"SandboxSaves";
         auto path = il2cpp::string_new(directory.wstring() + L"\\");
         next::SaveFileInfo::ctor(self, path, name, slot, backup);
         static bool checked = false;

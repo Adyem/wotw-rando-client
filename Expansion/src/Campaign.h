@@ -7,6 +7,9 @@
 #include <vector>
 
 namespace genesis {
+inline constexpr int parseReturnSlot(std::string_view value){
+    return value.size()==1 && value[0]>='0' && value[0]<='9'?value[0]-'0':-1;
+}
 inline constexpr const char* difficulties[]={"Easy","Normal","Hard"};
 inline constexpr const char* logicNames[]={"Moki","Gorlek","Kii","Unsafe"};
 inline constexpr const char* spawns[]={"MarshSpawn.Main","Random","FullyRandom","HowlsDen.Teleporter","GladesTown.Teleporter","InnerWellspring.Teleporter","MidnightBurrows.Teleporter","EastHollow.Teleporter","WoodsEntry.Teleporter","WoodsMain.Teleporter","LowerReach.Teleporter","UpperDepths.Teleporter","EastPools.Teleporter","LowerWastes.WestTP","LowerWastes.EastTP"};

@@ -35,7 +35,25 @@
     bool pickupCheck=false,standardCheck=false;
     bool legacyRewards=false,fangReward=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
-    int worldSlot=-1;
+    int worldSlot=-1,returnSlot=-1;
+    bool switchPrompt=false;
+    bool sharedWorld(){return std::getenv("GENESIS_SHARED_WORLD")!=nullptr;}
+    auto campaignRoot(){
+        auto base=std::filesystem::weakly_canonical(modloader::base_path());
+        return sharedWorld()?base.parent_path():base;
+    }
+    auto worldFolder(int slot){return campaignRoot()/"Worlds"/std::to_string(slot);}
+    bool savedAt(const std::filesystem::path& root,int slot){
+        return std::filesystem::exists(root/"SandboxSaves"/std::format("saveFile{}.uberstate",slot));
+    }
+    int freeCampaignSlot(int current){
+        for(int i=1;i<10;i++){
+            int slot=(current+i)%10;
+            if(!savedAt(campaignRoot(),slot) && !savedAt(worldFolder(slot),slot))return slot;
+        }
+        return -1;
+    }
+    bool navigatingTitle(){return worldBoot || returnSlot>=0;}
     float worldOpened=-1,transitionEnd=-1;
     genesis::SeedEditor seedEditor;
     genesis::SeedValue savedCampaign;
@@ -48,6 +66,7 @@
     namespace review {
         bool armedShot=false;
         using namespace genesis::review;
+        bool checkNewGame=false;
         bool talentCheck=false,arsenalCheck=false,sentryCheck=false;
         Weapon testWeapon=Weapon::Edge;
         int fieldsSeen=0;
@@ -84,6 +103,9 @@
             pickupCheck=requested && std::filesystem::exists(modloader::base_path()/"pickups.flag");
             worldCheck=requested && std::filesystem::exists(modloader::base_path()/"world.flag");
             worldClient=std::getenv("GENESIS_WORLD")!=nullptr;
+            if(!worldClient && !requested && std::getenv("GENESIS_HANDOFF")){
+                if(auto* value=std::getenv("GENESIS_RETURN_SLOT"))returnSlot=genesis::parseReturnSlot(value);
+            }
             if(worldClient && std::filesystem::exists(modloader::base_path()/"campaign.json")){
                 try{
                     auto data=genesis::Json::parse(std::ifstream(modloader::base_path()/"campaign.json"));
@@ -98,11 +120,11 @@
                     worldBoot=worldSlot>=0 && worldSlot<10 && campaign.difficulty>=0 && campaign.difficulty<3;
                 }catch(...){modloader::info("Genesis","Invalid campaign metadata");}
             }
-            if(requested){setupCheck=std::filesystem::exists(modloader::base_path()/"setup.flag");note("armed");}
+            if(requested){setupCheck=std::filesystem::exists(modloader::base_path()/"setup.flag");checkNewGame=!worldClient && !worldCheck && !setupCheck;note("armed");}
         }
         void title(){
             boot();
-            if(!playing() && !worldBoot) return;
+            if(!playing() && !navigatingTitle()) return;
             using namespace app::classes;
             if(Grdk::Wrapper::get_InitializedOk()){finish("cloud profile");return;}
             if(loaded) return;
@@ -111,7 +133,7 @@
             static int prior=-1;
             static float since=0;
             if(prior!=int(screen)){prior=int(screen);since=U::Time::get_unscaledTime();note(std::format("screen {}",prior));}
-            if(setupCheck && !worldCheck && screen==S::ProfileSelected && !campaignOpen && !loaded){
+            if((setupCheck || checkNewGame) && !worldCheck && screen==S::ProfileSelected && !campaignOpen && !loaded){
                 finish("unexpected stock difficulty");return;
             }
             if(screen==S::MainMenu && U::Time::get_unscaledTime()-since>1.5f){
@@ -123,7 +145,7 @@
     }
     IL2CPP_INTERCEPT(void, TitleScreenPressStartLogic, FixedUpdate,app::TitleScreenPressStartLogic* self){
         next::TitleScreenPressStartLogic::FixedUpdate(self);
-        if((!review::playing() && !worldBoot) || self->fields.IgnoreCallbacks || self->fields.m_wasPressed) return;
+        if((!review::playing() && !navigatingTitle()) || self->fields.IgnoreCallbacks || self->fields.m_wasPressed) return;
         static int frames=0;
         if(++frames==100 && app::classes::TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::PressStart)
             app::classes::TitleScreenPressStartLogic::OnStartPressedCallback(self);
@@ -131,19 +153,28 @@
     IL2CPP_INTERCEPT(void, SaveSlotsUI, EmptySaveSlotSelected,app::SaveSlotsUI* self){
         using namespace app::classes;
         if(campaignOpen)return;
-        if(worldClient){
-            if(worldOpened>=0)next::SaveSlotsUI::EmptySaveSlotSelected(self);
+        if(worldClient && worldOpened>=0){
+            next::SaveSlotsUI::EmptySaveSlotSelected(self);
             return;
         }
         auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
+        if(worldClient && (!sharedWorld() || (slot && savedAt(campaignRoot(),slot->fields.SaveSlotIndex)))){
+            if(worldBoot || !enabled || !slot || SaveSlotUI::get_HasSave(slot) ||
+               Grdk::Wrapper::get_InitializedOk() || SaveSlotsUI::get_IsCopying(self))return;
+            setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;
+            switchPrompt=campaignOpen=campaignFresh=true;
+            campaignHint.clear();
+            return;
+        }
         if(!enabled || Grdk::Wrapper::get_InitializedOk() || !slot || SaveSlotUI::get_HasSave(slot) ||
-           SaveSlotsUI::get_IsCopying(self) || (review::requested && !setupCheck))
+           SaveSlotsUI::get_IsCopying(self))
             return next::SaveSlotsUI::EmptySaveSlotSelected(self);
         browser={};seedEditor={};campaign={};campaign.seed=roll_seed();confirmed=false;
         setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;campaignOpen=true;campaignFresh=true;
         if(setupCheck && review::playing())review::loaded=true;
         campaignHint.clear();
-        auto folder=modloader::base_path()/"Worlds"/std::to_string(campaignSlot);
+        auto folder=worldFolder(campaignSlot);
+        if(sharedWorld())campaign.shuffle=true;
         resumeWorld=std::filesystem::exists(folder/"SandboxSaves"/std::format("saveFile{}.uberstate",campaignSlot));
         if(resumeWorld){
             campaign.row=7;campaign.shuffle=true;
@@ -163,6 +194,22 @@
         next::SaveSlotsUI::CancelDifficultyScreen(self);
     }
     IL2CPP_INTERCEPT(void, SaveSlotsUI, UsedSaveSlotSelected,app::SaveSlotsUI* self){
+        if(sharedWorld()){
+            auto* slot=app::classes::SaveSlotsUI::get_CurrentSaveSlot(self);
+            if(!slot)return;
+            int id=slot->fields.SaveSlotIndex;
+            if(id<0 || id>=10)return;
+            if(id!=worldSlot){
+                try{
+                    auto folder=worldFolder(id);
+                    auto data=genesis::Json::parse(std::ifstream(folder/"campaign.json"));
+                    if(data.at("slot").get<int>()!=id || !genesis::applyWorldSettings(modloader::base_path(),folder))return;
+                    fangReward=data.value("rewardVersion",1)>=3;
+                    legacyRewards=data.value("rewardVersion",1)==1;
+                    worldSlot=id;
+                }catch(...){modloader::info("Genesis","Unable to read selected campaign");return;}
+            }
+        }
         campaignSlot=-1;confirmed=false;
         next::SaveSlotsUI::UsedSaveSlotSelected(self);
     }
@@ -174,7 +221,7 @@
     IL2CPP_INTERCEPT(void, SaveSlotsUI, FixedUpdate,app::SaveSlotsUI* self){
         if(campaignOpen)return;
         using namespace app::classes;
-        const bool local=enabled && !worldClient && (!review::requested || setupCheck) &&
+        const bool local=enabled && !navigatingTitle() && worldOpened<0 &&
             self->fields.Active && !Grdk::Wrapper::get_InitializedOk() &&
             TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::SaveSlots &&
             !SaveSlotsUI::get_IsCopying(self) && !SaveSlotsUI::get_PromptIsOpen(self);
@@ -195,7 +242,7 @@
             next::SaveSlotsUI::FixedUpdate(self);
         };
         static bool press=false;
-        if(press){
+        if(press && review::playing()){
             press=false;
             auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
             auto* select=Core::Input::GetCommand(app::Input_Command__Enum::MenuSelect);
@@ -220,18 +267,25 @@
                 return;
             }
         }
-        if((!review::playing() && !worldBoot) || review::loaded || !self->fields.Active || self->fields.m_isLockedDownloadingSaves ||
+        if((!review::playing() && !navigatingTitle()) || review::loaded || !self->fields.Active || self->fields.m_isLockedDownloadingSaves ||
             Grdk::Wrapper::get_InitializedOk() || TitleScreenManager::get_CurrentScreen()!=app::TitleScreenManager_Screen__Enum::SaveSlots ||
             SaveSlotsUI::get_PromptIsOpen(self) || SaveSlotsUI::get_SelectingDifficulty(self) || SaveSlotsUI::get_IsCopying(self)) return;
         auto* slot=SaveSlotsUI::get_CurrentSaveSlot(self);
-        int target=worldBoot?worldSlot:((setupCheck||worldCheck)?1:0);
+        int target=returnSlot>=0?returnSlot:worldBoot?worldSlot:((setupCheck||worldCheck||review::checkNewGame)?1:0);
         if(slot && slot->fields.SaveSlotIndex!=target){
             SaveSlotsUI::SetCurrentItemAndScrollNow(self,target);
             return;
         }
-        if(!slot || !SaveSlotUI::get_IsReady(slot) || (!worldBoot && SaveSlotUI::get_HasSave(slot)==(setupCheck||worldCheck))) return;
+        if(!slot || !SaveSlotUI::get_IsReady(slot) || (!navigatingTitle() && SaveSlotUI::get_HasSave(slot)==(setupCheck||worldCheck||review::checkNewGame))) return;
         static int frames=0;
         if(++frames<45) return;
+        if(review::checkNewGame)frames=44;
+        if(returnSlot>=0){
+            // A standard save hidden in the other runtime must never be treated as an empty slot.
+            returnSlot=-1;
+            if(!SaveSlotUI::get_HasSave(slot))SaveSlotsUI::EmptySaveSlotSelected(self);
+            return;
+        }
         if(worldBoot){
             if(worldCheck){
                 if(!std::filesystem::exists(modloader::base_path()/"ready.flag"))
@@ -251,11 +305,11 @@
             }
             return;
         }
-        if(setupCheck || worldCheck){
+        if(setupCheck || worldCheck || review::checkNewGame){
             if(!std::filesystem::exists(modloader::base_path()/"ready.flag"))
                 std::ofstream(modloader::base_path()/"ready.flag")<<"empty slot";
             if(!std::filesystem::exists(modloader::base_path()/"record.flag"))return;
-            if(setupCheck && !worldCheck){
+            if((setupCheck || review::checkNewGame) && !worldCheck){
                 // Exercise the real slot selection from the input command, including any inlined calls.
                 static int attempts=0;
                 if(++attempts>90){review::finish("menu select failed");return;}
@@ -277,7 +331,7 @@
         review::loaded=true;
         review::note("loading isolated slot");
         SaveSlotsUI::UsedSaveSlotSelected(self);
-        std::ofstream(modloader::base_path()/"continue.flag")<<"slot confirmed";
+        std::ofstream(modloader::base_path()/"resume-prompt.flag")<<"slot confirmed";
     }
     void dispatch_world(){
         using namespace app::classes;

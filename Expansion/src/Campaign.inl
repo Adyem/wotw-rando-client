@@ -1,5 +1,27 @@
     genesis::Generator generator;
     bool launchingWorld=false;
+    int sourceToken=0;
+    float sourceRequested=0;
+    bool queueWorld(int slot){
+        try{
+            auto base=modloader::base_path(),folder=worldFolder(slot);
+            if(slot<0 || slot>9 || savedAt(folder,slot) || savedAt(campaignRoot(),slot) ||
+                !std::filesystem::is_regular_file(folder/"world.wotwr"))return false;
+            const auto token=int(roll_seed())+1;
+            auto write=[&](const char* name,const std::string& value){
+                auto path=base/name,temp=path;temp+=".tmp";
+                std::ofstream out(temp,std::ios::binary);
+                out<<value;out.close();
+                if(!out)throw std::runtime_error("Unable to stage seed");
+                std::filesystem::rename(temp,path);
+            };
+            write(".newgameseedsource","file:"+(folder/"world.wotwr").string());
+            write("source-request.txt",std::to_string(token));
+            sourceToken=token;sourceRequested=U::Time::get_unscaledTime();
+            campaignHint="Loading the new seed...";
+            return true;
+        }catch(...){return false;}
+    }
     void request_world(int slot){
         bool test=setupCheck && review::playing() && std::filesystem::exists(modloader::base_path()/"generate.flag");
         if(!test && !std::getenv("GENESIS_HANDOFF")){campaignHint="Use Practice.cmd to launch this world.";return;}
@@ -27,6 +49,27 @@
             }
             return;
         }
+        if(sourceToken){
+            int response=0;
+            std::ifstream(modloader::base_path()/"source-ready.txt")>>response;
+            if(response!=sourceToken){
+                if(U::Time::get_unscaledTime()-sourceRequested<12)return;
+                sourceToken=0;campaignHint="No seed confirmation. Try Start again.";return;
+            }
+            sourceToken=0;
+            if(!setupUI || !il2cpp::unity::is_valid(setupUI) || !setupUI->fields.Active)return;
+            auto* slot=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
+            if(!slot || slot->fields.SaveSlotIndex!=campaignSlot || SaveSlotUI::get_HasSave(slot) ||
+                savedAt(worldFolder(campaignSlot),campaignSlot) || savedAt(campaignRoot(),campaignSlot) ||
+                !genesis::applyWorldSettings(modloader::base_path(),worldFolder(campaignSlot))){
+                campaignHint="Slot or settings changed. Return to slots.";return;
+            }
+            worldSlot=campaignSlot;fangReward=true;legacyRewards=false;
+            campaignOpen=false;confirmed=true;worldOpened=U::Time::get_unscaledTime();
+            modloader::info("Genesis",std::format("Live seed confirmed for slot {}",worldSlot));
+            SaveSlotsUI::EmptySaveSlotSelected(setupUI);
+            return;
+        }
         if(generator.process){
             auto status=generator.poll();
             if(status.empty())return;
@@ -35,15 +78,53 @@
             genesis::Json info={{"rewardVersion",3},{"slot",campaignSlot},{"seed",genesis::savedSeed(c)},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
             std::ofstream meta(path);meta<<info.dump(2);meta.close();
             if(!meta){campaignHint="Could not save campaign.";return;}
-            request_world(campaignSlot);return;
+            if(sharedWorld()){
+                if(!queueWorld(campaignSlot))campaignHint="Could not load seed. Check slot.";
+            }else request_world(campaignSlot);
+            return;
         }
         float now=U::Time::get_unscaledTime();
-        auto close=[&](){campaignOpen=false;previous=pending=0;suppressUntil=now+.25f;};
+        auto close=[&](){switchPrompt=campaignOpen=false;previous=pending=0;suppressUntil=now+.25f;};
         if(!setupUI || !il2cpp::unity::is_valid(setupUI) || !setupUI->fields.Active ||
            TitleScreenManager::get_CurrentScreen()!=app::TitleScreenManager_Screen__Enum::SaveSlots){
             close();campaignSlot=-1;return;
         }
         unsigned k=pending;pending=0;
+        if(switchPrompt){
+            if(k&Back){close();campaignSlot=worldSlot;return;}
+            if(!(k&Accept) || launchingWorld)return;
+            if(!std::getenv("GENESIS_HANDOFF") || review::requested){
+                campaignHint="Reopen Launch.cmd to change campaigns.";return;
+            }
+            if(campaignSlot<0 || campaignSlot>9){campaignHint="Unavailable slot.";return;}
+            std::ofstream out(modloader::base_path()/"next-world.txt");
+            out<<"return:"<<campaignSlot;out.close();
+            if(!out){campaignHint="Could not request restart.";return;}
+            launchingWorld=true;
+            campaignHint="Returning to your campaigns...";
+            U::Application::Quit_2();
+            return;
+        }
+        // Copied-save trials exercise the same empty-slot menu first, then back out.
+        if(review::checkNewGame && review::playing()){
+            static float opened=now;
+            static bool captured=false;
+            if(U::Input::GetKeyDown_1(Key::Escape) || std::filesystem::exists(modloader::base_path()/"stop.flag")){
+                review::finish("stopped");return;
+            }
+            if(campaignSlot!=1 || resumeWorld || SaveSlotsUI::get_SelectingDifficulty(setupUI)){
+                review::finish("unexpected new game route");return;
+            }
+            if(now-opened<.6f)return;
+            if(!captured){
+                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"NewGame.png").wstring()));
+                captured=true;
+            }
+            if(now-opened<1.6f)return;
+            review::note("new game options verified, returning to copied save");
+            review::checkNewGame=false;
+            k=Back;
+        }
         if(setupCheck && review::playing()){
             static float start=now;
             static int step=0;
@@ -151,7 +232,19 @@
             return;
         }
         if(resumeWorld){
-            if(k&Accept)request_world(campaignSlot);
+            if(k&(Up|Down))c.row=c.row==7?6:7;
+            if(k&Accept){
+                if(c.row==7){request_world(campaignSlot);return;}
+                int target=freeCampaignSlot(campaignSlot);
+                if(target<0){campaignHint="All save slots are occupied.";return;}
+                SaveSlotsUI::SetCurrentItemAndScrollNow(setupUI,target);
+                auto* selected=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
+                if(!selected || selected->fields.SaveSlotIndex!=target || SaveSlotUI::get_HasSave(selected)){
+                    campaignHint="Please select an empty save slot.";return;
+                }
+                campaignOpen=false;
+                SaveSlotsUI::EmptySaveSlotSelected(setupUI);
+            }
             return;
         }
         if(k)campaignHint.clear();
@@ -165,7 +258,7 @@
                 auto* slot=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
                 if(!slot || slot->fields.SaveSlotIndex!=campaignSlot || SaveSlotUI::get_HasSave(slot))return;
                 if(c.shuffle){
-                    auto folder=modloader::base_path()/"Worlds"/std::to_string(campaignSlot);
+                    auto folder=worldFolder(campaignSlot);
                     if(std::filesystem::exists(folder/"SandboxSaves"/std::format("saveFile{}.uberstate",campaignSlot))){
                         request_world(campaignSlot);return;
                     }
@@ -174,6 +267,7 @@
                     }catch(...){campaignHint="Could not stage generated world.";}
                     return;
                 }
+                if(sharedWorld()){switchPrompt=true;campaignHint="Standard games use the main save list.";return;}
                 auto* sequence=U::GameObject::Find(il2cpp::string_new("startGameSequence"));
                 auto* action=sequence?il2cpp::unity::get_component<app::ActionSequence>(sequence,types::ActionSequence::get_class()):nullptr;
                 if(!action){campaignHint="Start sequence unavailable. Please retry.";return;}

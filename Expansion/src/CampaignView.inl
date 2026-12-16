@@ -10,11 +10,18 @@
         auto& c=campaign;
         U::GUIStyle::set_fontSize(style,15);
         U::GUIStyle::set_fontSize(style,18);
-        label(83,46,resumeWorld?"Continue your journey":"Begin a new journey",white);
+        label(83,46,switchPrompt?"Switch campaigns":resumeWorld?"Continue your journey":"Begin a new journey",white);
         U::GUIStyle::set_fontSize(style,15);
         label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
         filament(65,91,900,cyan);leaf(515,91,cyan,.9f);
-        if(seedEditor.open){
+        if(switchPrompt){
+            label(83,159,"This seed uses a separate save list.",gold);
+            label(83,212,"Restart Ori to check the selected slot.",white);
+            label(83,250,"Existing campaigns stay in their own slots.",dim);
+            label(83,314,"Empty slots open New Game setup.",cyan);
+            label(83,426,campaignHint,gold);
+            label(83,591,"A   Restart and check slot       B   Stay here",white);
+        }else if(seedEditor.open){
             auto& e=seedEditor;
             if(auto* ev=U::Event::get_current();ev && U::Event::get_type(ev)==app::EventType__Enum::KeyDown){
                 auto ch=U::Event::get_character(ev);
@@ -121,11 +128,11 @@
         }else{
             const char* names[]={"Difficulty","Randomizer","Talent trees","Elemental weapons","Seed","Roll new seed","Randomizer options","Start game"};
             for(int i=0;i<8;i++){
-                if(resumeWorld && (i==5 || i==6))continue;
+                if(resumeWorld && i==5)continue;
                 float y=115+i*54;
                 bool focus=c.row==i,off=i>=4 && i<=6 && !c.shuffle;
                 if(focus)selection(65,y,473,46);
-                label(83,y+10,resumeWorld && i==7?"Resume world":names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
+                label(83,y+10,resumeWorld && i==6?"New game in another slot":resumeWorld && i==7?"Resume world":names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
                 if(off)continue;
                 if(i==4){
                     if(!c.textSeed.empty()){
@@ -145,13 +152,13 @@
             label(600,184,c.talents?"22 shard pickups grant talent points.":"Classic Spirit Shards and slots.",white);
             if(c.talents)label(600,219,"Seeker earns separate exploration points.",dim);
             label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
-            label(600,353,resumeWorld?"Saved randomizer world":c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
-            label(600,417,resumeWorld?"Resume restarts Ori with your saved seed.":c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
+            label(600,353,resumeWorld?"This slot holds a randomized save.":c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
+            label(600,417,resumeWorld?"New game keeps this save intact.":sharedWorld()?(c.shuffle?"Start loads the seed here.":"Standard games restart Ori."):c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
             if(!c.textSeed.empty() && c.shuffle && campaignHint.empty()){
                 label(600,467,c.textSeed.substr(0,16),white);
                 if(c.textSeed.size()>16)label(600,492,c.textSeed.substr(16),white);
             }else label(600,467,campaignHint,dim);
-            label(65,591,resumeWorld?"A   Resume world":c.editing?"Left / right   Digit       Up / down   Value":"D-pad   Choose        A   Select",cyan);
+            label(65,591,resumeWorld?"Up / down   Choose        A   Select":c.editing?"Left / right   Digit       Up / down   Value":"D-pad   Choose        A   Select",cyan);
             label(605,591,c.editing?"Number keys   Type       A   Done":c.row==4?"RB / E   Text seed      B   Back":"B   Back        Enter   Select",dim);
         }
         filament(65,561,900,cyan);leaf(515,561,cyan,.72f);

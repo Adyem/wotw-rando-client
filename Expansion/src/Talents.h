@@ -7,60 +7,134 @@
 #include <cstdint>
 namespace genesis {
 struct Talent { const char* name; const char* tip; };
-inline constexpr const char* treeNames[]={"Spirit Edge","Spike","Sentry","Spirit Smash","Spirit Arc","Regenerate","Launch","Seeker"};
+inline constexpr const char* treeNames[]={"Spirit Edge","Spike","Sentry","Spirit Smash","Spirit Arc","Regenerate","Launch","Seeker","Double Jump","Bash","Dash","Grapple","Offense","General Utility","General Movement"};
 // Each weapon has its own four triggers. The response is defined alongside
 // the description so the controller UI and combat use the same thresholds.
 struct Contact {float gap=100,range=0; bool air=false,charged=false,marked=false,elemental=false;};
 struct Response {float power=1,force=1,stun=0,life=0,energy=0;};
 inline constexpr Talent comfort[]={
-    {"Steady Hand","Hits hold enemies for 0.06s longer."},{"Resilience","Take 4% less damage while equipped."},
+    {"Steady Hand","Each hit adds 0.06s of stun."},{"Firm Grip","Hits with this weapon add 15% knockback."},
     {"Energy Harvest","Recover 0.04 energy per hit."},{"Life Harvest","Restore 0.2 life per hit."}
 };
 inline constexpr Talent identity[][4]={
-    {{"Follow Through","+15% damage on hits within 0.55s."},{"Rising Cut","Air strikes hold foes 0.2s longer."},{"Inside Guard","Hits within 2m restore 0.5 life."},{"Crosscut","Quick follow-ups refund 0.12 energy."}},
-    {{"Impale","Charged spikes gain 25% damage."},{"Pinning Point","Stun distant foes for 0.25s longer."},{"Risky Throw","Hits within 4m restore 0.3 energy."},{"Sky Lance","Air throws gain 40% knockback."}},
-    {{"Crossfire","+20% damage if Ori is within 5m."},{"Suppress","Rapid hits add 0.08s of stun."},{"Watchtower","Distant hits return 0.08 energy."},{"Relay","Shots while Ori is airborne heal 0.25."}},
-    {{"Fracture","Heavy hits add 0.2s of stagger."},{"Aftershock","After 1s between hits gain 20% damage."},{"Earthbound","Ground hits restore 0.5 life."},{"Launchpad","Air hits gain 60% knockback."}},
-    {{"Quickshot","Hits within 0.6s refund 0.1 energy."},{"Draw Weight","Charged shots gain 25% damage."},{"Long Sight","Hits beyond 7m gain 15% damage."},{"Wingclip","Air shots stun for 0.15s longer."}}
+    {{"Follow Through","Hit again within 0.55s to deal 15% more damage."},{"Rising Cut","Hits while Ori is airborne add 0.2s of stun."},{"Inside Guard","Hits within 2m restore 0.5 life."},{"Crosscut","Hits within 0.55s of the last hit\nrestore 0.12 energy."}},
+    {{"Impale","Charged spikes gain 25% damage."},{"Pinning Point","Hits beyond 4m add 0.25s of stun."},{"Risky Throw","Hits within 4m restore 0.3 energy."},{"Sky Lance","Hits while Ori is airborne add 40% knockback."}},
+    {{"Crossfire","Shots deal 20% more damage when Ori\nis within 5m of the enemy."},{"Suppress","Hits within 0.65s of the last hit\nadd 0.08s of stun."},{"Watchtower","Hits beyond 5m restore 0.08 energy."},{"Relay","Hits while Ori is airborne restore 0.25 life."}},
+    {{"Fracture","Each hammer hit adds 0.2s of stun."},{"Aftershock","Wait at least 1s between hammer hits\nto deal 20% more damage."},{"Earthbound","Ground hits restore 0.5 life."},{"Launchpad","Air hits gain 60% knockback."}},
+    {{"Quickshot","Hit again within 0.6s to restore 0.1 energy."},{"Draw Weight","Charged shots gain 25% damage."},{"Long Sight","Hits beyond 7m gain 15% damage."},{"Wingclip","Hits while Ori is airborne add 0.15s of stun."}}
 };
 inline constexpr Talent affinityNodes[]={
     {"Lingering Element","Extends elemental effects while equipped."},{"Catalyst","Elemental hits restore 0.1 energy."},
-    {"Resonance","Elemental hits extend stun by 0.12s."},{"Overflow","Elemental hits heal 0.4 at full energy."}
+    {"Resonance","Elemental hits extend stun by 0.12s."},{"Overflow","At full energy, elemental hits restore 0.4 life."}
 };
 inline constexpr Talent patterns[][3]={
-    {{"Open Guard","Add 0.2s stun but lose 15% damage."},{"Measured Cuts","Hit at 0.22-0.38s for +45%, else -10%."},{"Sky Dance","Air hits heal 1. Ground hits lose 15%."}},
-    {{"Safe Distance","Pin for 0.4s more. Lose 15% damage."},{"Point Blank","+55% within 3m, -15% beyond."},{"Skewer","Charged hits refund 0.6. Others lose 20%."}},
-    {{"Perimeter","Double knockback. Lose 20% damage."},{"Side by Side","+45% within 4m, -20% beyond."},{"Battery","Return 0.2 energy. Lose 25% damage."}},
-    {{"Soft Landing","Restore 1.5 life but lose 20% damage."},{"Full Commitment","Charged slams gain 60%, others lose 15%."},{"Fault Line","Wait 1.2s to double stagger force, else -15%."}},
-    {{"Rapid Volley","Refund 0.2 per arrow. Lose 18% damage."},{"Needle Eye","+55% charged beyond 6m, else -10%."},{"Skirmisher","Air shots gain 35%. Ground shots lose 15%."}}
+    {{"Open Guard","Hits add 0.2s of stun but deal 15% less damage."},{"Measured Cuts","Hits spaced 0.22 to 0.38s apart deal 45% more\ndamage. All other hits deal 10% less damage."},{"Sky Dance","Air hits restore 1 life.\nGround hits deal 15% less damage."}},
+    {{"Safe Distance","Hits add 0.4s of stun but deal 15% less damage."},{"Point Blank","Hits within 3m deal 55% more damage.\nHits beyond 3m deal 15% less damage."},{"Skewer","Charged hits restore 0.6 energy.\nUncharged hits deal 20% less damage."}},
+    {{"Perimeter","Shots double knockback but deal 20% less damage."},{"Side by Side","Shots deal 45% more damage within 4m of Ori\nand 20% less damage beyond 4m."},{"Battery","Each hit restores 0.2 energy\nbut deals 25% less damage."}},
+    {{"Soft Landing","Each hit restores 1.5 life\nbut deals 20% less damage."},{"Full Commitment","Charged slams deal 60% more damage.\nUncharged slams deal 15% less damage."},{"Fault Line","Wait at least 1.2s between hits to double\nknockback. Faster hits deal 15% less damage."}},
+    {{"Rapid Volley","Arrow hits restore 0.2 energy\nbut deal 18% less damage."},{"Needle Eye","Charged shots beyond 6m deal 55% more damage.\nAll other shots deal 10% less damage."},{"Skirmisher","Air shots deal 35% more damage.\nGround shots deal 15% less damage."}}
 };
 inline constexpr Talent recovery[]={
-    {"Warmth","Restore one life on release."},{"Shelter","Take 4% less damage while equipped."},
-    {"Reservoir","Restore 0.15 energy on release."},{"Mending","Gain 10% more healing."},
-    {"Last Light","Gain 40% healing below 30% health."},{"Resilience","Take 15% less damage during the aura."},
+    {"Warmth","Restore one life on release."},{"Shelter","Take 4% less damage while this skill\nis on your hotbar."},
+    {"Reservoir","Restore 0.15 energy on release."},{"Mending","Regenerate restores 10% more life."},
+    {"Last Light","While below 30% of maximum life,\nRegenerate restores 40% more life."},{"Protective Aura","Take 15% less damage while\na Regenerate aura is active."},
     {"Lifepact","Trade 0.25 energy for 3 extra life on release."},{"Overflow","At full life, release grants 0.5 energy."},
-    {"Kindling","Fire restores 20% more life."},{"Permafrost","Frost absorbs another 5% of maximum life."},
-    {"Conductor","Lightning hits grant another 0.1 energy."},{"Sunbeam","Fully charged Radiant heals 5% more max life."},
-    {"Second Wind","Release restores 1 energy but halves healing."},{"Sanctuary","Trade half of energy gain for 25% more healing."},
-    {"Afterglow","A completed aura restores 5% of maximum life."}
+    {"Kindling","Fire restores 20% more life."},{"Permafrost","Frost shields Ori for 15% of maximum life\ninstead of 10%."},
+    {"Conductor","Hits that trigger the Lightning aura restore\n0.3 energy instead of 0.2."},{"Sunbeam","Charge Radiant for 4s to restore an extra\n5% of maximum life."},
+    {"Second Wind","Gain 1 energy on release.\nRegenerate restores half as much life."},{"Sanctuary","Regenerate restores 25% more life\nbut grants half as much energy."},
+    {"Afterglow","When a Regenerate aura ends naturally,\nrestore 5% of maximum life."}
 };
-inline constexpr const char* groups[]={"Weapons","Utility","Movement","Seeker"};
-inline constexpr int group(int tree){return tree<5?0:tree-4;}
+inline constexpr const char* groups[]={"Offense","Utility","Movement","Seeker"};
+inline constexpr int group(int tree){return tree<5||tree==12?0:tree==13?1:tree>=8?2:tree-4;}
 inline constexpr Talent launch[]={
-    {"Quick Start","Reduce Launch cooldown by 10%."},{"Soft Landing","Reduce incoming damage for 1s by 15%."},
+    {"Quick Start","Reduce Launch cooldown by 10%."},{"Soft Landing","Take 15% less damage for 1s after Launch."},
     {"Updraft","Gain 0.1 energy when launching up."},{"Breeze","Recover 0.3 life per launch."},
-    {"Dive","Downward launch empowers your next hit."},{"High Ground","Upward launch empowers your next hit."},
-    {"Slipstream","Next hit within 2s restores 0.2 energy."},{"Tailwind","Launch adds 0.6s to active Storm Tempo."},
-    {"Charged Wake","Next elemental hit gains 12% damage."},{"Momentum","Next elemental hit adds 0.15s stun."},
-    {"Flow","Next elemental hit grants 0.15 energy."},{"Air Current","Next elemental hit adds 50% knockback."},
-    {"Escape","Take 35% less for 2s. Next hit loses 20%."},{"Re-entry","Hit within 0.7s for +50%, then -15%."},
-    {"Gale","Next hit doubles knockback but loses 15%."}
+    {"Dive","Launch downward to deal 20% more damage\non your first hit within 2s."},{"High Ground","Launch upward to deal 20% more damage\non your first hit within 2s."},
+    {"Slipstream","Your first hit within 2s of Launch\nrestores 0.2 energy."},{"Tailwind","Launch extends active Storm Tempo by 0.6s."},
+    {"Charged Wake","If your first hit within 2s of Launch is elemental,\nit deals 12% more damage."},{"Momentum","If your first hit within 2s of Launch is elemental,\nit adds 0.15s of stun."},
+    {"Flow","If your first hit within 2s of Launch is elemental,\nit restores 0.15 energy."},{"Air Current","If your first hit within 2s of Launch is elemental,\nit adds 50% knockback."},
+    {"Escape","Take 35% less damage for 2s after Launch.\nYour first hit in those 2s deals 20% less damage."},{"Re-entry","Your first hit after Launch deals 50% more damage\nwithin 0.7s or 15% less damage after 0.7s up to 2s."},
+    {"Gale","Your first hit within 2s of Launch deals 15%\nless damage and doubles knockback."}
 };
 inline constexpr Talent seeker[]={
-    {"Map Sense","Reveal map terrain a little farther away."},{"Hazard Sense","Reduce spikes and lava damage by 15%."},
-    {"Prospector","New ore finds restore one energy."},{"Treasure Chain","Find two ores in 90s for 50 Spirit Light."}
+    {"Map Sense","Reveal terrain 3m farther up, down, left\nand right as Ori explores."},{"Magnet","Double the distance from which Ori attracts\nnearby pickups."},
+    {"Prospector","Each new Gorlek Ore pickup restores 1 energy."},{"Treasure Chain","Find Gorlek Ore within 90s of the last pickup\nto gain 50 Spirit Light."}
+};
+// Seeker stays at index 7 in existing saves and in the merchant inventory.
+inline constexpr int branchOrder[]={12,0,4,3,1,2,13,5,14,8,10,9,11,6,7};
+inline constexpr int adjacentBranch(int tree,int dir){
+    for(int i=0;i<15;i++)if(branchOrder[i]==tree)return branchOrder[(i+15+dir)%15];
+    return 0;
+}
+struct TreeSelector {
+    std::array<int,4> last{12,13,14,7};
+    bool top=false;
+    int move(int tree,int dir){
+        const int section=group(tree);
+        last[section]=tree;
+        if(top)return last[(section+4+dir)%4];
+        int next=tree;
+        do{next=adjacentBranch(next,dir);}while(group(next)!=section);
+        return last[section]=next;
+    }
+};
+inline constexpr Talent motionBase[]={
+    {"Shelter","Take 10% less damage for 1s after this move."},
+    {"Breathing Room","Extend this move's first-hit window\nfrom 2s to 3s."},
+    {"Gather Light","Your first weapon hit after this move\nrestores 0.15 energy."},
+    {"Renewal","Your first weapon hit after this move\nrestores 0.5 life."}
+};
+inline constexpr Talent motionSkill[][4]={
+    {{"Lighter Step","Increase Double Jump strength by 10%."},{"High Cut","An airborne first hit deals 20% more damage."},{"Featherfall","A grounded first hit restores 1 life."},{"Lift","An airborne first hit adds 0.2s of stun."}},
+    {{"Rebound","Increase Ori's speed out of Bash by 10%."},{"Backlash","Your first hit adds 60% knockback."},{"Reversal","A first hit within 3m deals 25% more damage."},{"Counter","A first hit within 0.7s adds 0.3s of stun."}},
+    {{"Long Stride","Increase Dash travel distance by 10%."},{"Ambush","A first hit within 0.6s deals 25% more damage."},{"Skid","A grounded first hit adds 0.2s of stun."},{"Break Away","A first hit beyond 4m restores 0.3 energy."}},
+    {{"Slingshot","Increase maximum Grapple fling speed by 10%."},{"Far Reach","A first hit beyond 5m deals 25% more damage."},{"Tension","A first hit within 5m adds 0.25s of stun."},{"Harvest","An airborne first hit restores 0.25 energy."}}
+};
+inline constexpr Talent motionFinish[]={
+    {"Spark","If your first hit is elemental, it deals\n12% more damage."},
+    {"Ripple","If your first hit is elemental, it adds\n0.15s of stun."},
+    {"Surge","If your first hit is elemental, it adds\n40% knockback."},
+    {"Current","If your first hit is elemental, it restores\n0.2 energy."},
+    {"Quick Return","Your first hit deals 40% more damage within\n0.8s or 15% less damage afterward."},
+    {"Safe Passage","Take 25% less damage for 1s after this move.\nYour first hit deals 15% less damage."},
+    {"Lifeline","Your first hit restores 2 life\nbut deals 20% less damage."}
+};
+inline constexpr Talent general[][15]={
+    {
+        {"Focus","Weapon hits deal 5% more damage."},{"Impact","Weapon hits add 10% knockback."},
+        {"Disrupt","Weapon hits add 0.04s of stun."},{"Reach","Hits beyond 5m deal 8% more damage."},
+        {"Duelist","Hits within 3m deal 12% more damage."},{"Volley","Hit again with the same weapon within 0.5s\nto deal 10% more damage."},
+        {"Heavy Draw","Charged hits deal 12% more damage."},{"Hunter","Hits on marked enemies deal 12% more damage."},
+        {"Wild Spark","Elemental hits deal 8% more damage."},{"Pure Force","Non-elemental hits deal 10% more damage."},
+        {"Full Power","At full energy, hits deal 10% more damage."},{"Pressure","Charged hits add 0.2s of stun."},
+        {"Glass Edge","Deal 25% more weapon damage\nbut take 15% more damage."},
+        {"Precision","Charged hits deal 35% more damage.\nUncharged hits deal 10% less damage."},
+        {"Brute Force","Double weapon knockback\nbut deal 10% less weapon damage."}
+    },{
+        {"Gather","Increase pickup attraction distance by 25%."},{"Reserve","Each weapon hit restores 0.03 energy."},
+        {"Mend","Each weapon hit restores 0.1 life."},{"Resilience","Take 15% less damage from all sources."},
+        {"Overflow","At full energy, hits restore 0.3 life."},{"Quiet Mind","Non-elemental hits restore 0.08 energy."},
+        {"Patience","Wait at least 1s between hits with the same\nweapon to restore 0.15 energy on hit."},{"Close Care","Hits within 3m restore 0.25 life."},
+        {"Conversion","Elemental hits restore 0.06 energy."},{"Respite","Charged hits restore 0.5 life."},
+        {"Reclaim","Hits on marked enemies restore 0.1 energy."},{"Distant Light","Hits beyond 6m restore 0.3 life."},
+        {"Deep Well","Each hit restores 0.2 energy\nbut deals 12% less damage."},
+        {"Sustain","Each hit restores 0.8 life\nbut deals 15% less damage."},
+        {"Haven","Take 15% less damage\nbut deal 10% less weapon damage."}
+    },{
+        {"Airstep","Airborne hits deal 6% more damage."},{"Sure Footing","Grounded hits add 0.08s of stun."},
+        {"Drift","Airborne hits add 20% knockback."},{"Rooted","Grounded hits restore 0.04 energy."},
+        {"Lift","Airborne hits restore 0.2 life."},{"Stride","Grounded hits deal 8% more damage."},
+        {"Pursuit","Airborne hits within 3m deal 12% more damage."},{"Kite","Airborne hits beyond 5m restore 0.1 energy."},
+        {"Updraft","Airborne elemental hits add 0.16s of stun."},{"Conduit","Grounded elemental hits restore 0.1 energy."},
+        {"Dive","Airborne charged hits deal 15% more damage."},{"Anchor","Grounded charged hits add 50% knockback."},
+        {"Skybound","Airborne hits deal 25% more damage.\nGrounded hits deal 15% less damage."},
+        {"Steadfast","Grounded hits deal 25% more damage.\nAirborne hits deal 15% less damage."},
+        {"Wind Rider","Airborne hits restore 0.3 energy\nbut deal 10% less damage."}
+    }
 };
 inline Talent node(int tree,int i){
+    if(tree>=12)return general[tree-12][i];
+    if(tree>=8)return i<4?motionBase[i]:i<8?motionSkill[tree-8][i-4]:motionFinish[i-8];
     if(tree==7)return seeker[i];
     if(tree==6)return launch[i];
     if(tree==5)return recovery[i];
@@ -70,17 +144,17 @@ inline Talent node(int tree,int i){
     return patterns[tree][i-12];
 }
 inline constexpr Talent lessons[]={
-    {"Follow Through","Rapid Edge strikes return 0.1 energy."},
+    {"Follow Through","Hit again within 0.55s to gain 0.1 energy."},
     {"Impale","Charged spikes gain 50% knockback."},
-    {"Crossfire","Nearby Sentry shots restore 0.2 life."},
+    {"Crossfire","Hits within 5m of Ori restore 0.2 life."},
     {"Fracture","Hammer impacts return 0.12 energy."},
-    {"Quickshot","Rapid arrows stun for 0.08s longer."},
-    {"Last Light","Low-life casts also return 0.5 energy."},
-    {"Dive","Diving strikes also restore 1 life."},
-    {"Prospector","Ore finds also restore 2 life."}
+    {"Quickshot","Hit again within 0.6s to add 0.08s of stun."},
+    {"Last Light","Release below 30% life to gain 0.5 energy."},
+    {"Dive","First hit within 2s of a dive restores 1 life."},
+    {"Prospector","Each new Gorlek Ore pickup restores 2 life."}
 };
 struct Talents {
-    static constexpr int trees=7, choices=15, limit=5;
+    static constexpr int trees=14, choices=15, limit=5;
     bool enabled=false;
     std::array<unsigned,trees+1> selected{};
     std::set<std::string> shrines,discoveries;
@@ -94,17 +168,19 @@ struct Talents {
         if(shrines.empty())return false;
         int target=(profile+1)%int(shrines.size()+1);
         for(int i=0;i<trees;i++){
-            builds[profile][i]=selected[i];
-            selected[i]=builds[target][i];
+            int branch=i<7?i:i+1;
+            builds[profile][i]=selected[branch];
+            selected[branch]=builds[target][i];
             builds[target][i]=0;
         }
         profile=target;return true;
     }
     int spent(int tree) const {return std::popcount(selected[tree]);}
     int budget()const{return std::min(22,int(pickups.size()));}
-    int unspent()const{int n=budget();for(int i=0;i<trees;i++)n-=spent(i);return n;}
+    int unspent()const{int n=budget();for(int i=0;i<trees;i++)n-=spent(branchOrder[i]);return n;}
     int seekerFree()const{return std::min(4,int(discoveries.size())/3)-spent(7);}
     bool has(int tree,int i)const{return enabled && (selected[tree] & (1u<<i));}
+    float pickupRange(float base)const{return base*(has(7,1)?2.f:1.f)*(has(13,0)?1.25f:1.f);}
     static bool valid_tree(unsigned v){
         if(v>0x7fff || std::popcount(v)>limit || std::popcount(v>>12)>1)return false;
         for(int i=1;i<4;i++) if((v>>(4*i)) && !(v&(15u<<(4*(i-1)))))return false;
@@ -123,10 +199,10 @@ struct Talents {
     enum class Choice { Buy, Refund, Disabled, Prerequisite, Dependent, Capstone, Full, Shared, Exploration };
     Choice choice(int tree,int i)const{
         using enum Choice;
-        if(!enabled || tree<0 || tree>trees || i<0 || i>=(tree==trees?4:choices))return Disabled;
+        if(!enabled || tree<0 || tree>trees || i<0 || i>=(tree==7?4:choices))return Disabled;
         unsigned mask=selected[tree],bit=1u<<i;
         if(mask&bit)return valid_tree(mask^bit)?Refund:Dependent;
-        if(tree==trees)return seekerFree()>0?Buy:Exploration;
+        if(tree==7)return seekerFree()>0?Buy:Exploration;
         if(i>=12 && (mask>>12))return Capstone;
         if(spent(tree)>=limit)return Full;
         if(!valid_tree(mask|bit))return Prerequisite;
@@ -135,8 +211,8 @@ struct Talents {
     const char* hint(int tree,int i)const{
         using enum Choice;
         switch(choice(tree,i)){
-            case Buy:return tree==trees?"A   Spend 1 Seeker point":"A   Spend 1 shared point";
-            case Refund:return tree==trees?"A   Refund 1 Seeker point":"A   Refund 1 shared point";
+            case Buy:return tree==7?"A   Spend 1 Seeker point":"A   Spend 1 shared point";
+            case Refund:return tree==7?"A   Refund 1 Seeker point":"A   Refund 1 shared point";
             case Dependent:return "Refund later tiers first.";
             case Capstone:return "Refund your current capstone first.";
             case Full:return "Branch full. Refund one of its 5 points.";
@@ -154,6 +230,99 @@ struct Talents {
         if(valid())return true;
         v^=1u<<i;return false;
     }
+    float motionWindow(int tree)const{return has(tree,1)?3.f:2.f;}
+    float motionGuard(int tree,float elapsed)const{
+        if(tree<8 || tree>11 || elapsed<0 || elapsed>1)return 0;
+        return (has(tree,0)?.1f:0.f)+(has(tree,13)?.25f:0.f);
+    }
+    Response motionHit(int tree,float elapsed,Contact c)const{
+        Response r;
+        if(tree<8 || tree>11 || elapsed<0 || elapsed>motionWindow(tree))return r;
+        auto on=[&](int i){return has(tree,i);};
+        if(on(2))r.energy+=.15f;
+        if(on(3))r.life+=.5f;
+        if(tree==8){
+            if(on(5)&&c.air)r.power+=.2f;
+            if(on(6)&&!c.air)r.life+=1;
+            if(on(7)&&c.air)r.stun+=.2f;
+        }else if(tree==9){
+            if(on(5))r.force+=.6f;
+            if(on(6)&&c.range<=3)r.power+=.25f;
+            if(on(7)&&elapsed<=.7f)r.stun+=.3f;
+        }else if(tree==10){
+            if(on(5)&&elapsed<=.6f)r.power+=.25f;
+            if(on(6)&&!c.air)r.stun+=.2f;
+            if(on(7)&&c.range>4)r.energy+=.3f;
+        }else{
+            if(on(5)&&c.range>5)r.power+=.25f;
+            if(on(6)&&c.range<=5)r.stun+=.25f;
+            if(on(7)&&c.air)r.energy+=.25f;
+        }
+        if(c.elemental){
+            if(on(8))r.power+=.12f;
+            if(on(9))r.stun+=.15f;
+            if(on(10))r.force+=.4f;
+            if(on(11))r.energy+=.2f;
+        }
+        if(on(12))r.power+=elapsed<=.8f?.4f:-.15f;
+        if(on(13))r.power-=.15f;
+        if(on(14)){r.life+=2;r.power-=.2f;}
+        return r;
+    }
+    float incoming()const{
+        return 1.f+(has(12,12)?.15f:0.f)-(has(13,3)?.15f:0.f)-(has(13,14)?.15f:0.f);
+    }
+    void generalHit(Response& r,Contact c,bool full)const{
+        auto o=[&](int i){return has(12,i);};
+        auto u=[&](int i){return has(13,i);};
+        auto m=[&](int i){return has(14,i);};
+        if(o(0))r.power+=.05f;
+        if(o(1))r.force+=.1f;
+        if(o(2))r.stun+=.04f;
+        if(o(3)&&c.range>5)r.power+=.08f;
+        if(o(4)&&c.range<=3)r.power+=.12f;
+        if(o(5)&&c.gap<=.5f)r.power+=.1f;
+        if(o(6)&&c.charged)r.power+=.12f;
+        if(o(7)&&c.marked)r.power+=.12f;
+        if(o(8)&&c.elemental)r.power+=.08f;
+        if(o(9)&&!c.elemental)r.power+=.1f;
+        if(o(10)&&full)r.power+=.1f;
+        if(o(11)&&c.charged)r.stun+=.2f;
+        if(o(12))r.power+=.25f;
+        if(o(13))r.power+=c.charged?.35f:-.1f;
+        if(o(14)){r.force*=2;r.power-=.1f;}
+        if(u(1))r.energy+=.03f;
+        if(u(2))r.life+=.1f;
+        if(u(4)&&full)r.life+=.3f;
+        if(u(5)&&!c.elemental)r.energy+=.08f;
+        if(u(6)&&c.gap>=1)r.energy+=.15f;
+        if(u(7)&&c.range<=3)r.life+=.25f;
+        if(u(8)&&c.elemental)r.energy+=.06f;
+        if(u(9)&&c.charged)r.life+=.5f;
+        if(u(10)&&c.marked)r.energy+=.1f;
+        if(u(11)&&c.range>6)r.life+=.3f;
+        if(u(12)){r.energy+=.2f;r.power-=.12f;}
+        if(u(13)){r.life+=.8f;r.power-=.15f;}
+        if(u(14))r.power-=.1f;
+        if(c.air){
+            if(m(0))r.power+=.06f;
+            if(m(2))r.force+=.2f;
+            if(m(4))r.life+=.2f;
+            if(m(6)&&c.range<=3)r.power+=.12f;
+            if(m(7)&&c.range>5)r.energy+=.1f;
+            if(m(8)&&c.elemental)r.stun+=.16f;
+            if(m(10)&&c.charged)r.power+=.15f;
+            if(m(14)){r.energy+=.3f;r.power-=.1f;}
+        }else{
+            if(m(1))r.stun+=.08f;
+            if(m(3))r.energy+=.04f;
+            if(m(5))r.power+=.08f;
+            if(m(9)&&c.elemental)r.energy+=.1f;
+            if(m(11)&&c.charged)r.force+=.5f;
+        }
+        if(m(12))r.power+=c.air?.25f:-.15f;
+        if(m(13))r.power+=c.air?-.15f:.25f;
+    }
     Response contact(int tree,Contact c,bool full)const{
         Response r;
         if(!enabled || tree<0 || tree>=5)return r;
@@ -166,6 +335,7 @@ struct Talents {
             if(tree==4 && c.gap<=.6f)r.stun+=.08f;
         }
         if(on(0))r.stun+=.06f;
+        if(on(1))r.force+=.15f;
         if(on(2))r.energy+=.04f;
         if(on(3))r.life+=.2f;
         if(c.elemental){

@@ -51,13 +51,6 @@ while(!(Test-Path "$run\ready.flag")){
         Set-Content "$run\stop.flag" 'startup'
         throw "The copied slot was not ready. No recording started. See $run"
     }
-    if(!$resumed -and (Test-Path "$run\continue.flag")){
-        Start-Sleep -Milliseconds 2600
-        if(!$proc.HasExited -and !(Test-Path "$run\ready.flag")){
-            [ReviewWindow]::ContinueGame($proc.Id)
-            $resumed=$true
-        }
-    }
     Start-Sleep -Milliseconds 250
 }
 try {Assert-CaptureIdle} catch {Set-Content "$run\stop.flag" 'busy';throw}
@@ -87,7 +80,7 @@ try {
         }
         if(!$resumed -and (Test-Path "$run\resume-prompt.flag")){
             Start-Sleep -Milliseconds 2600
-            if(!$proc.HasExited -and !(Test-Path "$run\done.txt")){
+            if(!$proc.HasExited -and !(Test-Path "$run\done.txt") -and !(Test-Path "$run\stop.flag")){
                 [ReviewWindow]::ContinueGame($proc.Id)
                 $resumed=$true
             }
@@ -196,6 +189,12 @@ try {
 } finally {$env:GENESIS_REVIEW=$old}
 $proc=Get-Process -Id $game.Id
 Invoke-ReviewCapture $proc $run
+if(!$SetupCheck -and !$WorldCheck){
+    if(!(Test-Path "$run\NewGame.png") -or (Test-Path "$run\SandboxSaves\saveFile1.uberstate")){
+        throw 'Expected the new journey options followed by Back with the empty slot unchanged.'
+    }
+    Write-Output 'Verified the new journey menu and returned to the copied save.'
+}
 if($ArsenalCheck){
     Get-Content "$run\timeline.csv" | Select-String ',result,|observed '
     if((Get-Content "$run\done.txt") -ne 'arsenal ready'){throw 'Missing native weapon effects. Review the timeline.'}
@@ -242,7 +241,7 @@ if($TalentCheck){
         if(!(Test-Path "$run\allocation-result.txt")){throw 'Controller allocation check timed out'}
         $result=Get-Content "$run\allocation-result.txt"
         if($result -ne 'pass'){throw "Talent navigation failed at $result"}
-        foreach($screen in 'Allocated','Required','SpikeBranch','Utility','Movement','Seeker'){
+        foreach($screen in 'Allocated','Required','ArcBranch','SpikeBranch','TreeSelector','Offense','Utility','GeneralUtility','Movement','DoubleJump','GeneralMovement','Seeker'){
             if(!(Test-Path "$run\$screen.png")){throw "Missing $screen screenshot"}
         }
         Write-Output 'Verified allocation, blocked refund, successful refund, weapon branches and all four tabs.'

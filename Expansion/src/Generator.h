@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <string>
 namespace genesis {
+bool applyWorldSettings(const std::filesystem::path& session,const std::filesystem::path& world);
 struct Generator {
     void* process=nullptr;
     Campaign settings;

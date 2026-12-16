@@ -36,6 +36,11 @@
 #include <Modloader/app/methods/MenuScreenManager.h>
 #include "Talents.h"
 #include <Modloader/app/methods/PlayerSpiritShards.h>
+#include <Modloader/app/methods/SeinSpiritMagnet.h>
+#include <Modloader/app/methods/SeinDoubleJump.h>
+#include <Modloader/app/methods/SeinBashAttack.h>
+#include <Modloader/app/methods/SeinDashNew.h>
+#include <Modloader/app/methods/SeinSpiritLeashAbility.h>
 #include <Modloader/app/methods/SeinPickupProcessor.h>
 #include <Modloader/app/methods/SaveSlotsManager.h>
 #include <Modloader/app/methods/Moon/Timeline/MoonTimeline.h>
@@ -619,10 +624,12 @@ namespace {
         if(life<=0){regen.reset();return;}
         float cap=SeinHealthController::get_MaxHealth(hp);
         auto prev=regen.phase;
+        const bool fullyCharged=regen.fullRadiant(dt);
         regen.advance(dt,regenHeld || wheelHeld,cap);
         if(talent_bound(5)){
             auto on=[](int n){return talents.has(5,n);};
-            if(prev==Regen::Casting && (regen.phase==Regen::Aura || regen.phase==Regen::Release)){
+            const bool released=regen.releasedFrom(prev);
+            if(released){
                 if(on(0)) regen.heal+=1;
                 if(on(2)) regen.gain+=.15;
                 if(on(6) && SeinEnergy::get_Current(mp)>=.25f){
@@ -630,13 +637,13 @@ namespace {
                 }
                 if(on(7) && life>=cap) regen.gain+=.5;
                 if(on(9) && regen.kind==Regen::Frost) regen.shield+=cap*.05;
-                if(on(11) && regen.kind==Regen::Radiant && regen.heal>=cap*.25) regen.heal+=cap*.05;
+                if(on(11) && regen.kind==Regen::Radiant && fullyCharged) regen.heal+=cap*.05;
                 if(on(12)) regen.gain+=1;
             }
             if(on(14) && prev==Regen::Aura && regen.phase==Regen::Release) regen.heal+=cap*.05;
             if(on(8) && regen.kind==Regen::Fire) regen.heal*=1.2;
             if(on(3)) regen.heal*=1.1;
-            if(on(4) && life<cap*.3f){regen.heal*=1.4;if(talents.trained(5))regen.gain+=.5;}
+            if(on(4) && life<cap*.3f){regen.heal*=1.4;if(talents.trained(5) && released)regen.gain+=.5;}
             if(on(12)) regen.heal*=.5;
             if(on(13)){regen.heal*=1.25;regen.gain*=.5;}
         }
@@ -694,11 +701,12 @@ namespace {
         bool hammerSeal=effects.ready(enemy) && effects.multiplier(enemy)==2.5;
         hit->fields.m_amount *= static_cast<float>(effects.multiplier(enemy)*arsenal.damage(weapon));
         int tree=int(weapon);
-        auto* player=talent_bound(tree)?regen_player():nullptr;
+        bool boundWeapon=talent_bound(tree);
+        auto* player=talents.enabled?regen_player():nullptr;
         static float lastContact[5]={-100,-100,-100,-100,-100};
         auto now=Unity::Time::get_time();
         auto stun=hit->fields.m_stunDuration;
-        bool linger=player && talents.has(tree,8);
+        bool linger=player && boundWeapon && talents.has(tree,8);
         genesis::Response bonus;
         if(player){
             using namespace app::classes;
@@ -707,9 +715,16 @@ namespace {
             auto pos=SeinCharacter::get_Position(player);
             auto target=Unity::Transform::get_position(Unity::Component::get_transform(reinterpret_cast<app::Component_1*>(enemy)));
             auto gap=now-lastContact[tree];
-            bonus=talents.contact(tree,{gap<0?100:gap,std::hypot(target.x-pos.x,target.y-pos.y),
+            genesis::Contact contact{gap<0?100:gap,std::hypot(target.x-pos.x,target.y-pos.y),
                 !SeinCharacter::get_IsOnGround(player),charged,
-                effects.marked(enemy),element!=Affinity::Original},full);
+                effects.marked(enemy),element!=Affinity::Original};
+            if(boundWeapon)bonus=talents.contact(tree,contact,full);
+            talents.generalHit(bonus,contact,full);
+            if(movement.pending){
+                auto extra=talents.motionHit(movement.tree,now-movement.start,contact);
+                bonus.power+=extra.power-1;bonus.force*=extra.force;
+                bonus.energy+=extra.energy;bonus.life+=extra.life;bonus.stun+=extra.stun;
+            }
             hit->fields.m_amount*=bonus.power;
             hit->fields.m_force.x*=bonus.force;hit->fields.m_force.y*=bonus.force;
             hit->fields.m_stunDuration+=bonus.stun+((linger && element==Affinity::Wind)?.2f:0.f);
@@ -746,6 +761,7 @@ namespace {
         hit->fields.m_stunDuration=stun;
         if(result.AmountReceived>0){
             if(routing)followUp=false;
+            movement.pending=false;
             auto beforeGain=regen.gain;
             regen.hit();
             if(regen.gain>beforeGain && talent_bound(5) && talents.has(5,10))regen.gain+=.1;
@@ -805,19 +821,17 @@ namespace {
         float before=hp?app::classes::SeinHealthController::get_Amount(hp):0;
         if(owner && owner->fields.m_Entity) hit->fields.m_amount*=float(effects.multiplier(owner->fields.m_Entity,true));
         if(talents.enabled){
-            float factor=1;
+            float factor=talents.incoming()-talents.motionGuard(movement.tree,Unity::Time::get_time()-movement.start);
             auto since=Unity::Time::get_time()-lastLaunch;
             if(since>=0 && since<=2 && talent_bound(6)){
                 if(since<=1 && talents.has(6,1))factor-=.15f;
                 if(talents.has(6,12))factor-=.35f;
             }
-            using D=app::DamageType__Enum;
-            if(talents.has(7,1) && (hit->fields.m_damageType==D::Spikes || hit->fields.m_damageType==D::Lava))factor-=.15f;
-            for(int i=0;i<6;i++)if(talent_bound(i)){
-                if(talents.has(i,1))factor-=.04f;
-                if(i==5 && talents.has(i,5)&&regen.phase==Regen::Aura)factor-=.15f;
+            if(talent_bound(5)){
+                if(talents.has(5,1))factor-=.04f;
+                if(talents.has(5,5)&&regen.phase==Regen::Aura)factor-=.15f;
             }
-            hit->fields.m_amount*=factor;
+            hit->fields.m_amount*=std::max(.1f,factor);
         }
         double shield=regen.shield;
         hit->fields.m_amount=float(regen.absorb(hit->fields.m_amount));
@@ -1416,7 +1430,7 @@ namespace {
             talents.enabled=true;
             for(int i=1;i<=5;i++)talents.pickups.insert(i);
             talents.toggle(0,0);talents.toggle(0,4);
-            talentNode=8;
+            talentTree=0;talentNode=8;
             if(!std::filesystem::exists(modloader::base_path()/"shop.flag"))change(1);
             save_talents();
         }
@@ -1429,22 +1443,30 @@ namespace {
                 {0,4,3,Accept,nullptr},{0,4,3,Down,"Required"},
                 {0,8,3,Accept,nullptr},{0,8,2,Up,nullptr},
                 {0,4,2,Up,nullptr},{0,0,2,Up,nullptr},{0,0,2,Right,nullptr},
-                {1,0,0,Down,nullptr},{1,0,0,Next,"SpikeBranch"},
-                {5,0,0,Next,"Utility"},{6,0,0,Next,"Movement"},{7,0,0,Next,"Seeker"},
-                {0,0,2,0,nullptr}
+                {4,0,0,Down,nullptr},{4,0,0,Up,"ArcBranch"},
+                {4,0,0,Right,nullptr},{3,0,0,Right,nullptr},{1,0,0,Right,"SpikeBranch"},{2,0,0,Right,nullptr},
+                {12,0,0,Right,"Offense"},{0,0,2,Up,nullptr},{0,0,2,Right,"TreeSelector"},
+                {13,0,0,Down,"GeneralUtility"},{13,0,0,Right,nullptr},{5,0,0,Up,"Utility"},
+                {5,0,0,Right,nullptr},{14,0,0,Down,"GeneralMovement"},{14,0,0,Right,nullptr},
+                {8,0,0,Right,"DoubleJump"},{10,0,0,Right,nullptr},{9,0,0,Right,nullptr},
+                {11,0,0,Right,nullptr},{6,0,0,Up,"Movement"},{6,0,0,Right,nullptr},
+                {7,0,0,Down,"Seeker"},{7,0,0,Up,nullptr},{7,0,0,Left,nullptr},
+                {6,0,0,Left,nullptr},{5,0,0,Left,nullptr},{0,0,2,Down,nullptr},
+                {0,0,2,Down,nullptr},{0,0,2,0,nullptr}
             };
             static size_t step=0;
             static float due=now+.65f;
             if(step<std::size(steps) && now>=due){
                 auto check=steps[step];
                 bool ok=talentTree==check.tree && talentNode==check.node && talents.spent(check.tree)==check.spent &&
-                        talents.unspent()==5-talents.spent(0) && talents.valid() && branchFocus==(step==8 || step==9);
+                        talents.unspent()==5-talents.spent(0) && talents.valid() && branchFocus==(step>=8 && step!=10 && step!=31 && step<37) &&
+                        treeSelector.top==((step>=17 && step<=18) || (step>=21 && step<=22) || (step>=29 && step<=30) || (step>=32 && step<=35));
                 if(step==3)ok=ok && feedback==talents.hint(0,4);
                 if(check.picture)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(std::string(check.picture)+".png")).wstring()));
                 if(!ok || !check.button){
                     std::ofstream(modloader::base_path()/"allocation-result.txt")<<(ok?"pass":std::format("step {} tree {} node {} spent {}",step,talentTree,talentNode,talents.spent(talentTree)));
                     step=std::size(steps);
-                }else{pending=check.button;step++;due=now+.36f;}
+                }else{pending=check.button;step++;due=now+.23f;}
             }
         }
         if(review::talentCheck && book() && std::filesystem::exists(modloader::base_path()/"shop.flag"))

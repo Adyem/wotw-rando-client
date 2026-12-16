@@ -6,6 +6,9 @@ if(!$LoaderOnly -and !$CheckStartup){
     if(!$PracticeBuild){$PracticeBuild=Join-Path $PSScriptRoot 'Ember.json'}
     if(!$World -and !$ReviewId){$CampaignLauncher=$true}
 }
+$returnSlot=$null
+# Run one process at a time. The randomized client and the campaign list use separate save roots.
+while($true){
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
 $runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
 $expected = @{
@@ -28,9 +31,23 @@ if ($PracticeBuild) {
     $runtime = Join-Path $sourceRuntime $(if($ReviewId){$ReviewId}else{'Practice'})
     if($World -and (!$ReviewId -or $ReviewCapture)){
         if($World -notmatch '^[0-9]$'){throw 'Invalid campaign slot'}
-        $runtime=Join-Path $runtime "Worlds\$World"
-        $World=$runtime
-        if(!(Test-Path "$runtime\campaign.json")){throw 'Missing campaign settings'}
+        $World=Join-Path $runtime "Worlds\$World"
+        if($ReviewId){$runtime=$World}
+        else{
+            foreach($n in 0..9){
+                $dir=Join-Path $runtime "Worlds\$n\SandboxSaves"
+                foreach($part in "$runtime\Worlds","$runtime\Worlds\$n",$dir){
+                    if((Test-Path -LiteralPath $part) -and (Get-Item -LiteralPath $part).LinkType){throw 'Unexpected world directory link'}
+                }
+                $null=New-Item -ItemType Directory -Force -Path $dir
+            }
+            $runtime=Join-Path $runtime 'WorldSession'
+            if((Test-Path $runtime) -and (Get-Item $runtime).LinkType){throw 'Unexpected session directory link'}
+            foreach($name in 'source-request.txt','source-ready.txt'){
+                if(Test-Path "$runtime\$name"){Rename-Item -LiteralPath "$runtime\$name" -NewName ("old-"+[guid]::NewGuid()+".txt")}
+            }
+        }
+        if(!(Test-Path "$World\campaign.json")){throw 'Missing campaign settings'}
     }
     if (!(Test-Path -LiteralPath $runtime)) {New-Item -ItemType Directory -Path $runtime | Out-Null}
     if ((Get-Item -LiteralPath $runtime).LinkType) {throw 'Expected local practice directory'}
@@ -78,21 +95,27 @@ if ($PrepareOnly) {
 }
 $oldPractice = $env:GENESIS_PRACTICE
 $previous = $env:GENESIS_CHECK_STARTUP
+$oldReturn=$env:GENESIS_RETURN_SLOT
 $oldWorld=$env:GENESIS_WORLD
+$oldShared=$env:GENESIS_SHARED_WORLD
 $oldHandoff=$env:GENESIS_HANDOFF
 $request=Join-Path $runtime 'next-world.txt'
 if($CampaignLauncher -and (Test-Path -LiteralPath $request)){Rename-Item -LiteralPath $request -NewName ("old-request-"+[guid]::NewGuid()+".txt")}
 try {
+    $env:GENESIS_RETURN_SLOT=$returnSlot
     $env:GENESIS_HANDOFF=if($CampaignLauncher){'1'}else{$null}
+    $env:GENESIS_SHARED_WORLD=if($World -and !$ReviewId){'1'}else{$null}
     $env:GENESIS_WORLD=if($World){'1'}else{$null}
     $env:GENESIS_PRACTICE = if ($PracticeBuild) {'1'} else {$null}
     if ($CheckStartup) { $env:GENESIS_CHECK_STARTUP='1' } else { $env:GENESIS_CHECK_STARTUP=$null }
     $process = Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru
     if($World){
-        $receiver=Start-Process -FilePath $python -WindowStyle Hidden -ArgumentList ('-I "'+$PSScriptRoot+'\WorldEvents.py" '+$process.Id) -PassThru -RedirectStandardOutput "$runtime\events.log" -RedirectStandardError "$runtime\events-error.log"
+        $receiver=Start-Process -FilePath $python -WindowStyle Hidden -ArgumentList ('-I "'+$PSScriptRoot+'\WorldEvents.py" '+$process.Id+' 0 "'+$runtime+'"') -PassThru -RedirectStandardOutput "$runtime\events.log" -RedirectStandardError "$runtime\events-error.log"
     }
 } finally {
+    $env:GENESIS_RETURN_SLOT=$oldReturn
     $env:GENESIS_HANDOFF=$oldHandoff
+    $env:GENESIS_SHARED_WORLD=$oldShared
     $env:GENESIS_WORLD=$oldWorld
     $env:GENESIS_PRACTICE=$oldPractice
     $env:GENESIS_CHECK_STARTUP=$previous
@@ -101,12 +124,14 @@ if($ReviewCapture -and $ReviewId){& $ReviewCapture $process $runtime}
 else{$process | Select-Object Id,ProcessName}
 if($CampaignLauncher){
     $process.WaitForExit()
-    if(Test-Path -LiteralPath $request){
-        $slot=Get-Content -Raw -LiteralPath $request
-        if($slot -notmatch '^[0-9]$'){throw 'Invalid campaign request'}
-        & "$PSScriptRoot\Play.ps1" -Game $Game -PracticeBuild $PracticeBuild -World $slot -ReviewId $ReviewId -ReviewCapture $ReviewCapture
-    }
-    return
+    $route=& "$PSScriptRoot\CampaignRoute.ps1" -Runtime $runtime -FromWorld:([bool]$World) -Review:([bool]$ReviewId)
+    if(!$route){return}
+    $World=$route.World
+    $returnSlot=$route.ReturnSlot
+    if($ReviewId){$CampaignLauncher=$false}
+    continue
+}
+break
 }
 if ($WaitForExit -or $CheckStartup) {
     $process.WaitForExit()

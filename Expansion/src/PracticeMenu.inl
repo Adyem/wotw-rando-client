@@ -35,7 +35,7 @@
         next::MenuTabManager::OpenNextTab(self);
     }
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenPreviousTab, app::MenuTabManager* self){
-        if(book() && self->fields.Tabs){
+        if(!talentPage && book() && self->fields.Tabs){
             auto i=app::classes::MenuTabManager::GetPreviousPageIndex(self);
             auto& list=self->fields.Tabs->fields;
             if(i>=0 && i<list._size && list._items && list._items->vector[i] &&
@@ -47,8 +47,9 @@
     }
     // Read the same remapped commands as the game, then isolate the page underneath.
     bool isolate=false;
+    app::CompoundButtonInput *pageLeft=nullptr,*pageRight=nullptr;
     IL2CPP_INTERCEPT(bool, SmartInput::CompoundButtonInput, GetValue, app::CompoundButtonInput* input){
-        return !isolate && next::SmartInput::CompoundButtonInput::GetValue(input);
+        return (!isolate || (input && (input==pageLeft || input==pageRight))) && next::SmartInput::CompoundButtonInput::GetValue(input);
     }
     IL2CPP_INTERCEPT(float, SmartInput::CompoundAxisInput, GetValue, app::CompoundAxisInput* input){
         return isolate?0.f:next::SmartInput::CompoundAxisInput::GetValue(input);
@@ -110,8 +111,14 @@
             else if(now>repeatAt){pending|=keys&(Up|Down|Left|Right);repeatAt=now+.13f;}
             previous=keys;
         }
+        // Keep native tab navigation alive while blocking shard selection underneath.
+        if(open && talentPage && !campaignOpen){
+            pageLeft=self->fields.MenuPageLeft;
+            pageRight=self->fields.MenuPageRight;
+        }
         isolate=campaignOpen || open || now<suppressUntil;
         next::PlayerInput::FixedUpdate(self);
+        pageLeft=pageRight=nullptr;
         isolate=false;
     }
     #include "Campaign.inl"
@@ -203,7 +210,7 @@
         if(store)return;
         bool onShards=talents.enabled && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Shards;
         if(!open && onShards && !toggle){
-            enter_debug(0);talentPage=true;branchFocus=false;feedback.clear();return;
+            enter_debug(0);talentPage=true;branchFocus=treeSelector.top=false;feedback.clear();return;
         }
         if(!open){if(toggle) enter_debug(0);return;}
         if(talentPage){
@@ -224,20 +231,22 @@
                 else feedback=std::format("Using build {}.",talents.profile+1);
                 return;
             }
-            if(keys&(Prev|Next)){
-                int group=(genesis::group(talentTree)+((keys&Prev)?3:1))%4;
-                talentTree=group==0?0:group+4;
-                talentNode=0;branchFocus=false;feedback=group==0?"Up from row 1 to switch weapons.":"";
-                return;
-            }
+            if(keys&(Prev|Next))return;
             if(branchFocus){
-                if(keys&(Left|Right))talentTree=(talentTree+((keys&Left)?4:1))%5;
-                if(keys&(Accept|Down)){branchFocus=false;talentNode=0;feedback.clear();}
+                if(keys&(Left|Right)){
+                    talentTree=treeSelector.move(talentTree,(keys&Left)?-1:1);
+                    talentNode=0;
+                }
+                if(keys&Up)treeSelector.top=true;
+                if(keys&(Accept|Down)){
+                    branchFocus=treeSelector.top && talentTree!=7;
+                    treeSelector.top=false;talentNode=0;feedback.clear();
+                }
                 return;
             }
             if(keys&(Up|Down|Left|Right))feedback.clear();
             int y=talentNode/4,x=talentNode%4;
-            if((keys&Up) && y==0 && talentTree<5){branchFocus=true;return;}
+            if((keys&Up) && y==0){branchFocus=true;treeSelector.top=talentTree==7;feedback.clear();return;}
             if(talentTree!=7){
                 if(keys&Up)y=(y+3)%4;
                 if(keys&Down)y=(y+1)%4;

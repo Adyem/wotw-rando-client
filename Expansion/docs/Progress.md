@@ -94,7 +94,7 @@ The practice encounter starts with 100 health, two 200 HP targets, 10 outgoing a
 | Spirit Whip | Tempest Lash, Ember Lash, Frost Lash, Umbral Lash |
 
 - [ ] Implement per-skill trees for all weapons, utilities and movement. Add reliability, identity, affinity interactions and alternate capstones from §4.3. Test passive removal, both wildcard types, synergy windows, easier vs mastery patterns, shared vs per-skill points, progression sources and respec at the Talent Mirror.
-- [ ] Wire hidden rooms, lore, treasure, puzzles and discoveries to a distinct Seeker economy. Complete Echo Sense, Old Paths, Wisp Memory, Treasure Chain, Cartographer’s Patience, Map Sense, Treasure Instinct, Keystone Fortune, Traveler’s Bargain, Hazard Sense, Ancient Echoes. Validate discovery deduplication and lasting benefits across build swaps, death and reload.
+- [ ] Wire hidden rooms, lore, treasure, puzzles and discoveries to a distinct Seeker economy. Complete Echo Sense, Old Paths, Wisp Memory, Treasure Chain, Cartographer’s Patience, Map Sense, Treasure Instinct, Keystone Fortune, Traveler’s Bargain, Magnet, Ancient Echoes. Validate discovery deduplication and lasting benefits across build swaps, death and reload.
 - [ ] Resolve §2’s ≤20% gain per patch against §4.4’s possible ~200% initial baseline. Measure clear times, incoming damage, energy, survival and resource use across builds before choosing targets.
 
 ## World, encounters and delivery • §§5–7, 11.5

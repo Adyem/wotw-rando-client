@@ -88,6 +88,20 @@ static void store(const fs::path& path,const std::string& data){
     if(!file)throw std::runtime_error("Can't save generated seed");
     fs::rename(temp,path);
 }
+bool applyWorldSettings(const fs::path& session,const fs::path& world){
+    try{
+        auto module=GetModuleHandleW(L"Core.dll");
+        if(!module)return false;
+        auto reload=reinterpret_cast<void(*)()>(GetProcAddress(module,"?reload@settings@core@@YAXXZ"));
+        if(!reload)return false;
+        auto settings=nlohmann::json::object();
+        if(fs::exists(world/"settings.json"))settings=nlohmann::json::parse(std::ifstream(world/"settings.json"));
+        if(!settings.is_object())return false;
+        store(session/"settings.json",settings.dump(2));
+        reload();
+        return true;
+    }catch(...){return false;}
+}
 bool Generator::start(const Campaign& c,const fs::path& out){
     if(process)return false;
     auto root=installation();

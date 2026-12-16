@@ -24,6 +24,8 @@ struct Regen {
     }
     double castTime() const {return kind==Wind?.7:1.;}
     double charge() const {return std::clamp((age-1.)/3.,0.,1.);}
+    bool fullRadiant(double dt)const{return kind==Radiant && phase==Casting && age+dt+1e-6>=4.;}
+    bool releasedFrom(Phase before)const{return before==Casting && (phase==Aura || phase==Release);}
     void interrupt(){if(phase==Casting) reset();}
     double absorb(double damage){
         if(phase!=Aura || kind!=Frost || damage<=0) return damage;

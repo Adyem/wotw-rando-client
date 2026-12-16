@@ -94,6 +94,8 @@ int main(int argc, char** argv) {
         }else if(i<31) CHECK(take.recovery==i-25);
         else CHECK(take.enemy && take.affinity==i-31);
     }
+    for(int slot=0;slot<10;slot++)CHECK(parseReturnSlot(std::to_string(slot))==slot);
+    for(auto invalid:{"","-1","/","10","0 ","01","1\n","return:0"})CHECK(parseReturnSlot(invalid)==-1);
     Campaign prefs;
     auto defaults=clientPreferences(prefs);
     CHECK(defaults.at("Flags").size()==19 && defaults.at("Values").size()==3);
@@ -197,6 +199,12 @@ int main(int argc, char** argv) {
     CHECK(!points.toggle(7,0));
     points.discoveries={"a","b","c"};
     CHECK(points.toggle(7,0) && !points.toggle(7,1) && points.unspent()==0);
+    CHECK(points.pickupRange(3)==3 && points.toggle(7,0) && points.toggle(7,1));
+    CHECK(points.pickupRange(3)==6 && points.unspent()==0);
+    points.enabled=false;
+    CHECK(points.pickupRange(3)==3);
+    points.enabled=true;
+    CHECK(points.toggle(7,1) && points.pickupRange(3)==3 && points.toggle(7,0));
     points.shrines={"one","two","three","four","five"};
     CHECK(points.unspent()==0 && points.seekerFree()==0 && points.budget()==22);
     CHECK(!points.toggle(6,0));
@@ -213,7 +221,63 @@ int main(int argc, char** argv) {
     CHECK(points.contact(2,{},false).force==2);
     CHECK(points.contact(3,{},false).life==1.5f);
     CHECK(points.contact(4,{},false).energy==.2f);
-    for(int i=0;i<6;i++)for(int n=0;n<15;n++)CHECK(*node(i,n).name && *node(i,n).tip);
+    for(int i=0;i<=Talents::trees;i++)for(int n=0;n<(i==7?4:Talents::choices);n++){
+        const auto talent=node(i,n);
+        CHECK(*talent.name && *talent.tip);
+        std::string tip=talent.tip;
+        CHECK(std::count(tip.begin(),tip.end(),'\n')<=1);
+        if(i==6 && n>=12)CHECK(tip.find("damage")!=std::string::npos && tip.find("2s")!=std::string::npos);
+    }
+    TreeSelector selector;
+    CHECK(selector.move(0,-1)==12 && selector.move(12,1)==0);
+    selector.top=true;
+    CHECK(selector.move(0,1)==13 && selector.move(13,1)==14);
+    selector.top=false;
+    CHECK(selector.move(14,1)==8 && selector.move(8,1)==10);
+    selector.top=true;
+    CHECK(selector.move(10,1)==7 && selector.move(7,-1)==10);
+    Talents branches;
+    branches.enabled=true;
+    branches.pickups=points.pickups;
+    branches.shrines={"arena"};
+    CHECK(branches.toggle(13,3) && std::abs(branches.incoming()-.85f)<.001f);
+    CHECK(branches.toggle(13,3) && branches.incoming()==1);
+    int current=12;
+    for(int branch:branchOrder){
+        CHECK(branch==current && adjacentBranch(adjacentBranch(branch,1),-1)==branch);
+        current=adjacentBranch(current,1);
+        if(branch!=7)CHECK(branches.toggle(branch,0));
+    }
+    CHECK(current==12 && branches.unspent()==8);
+    auto activeTrees=branches.selected;
+    CHECK(branches.nextBuild() && branches.unspent()==22);
+    CHECK(branches.nextBuild() && branches.selected==activeTrees);
+    for(int branch=8;branch<=11;branch++){
+        CHECK(branches.toggle(branch,5));
+        CHECK(branches.motionGuard(branch,.5f)==.1f && branches.motionGuard(branch,1.1f)==0);
+        auto hit=branches.motionHit(branch,.4f,{0,6,true});
+        CHECK(hit.power>1 || hit.force>1);
+        CHECK(branches.motionHit(branch,2.1f,{}).power==1);
+    }
+    Response broad;
+    branches.generalHit(broad,{0,1,true},false);
+    CHECK(broad.power>1.1f && branches.pickupRange(4)==5);
+    CHECK(branches.contact(0,{},false).force==1 && branches.toggle(0,1));
+    CHECK(branches.contact(0,{},false).force>1.14f && branches.incoming()==1);
+    for(auto lesson:lessons)CHECK(std::string(lesson.tip).find('\n')==std::string::npos);
+    Regen castCheck;
+    CHECK(castCheck.start());
+    int grants=0;
+    for(int i=0;i<350;i++){
+        auto prev=castCheck.phase;
+        castCheck.advance(.02,false,20);
+        if(castCheck.releasedFrom(prev))++grants;
+    }
+    CHECK(grants==1);
+    castCheck.kind=Regen::Radiant;
+    CHECK(castCheck.start() && !castCheck.fullRadiant(3.9) && castCheck.fullRadiant(4));
+    castCheck.advance(.2,false,20);
+    CHECK(!castCheck.releasedFrom(Regen::Casting));
     Effects<int> linger;
     linger.hit(7,Weapon::Edge,Ember,true);
     linger.advance(4.5,false);CHECK(linger.multiplier(7)>1);

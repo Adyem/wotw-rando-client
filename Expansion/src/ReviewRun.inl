@@ -97,7 +97,8 @@
                 if(!SeinCharacter::get_IsOnGround(p) || !SeinCharacter::get_CanMove(p)) {readySince=-1;return;}
                 if(readySince<0) readySince=now;
                 if(now-readySince<1.2f) return;
-                if(!std::filesystem::exists(modloader::base_path()/"ready.flag")){
+                static bool preparedInventory=false;
+                if(!preparedInventory){
                     home=SeinCharacter::get_Position(p);
                     auto* spells=p->fields.PlayerSpells;
                     auto* abilities=p->fields.PlayerAbilities;
@@ -115,7 +116,7 @@
                         PlayerAbilities::SetAbility(abilities,A::DoubleJump,true);
                     equip(A::Sword,E::Weapon_Sword,Slot::ButtonX);
                     equip(A::MeditateSpell,E::Spell_Meditate,Slot::ButtonY);
-                    std::ofstream(modloader::base_path()/"ready.flag")<<"ready";
+                    preparedInventory=true;
                     note("ready");
                 }
                 if(!std::filesystem::exists(modloader::base_path()/"record.flag")) return;
