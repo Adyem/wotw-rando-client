@@ -23,9 +23,6 @@
     "name" : "cpp-httplib",
     "version>=" : "0.15.3"
   }, {
-    "name" : "libremidi",
-    "version>=" : "4.5.0"
-  }, {
     "name" : "magic-enum",
     "version>=" : "0.9.5"
   }, {
