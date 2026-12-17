@@ -2,7 +2,7 @@
 
 Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori and the Will of the Wisps*. This fork builds on the Ori Randomizer client and modloader. Start a standard adventure or generate a randomized world, then choose which expansion systems to enable for that save.
 
-**Genesis 0.1.0 · Update 1** · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
+**Genesis 0.1.0 · Update 1** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
 
 > **Development build.** You need your own Steam installation of Ori. Build the client from source and use a local profile. Keep backups of your saves and stay signed out of cloud services during testing.
 
