@@ -13,7 +13,7 @@
                 for(int i=0;i<8;i++){
                     float y=133+i*45;
                     if(i==shopRow)selection(57,y,444,40);
-                    label(72,y+7,genesis::lessons[i].name,i==shopRow?white:dim);
+                    label(72,y+7,genesis::lessons[i].name,fighting?(talents.trained(i)?known:unknown):i==shopRow?white:dim);
                     label(338,y+7,talents.trained(i)?"Learned":std::format("{} Light",Forge::lesson(i)),talents.trained(i)?jade:gold);
                 }
                 const auto& skill=genesis::node(shopRow,talents.lessonNode(shopRow));
@@ -35,9 +35,10 @@
                     float y=132+61*i;
                     bool focus=shopRow==i,owned=forge.unlocked(w,i);
                     if(focus)selection(57,y,442,56);
-                    label(75,y+15,genesis::weapons[w][i].name,base && focus?white:dim);
+                    if(fighting && (focus || arsenal.slot[w]==i))emberGlow(175,y+28,241);
+                    label(75,y+15,genesis::weapons[w][i].name,fighting?(base && owned?known:unknown):base && focus?white:dim);
                     label(341,y+15,!base?"Unavailable":arsenal.slot[w]==i?"Equipped":owned?"Owned":
-                        !merchant || forge.randomized?"Locked":std::format("{} Light",Forge::price(i)),!base?dim:owned?jade:gold);
+                        !merchant || forge.randomized?"Locked":std::format("{} Light",Forge::price(i)),fighting?(base && owned?known:unknown):!base?dim:owned?jade:gold);
                 }
                 auto& item=genesis::weapons[w][shopRow];
                 auto owned=forge.unlocked(w,shopRow);
@@ -60,7 +61,7 @@
                 else label(545,350,"Unlock the original ability to equip it.",dim);
             }
             filament(58,509,916,dim);
-            label(59,537,shopConfirm?std::format("Spend {} Spirit Light?  A confirms.",cost):feedback,shopConfirm?gold:white);
+            label(59,537,fighting?combatMessage:shopConfirm?std::format("Spend {} Spirit Light?  A confirms.",cost):feedback,fighting?warning:shopConfirm?gold:white);
             label(59,605,"LB / RB   Page      D-pad   Choose",cyan);
-            label(550,605,"A   Apply       B   Cancel or close",white);
-            label(59,638,"Keyboard     Q / E     Arrows     Enter     Escape",dim);
+            label(550,605,fighting?"Read only       B   Close":"A   Apply       B   Cancel or close",white);
+            label(59,638,fighting?"Keyboard     Q / E     Arrows     Escape":"Keyboard     Q / E     Arrows     Enter     Escape",dim);

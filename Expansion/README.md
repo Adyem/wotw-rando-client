@@ -6,6 +6,12 @@ The Git checkout at the parent directory is the project root. Open **Design Docu
 
 Run `Expansion\build.cmd` from the repository root on this PC. It uses Visual Studio 2022 Community, clang-cl and vcpkg. Install the Visual Studio C++ desktop tools with ATL, CMake and Ninja. Use a bootstrapped vcpkg Git checkout under .tools/vcpkg2 or set VCPKG_ROOT before building. Expansion/vcpkg.json pins the three loader dependencies to the tested registry baseline. The first setup needs network access. Output goes to Expansion/build/phase1/runtime. The root CMake project is the full upstream randomizer. Use the expansion build for Genesis.
 
+## Combat lock
+
+New worlds default to **Combat lock** on. Older saves also use On. Switch it off during world creation to allow changes at any time and hide the red glow.
+
+An enemy targeting Ori within 18 metres, an active combat shrine, a visible boss health bar or damage dealt or taken locks changes for five seconds of gameplay after the last signal. Pausing freezes the countdown. You can inspect talents and affinities and rebind X, Y and B on the ability wheel. Equipped variants, Regenerate modes, talent allocations and build selection stay fixed. In Affinities, light grey means owned and dark grey means locked.
+
 ## Skulls
 
 Open **Skulls** above **Start game** when creating either kind of world. Move with the D-pad and use A to switch each modifier on or off. B returns to setup with the draft choices intact. The damage preview shows the combined skull multipliers before talents and native difficulty adjustments. All ten choices are optional and default to off.
@@ -28,6 +34,8 @@ Continue shows a read-only list of active skulls. The debugger's **Skulls** row 
 Skulls do not change the seed generator's route assumptions. Recovery restrictions and increased damage may make a generated route harder than its logic rating suggests.
 
 Use `Review.cmd -SkullCheck` for the recorded persistence scenario. It creates a disposable Hard world with Titan and Wrath, replaces Titan with Famine through the debugger, returns to the title screen, then selects Continue in the same process. It checks the resulting modifiers in the Continue panel, gameplay and saved progress, and compares the untouched slot's save hash. Inspect `SkullSetup.png`, `SkullDebug.png`, `Continue1.png` and `review.mp4` in the run's WorldSession folder. This scenario checks selection and persistence. Individual combat effects require gameplay checks.
+
+Run `Review.cmd -EncounterCheck` to visit the Hornbug arena and activate a combat shrine on a disposable copy. The recording checks the native boss bar and shrine state alongside the combat lock. This is separate from the shrine reward test.
 
 ## Headless regression checks
 
@@ -97,6 +105,21 @@ Return to the title to switch between vanilla and randomized worlds. The combine
 The title should show Genesis 0.1.0 and Dev build. Use only a local profile. Local campaign files go to Expansion/build/phase1/runtime/Practice/SandboxSaves. Practice.cmd uses the same saves. The diagnostic switch `-LoaderOnly` runs the older loader without the campaign screen and retains its separate runtime/SandboxSaves folder. Account services and settings can still be shared. The build remains experimental. Windows recorded a shutdown fault on both the staged game and the original Steam launch. See docs/Compatibility.md for the observations.
 
 ## In-game practice
+
+With elemental weapons enabled, cycle a weapon in the debugger to try the entries marked **Debug only**. These last until you change the selection or reload the world. The regular Affinities page, Twillen, randomizer and saved equipment keep the original 33 unlocks. The ability wheel still binds the base weapon.
+
+| Weapon | Debug only |
+| --- | --- |
+| Spirit Edge | Frost Edge |
+| Spike | Dawn Spike, Gale Spike |
+| Sentry | Dawn Sentry, Dusk Sentry |
+| Spirit Smash | Dusk Maul, Gale Maul |
+| Spirit Arc | Dusk Arc, Volt Arc |
+| Light Burst | Volt Burst, Gale Burst |
+| Spirit Star | Ember Star, Dawn Star |
+| Blaze | Volt Blaze, Gale Blaze |
+
+Run `Review.cmd -DebugVariantsCheck` on a disposable practice copy to record all 15 against the stationary target. The test checks a native hit, the elemental response and the swing or tinted layers. Inspect the Debug screenshots and timeline alongside the recording.
 
 With Steam running and Ori closed, double-click **Practice.cmd** in Expansion after building. This starts the staged game with its own local practice slot directory. Stay signed out of Microsoft cloud services. Use only a disposable campaign. The current local test is slot 2 in Inkwater Marsh.
 

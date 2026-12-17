@@ -91,6 +91,10 @@
         int visits=0;
         float profileSince=-1;
         bool talentCheck=false,arsenalCheck=false,sentryCheck=false,burstCheck=false,radiantCheck=false;
+        bool encounterCheck=false;
+        float interactUntil=-1;
+        float bossVisibleAt=-100;
+        bool debugVariantsCheck=false,debugApplied=false;
         Weapon testWeapon=Weapon::Edge;
         int fieldsSeen=0;
         int layers=0,visuals=0,shots=0;
@@ -123,6 +127,8 @@
             requested=enabled && flag && std::string(flag)=="1" && std::filesystem::exists(modloader::base_path()/"review.flag");
             regenCheck=requested && std::filesystem::exists(modloader::base_path()/"regen.flag");
             arsenalCheck=requested && std::filesystem::exists(modloader::base_path()/"arsenal.flag");
+            encounterCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"encounters.flag");
+            debugVariantsCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"debug-variants.flag");
             bowTargets=arsenalCheck && std::filesystem::exists(modloader::base_path()/"bow-targets.flag");
             spikeTalents=arsenalCheck && std::filesystem::exists(modloader::base_path()/"spike-talents.flag");
             meleeTalents=arsenalCheck && std::filesystem::exists(modloader::base_path()/"melee-talents.flag");
@@ -150,6 +156,7 @@
                     data.at("slot").get_to(worldSlot);
                     genesis::loadSeed(campaign,data.at("seed"));
                     data.at("elements").get_to(campaign.elements);
+                    campaign.combatLock=data.value("combatLock",true);
                     data.at("talents").get_to(campaign.talents);
                     if(!campaign.skulls.read(data))throw std::runtime_error("Invalid skull options");
                     data.at("difficulty").get_to(campaign.difficulty);
@@ -435,11 +442,12 @@
                 if(campaignOpen && !switchPrompt){
                     if(auto* value=std::getenv("GENESIS_STANDARD_OPTIONS")){
                         std::string_view options(value);
-                        if((options.size()==3 || options.size()==3+genesis::Skulls::Count) && options[0]>='0' && options[0]<='2' &&
+                        if((options.size()==3 || options.size()==3+genesis::Skulls::Count || options.size()==4+genesis::Skulls::Count) && options[0]>='0' && options[0]<='2' &&
                            options.substr(1).find_first_not_of("01")==std::string_view::npos){
                             campaign.difficulty=options[0]-'0';
                             campaign.talents=options[1]=='1';campaign.elements=options[2]=='1';
-                            campaign.shuffle=false;campaign.row=8;
+                            campaign.shuffle=false;campaign.row=9;
+                            if(options.size()==4+genesis::Skulls::Count){campaign.combatLock=options.back()=='1';options.remove_suffix(1);}
                             for(size_t i=3;i<options.size();++i)if(options[i]=='1')campaign.skulls.toggle(int(i-3));
                             campaignHint="Standard settings restored. A to start.";
                         }

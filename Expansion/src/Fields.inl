@@ -147,8 +147,8 @@
     }
     void record_contact(Weapon w,Affinity a,app::Vector3 at,app::Vector2 force,app::EnemyEntity* enemy,bool burst){
         if(burst)emit_field(Weapon::Hammer,Affinity::Radiant,at,{},enemy);
-        if((w==Weapon::Star || w==Weapon::Blaze) && a==Affinity::Frost)emit_field(w,a,at);
-        if(w==Weapon::Star && a==Affinity::Wind)emit_field(w,a,at,force,enemy);
+        if((w==Weapon::Star || w==Weapon::Blaze || w==Weapon::Edge) && a==Affinity::Frost)emit_field(w,a,at);
+        if(a==Affinity::Wind && w!=Weapon::Arc && w!=Weapon::Sentry && w!=Weapon::Edge)emit_field(w,a,at,force,enemy);
         if(w==Weapon::Hammer)hammer_contact(at);
         if(w==Weapon::Spike)spear_contact(at);
         if(w==Weapon::Arc && (a==Affinity::Frost || a==Affinity::Wind)){
@@ -307,6 +307,8 @@
         if(rate!=1){f.SettleTime=settle;f.ImpactDuration=impact;f.EndDuration=end;}
     }
     IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,DealAreaDamage,app::SeinSpiritSpearSpell* self,app::SeinSpiritSpearSpell_FlyingSpear flying){
+        if(review::running && review::debugVariantsCheck)
+            review::note(std::format("spike impact,{},{},{},radius {}",flying.m_target.x,flying.m_target.y,flying.m_target.z,self->fields.DamageArea));
         auto flight=projectiles.resolve(arsenal,Weapon::Spike,flying.DamageID,enabled);
         next::SeinSpiritSpearSpell::DealAreaDamage(self,flying);
         if(enabled)spear_contact(flying.m_target);

@@ -30,7 +30,7 @@ bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasF
 }
 
 inline nlohmann::json encodeProgress(const Talents& talents,const Forge& forge,const SeedValue& savedCampaign){
-    return {{"schema",8},{"profile",talents.profile},{"builds",talents.builds},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
+    return {{"schema",8},{"combatLock",talents.combatLock},{"profile",talents.profile},{"builds",talents.builds},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
         {"regenerate",int(forge.recovery)},
         {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
         {"pickups",talents.pickups},{"upgrades",talents.upgrades},{"skulls",talents.skulls.mask},
@@ -70,6 +70,7 @@ inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& fo
         if(version<1 || version>8)return false;
         if(!data.at("trees").is_array() || data.at("trees").size()!=(version==1?6:version<6?8:version<8?15:17))return false;
         genesis::Talents pending;
+        pending.combatLock=data.value("combatLock",true);
         if(!pending.skulls.read(data))return false;
         if(data.contains("lastWell") && !data["lastWell"].is_null()){
             const auto& well=data.at("lastWell");
@@ -149,6 +150,8 @@ inline bool restoreRandomizedProgress(const nlohmann::json& meta,int slot,const 
         if(progress.at("schema")>=4 && saved.seedValue()!=world.seedValue())return false;
     }
     if(!progress.contains("skulls") && !pending.skulls.read(meta))return false;
+    if(meta.contains("combatLock") && !meta["combatLock"].is_boolean())return false;
+    pending.combatLock=meta.value("combatLock",true);
     pending.enabled=meta.at("talents").get<bool>();
     gear.enabled=meta.at("elements").get<bool>();
     gear.randomized=true;

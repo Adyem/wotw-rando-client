@@ -19,6 +19,39 @@
     unsigned previous=0;
     enum Button:unsigned { Up=1,Down=2,Left=4,Right=8,Accept=16,Back=32,Prev=64,Next=128,Toggle=256 };
     unsigned pending=0;
+    enum class Cue { Navigate,Confirm,Cancel,Invalid,Increase,Decrease,Equip,Remove };
+    void menu_sound(Cue cue){
+        using namespace app::classes;
+        app::UISoundSettingsAsset* sounds=nullptr;
+        if(campaignOpen){
+            auto* title=types::TitleScreenManager::get_class()->static_fields->s_instance;
+            if(title && il2cpp::unity::is_valid(title))sounds=title->fields.UiSoundSettingsAsset;
+        }else{
+            auto* menu=Game::UI::get_Menu();
+            if(menu && il2cpp::unity::is_valid(menu))sounds=menu->fields.Sounds;
+        }
+        if(!sounds || !il2cpp::unity::is_valid(sounds))return;
+        auto& f=sounds->fields;
+        auto* event=f.Navigate;
+        switch(cue){
+            case Cue::Navigate:break;
+            case Cue::Confirm:event=f.ConfirmItem;break;
+            case Cue::Cancel:event=f.CancelItem;break;
+            case Cue::Invalid:event=f.InvalidItem;break;
+            case Cue::Increase:event=f.Increment;break;
+            case Cue::Decrease:event=f.Decrement;break;
+            case Cue::Equip:event=f.SpiritShardEquipped;break;
+            case Cue::Remove:event=f.SpiritShardUnequipped;break;
+        }
+        if(!event)event=f.Navigate;
+        if(event)UISoundSettingsAsset::PlaySoundEvent(sounds,event);
+    }
+    void sound_input(unsigned keys,bool adjust=false){
+        if(keys&Back)menu_sound(Cue::Cancel);
+        else if(keys&Accept)menu_sound(Cue::Confirm);
+        else if(adjust && (keys&(Left|Right)))menu_sound(keys&Left?Cue::Decrease:Cue::Increase);
+        else if(keys&(Up|Down|Left|Right|Prev|Next))menu_sound(Cue::Navigate);
+    }
     app::MenuTabManager* tabs=nullptr;
     int enteredFrom=0;
     void enter_debug(int from){
@@ -36,6 +69,7 @@
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenNextTab, app::MenuTabManager* self){
         if(book() && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory){
             tabs=self;
+            menu_sound(Cue::Navigate);
             if(forge.enabled || talents.enabled)enter_affinities(1);else enter_debug(1);
             return;
         }
@@ -47,6 +81,7 @@
             auto& list=self->fields.Tabs->fields;
             if(i>=0 && i<list._size && list._items && list._items->vector[i] &&
                 list._items->vector[i]->fields.Screen==ScreenId::Inventory){
+                menu_sound(Cue::Navigate);
                 tabs=self; enter_debug(-1);return;
             }
         }
@@ -82,6 +117,10 @@
             drive(Cmd::Jump,t<review::jumpUntil,jumping);
             drive(SpellInventory::BindingToButton(Slot::ButtonX),t<review::attackUntil,swinging);
             drive(SpellInventory::BindingToButton(Slot::ButtonY),t<review::healUntil,healing);
+            if(review::encounterCheck){
+                static bool interacting=false;
+                drive(Cmd::Interact,t<review::interactUntil,interacting);
+            }
             return;
         }
         float now=U::Time::get_unscaledTime();
@@ -145,7 +184,11 @@
         feedback=std::format("Added {} Spirit Light. Balance  {}",grant.amount(),light_balance());
         return true;
     }
+    bool combat_restricted(int row){
+        return combat.locked() && ((row>=Edge && row<=Element) || row==TalentMode || row==Unlock);
+    }
     void debug_action(int row,int dir){
+        if(combat_restricted(row)){feedback=combatMessage;return;}
         using namespace app::classes;
         auto* p=regen_player();
         if(!p || Grdk::Wrapper::get_InitializedOk()){feedback="Local practice only.";return;}
@@ -182,10 +225,10 @@
             case Edge: case SpikeRow: case SentryRow: case HammerRow: case ArcRow: case BurstRow: case StarRow: case BlazeRow:{
                 if(!forge.enabled){feedback="Elemental weapons are off for this save.";return;}
                 auto w=Weapon(row-Edge);
-                int count=genesis::variants(int(w))+1;
+                int count=genesis::debugVariants+1;
                 int nextIndex=(arsenal.slot[int(w)]+count+dir)%count;
                 if(w==Weapon::Edge) change(nextIndex);
-                else arsenal.select(w,nextIndex);
+                else arsenal.selectDebug(w,nextIndex);
                 feedback=arsenal.get(w).detail;
                 break;
             }
@@ -254,13 +297,15 @@
             }
             if(U::Input::GetKeyDown_1(Key::JoystickButton3)||U::Input::GetKeyDown_1(Key::Tab)){
                 auto old=talents;
-                if(U::Time::get_time()<combatUntil)feedback="Finish combat to switch builds.";
+                if(combat.locked())feedback=combatMessage;
                 else if(!talents.nextBuild())feedback="Complete a shrine to unlock a build.";
                 else if(!save_talents()){talents=old;feedback="Unable to save build.";}
                 else feedback=std::format("Using build {}.",talents.profile+1);
+                menu_sound(talents.profile==old.profile?Cue::Invalid:Cue::Navigate);
                 return;
             }
             if(keys&(Prev|Next))return;
+            if(branchFocus || !(keys&Accept))sound_input(keys);
             if(branchFocus){
                 if(keys&(Left|Right)){
                     talentTree=treeSelector.move(talentTree,(keys&Left)?-1:1);
@@ -286,13 +331,18 @@
             talentNode=y*4+std::min(x,cols-1);
             if(keys&Accept){
                 auto old=talents;
+                if(combat.locked()){feedback=combatMessage;menu_sound(Cue::Invalid);return;}
                 if(!talents.toggle(talentTree,talentNode))feedback=talents.hint(talentTree,talentNode);
                 else if(!save_talents()){talents=old;feedback="Could not save this allocation.";}
                 else feedback="Allocation saved.";
+                bool learned=talents.has(talentTree,talentNode);
+                menu_sound(old.has(talentTree,talentNode)==learned?Cue::Invalid:learned?Cue::Equip:Cue::Remove);
             }
             return;
         }
         unsigned k=pending;pending=0;
+        if(debugSkull<0 && combat_restricted(cursor) && (k&(Accept|Left|Right)))menu_sound(Cue::Invalid);
+        else if(!(k&Next) || enteredFrom<=0)sound_input(k,true);
         if(debugSkull>=0 && !toggle && !(k&(Prev|Next))){
             if(k&Back){debugSkull=-1;feedback.clear();}
             else if(k&(Up|Down)){
@@ -412,6 +462,19 @@
         if(now<due || step==4)return;
         auto* menu=app::classes::Game::UI::get_Menu();
         if(step==0 && talentPage){
+            static int trial=0,points=0;
+            if(trial==0){
+                points=talents.unspent();combat.engage();pending=Accept;
+                ++trial;due=now+.4f;return;
+            }
+            if(trial==1){
+                if(!combat.locked() || points!=talents.unspent() || feedback!=combatMessage){
+                    std::ofstream(modloader::base_path()/"shop-result.txt")<<"combat talent lock failed";step=4;return;
+                }
+                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"CombatTalents.png").wstring()));
+                ++trial;due=now+.4f;return;
+            }
+            combat={};feedback.clear();
             due=now+.9f;step=1;return;
         }
         if(step==1){
@@ -542,7 +605,19 @@
                     button=Up;break;
                 case 12:ok&=grid && shopTab==1;button=Left;break;
                 case 13:ok&=grid && shopRow==1;button=Left;break;
-                case 14:ok&=grid && shopRow==0 && arsenal.slot[0]==1;button=Accept;break;
+                case 14:{
+                    static int trial=0;
+                    ok&=grid && shopRow==0 && arsenal.slot[0]==1 && forge.equipped[0]==1;
+                    if(trial==0){combat.engage();button=Accept;--step;}
+                    else if(trial==1){
+                        ok&=combat.locked() && feedback==combatMessage;
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"CombatAffinities.png").wstring()));
+                        button=Up;--step;
+                    }else if(trial==2){ok&=shopTab==recoveryTab;button=Accept;--step;}
+                    else if(trial==3){ok&=regen.kind==Regen::Fire && feedback==combatMessage;button=Down;--step;}
+                    else{combat={};feedback.clear();button=Accept;}
+                    ++trial;break;
+                }
                 case 15:ok&=grid && arsenal.slot[0]==0 && forge.equipped[0]==0;button=Right;break;
                 case 16:ok&=grid && arsenal.slot[0]==0;button=Accept;break;
                 case 17:{

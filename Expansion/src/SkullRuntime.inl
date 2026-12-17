@@ -13,6 +13,7 @@
     }
     IL2CPP_INTERCEPT(void, RestoreCheckpointController, FinishLoading,app::RestoreCheckpointController* self){
         next::RestoreCheckpointController::FinishLoading(self);
+        combat={};
         if(ironDeath){ironReturn=true;ironDeath=false;}
     }
     void skull_tick(app::GameController* game,float dt){

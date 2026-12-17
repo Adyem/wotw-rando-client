@@ -58,36 +58,38 @@
             return std::format("Bind {} to the hotbar to activate.",genesis::treeNames[tree]);
         return talents.trained(tree)?"Lesson active in this build.":"Lesson will activate on purchase.";
     }
-    void shop_action(){
+    bool shop_action(){
+        if(combat.locked()){shopConfirm=false;feedback=combatMessage;return false;}
         if(shopTab==0){
             int price=Forge::lesson(shopRow);
-            if(!talents.enabled || !merchant || !price || talents.trained(shopRow)){feedback="Already learned.";return;}
-            if(light_balance()<price){feedback="Not enough Spirit Light.";return;}
-            if(!shopConfirm){shopConfirm=true;return;}
+            if(!talents.enabled || !merchant || !price || talents.trained(shopRow)){feedback="Already learned.";return false;}
+            if(light_balance()<price){feedback="Not enough Spirit Light.";return false;}
+            if(!shopConfirm){shopConfirm=true;return true;}
             shopConfirm=false;
             talents.upgrades|=1u<<shopRow;
-            if(!buy(price)){talents.upgrades&=~(1u<<shopRow);feedback="Purchase failed. No payment taken.";return;}
-            feedback=std::format("Learned {} from Twillen.",genesis::lessons[shopRow].name);return;
+            if(!buy(price)){talents.upgrades&=~(1u<<shopRow);feedback="Purchase failed. No payment taken.";return false;}
+            feedback=std::format("Learned {} from Twillen.",genesis::lessons[shopRow].name);return true;
         }
         int w=shopTab-1;
         auto result=forge.quote(w,shopRow,owns_weapon(w),int(talents.discoveries.size()),light_balance(),merchant);
         switch(result){
-            case Forge::NeedsWeapon:feedback="Unlock the original ability first.";return;
-            case Forge::NeedsOre:feedback="Find more Gorlek Ore first.";return;
-            case Forge::TooPoor:feedback="Not enough Spirit Light.";return;
-            case Forge::Locked:feedback=forge.randomized?"Find this variant in the world.":"Visit Twillen to forge this variant.";return;
-            case Forge::Invalid:feedback="Elemental weapons are disabled.";return;
+            case Forge::NeedsWeapon:feedback="Unlock the original ability first.";return false;
+            case Forge::NeedsOre:feedback="Find more Gorlek Ore first.";return false;
+            case Forge::TooPoor:feedback="Not enough Spirit Light.";return false;
+            case Forge::Locked:feedback=forge.randomized?"Find this variant in the world.":"Visit Twillen to forge this variant.";return false;
+            case Forge::Invalid:feedback="Elemental weapons are disabled.";return false;
             default:break;
         }
-        if(sample.move || !tints.empty()){feedback="Finish the current swing first.";return;}
+        if(sample.move || !tints.empty()){feedback="Finish the current swing first.";return false;}
         int price=result==Forge::Purchase?Forge::price(shopRow):0;
-        if(price && !shopConfirm){shopConfirm=true;return;}
+        if(price && !shopConfirm){shopConfirm=true;return true;}
         shopConfirm=false;
         auto prior=forge;
         forge.grant(w,shopRow);forge.equipped[w]=shopRow;
-        if(!buy(price)){forge=prior;feedback="Unable to save. No payment taken.";return;}
+        if(!buy(price)){forge=prior;feedback="Unable to save. No payment taken.";return false;}
         if(!w)change(shopRow);else arsenal.select(Weapon(w),shopRow);
         feedback=std::string("Equipped ")+genesis::weapons[w][shopRow].name;
+        return true;
     }
     // Suppress vanilla purchases only while the expansion owns Twillen's panel.
     IL2CPP_INTERCEPT(void, SpiritShardsShopScreen, PurchaseUpdate,app::SpiritShardsShopScreen* self){
@@ -109,7 +111,7 @@
         enter_shop(false);
         enteredFrom=from;
         if(!forge.enabled)shopTab=recoveryTab;
-        shopRow=forge.enabled?arsenal.slot[0]:regen.column();
+        shopRow=forge.enabled?(genesis::debugOnly(0,arsenal.slot[0])?forge.equipped[0]:arsenal.slot[0]):regen.column();
         feedback.clear();
     }
     void affinity_update(unsigned keys){
@@ -132,26 +134,29 @@
                 shopRow=(shopRow+count+((keys&Right)?1:-1))%count;
             }
         }else if(keys&Accept){
+            if(combat.locked()){feedback=combatMessage;menu_sound(Cue::Invalid);return;}
             if(shopTab==recoveryTab){
-                if(!owns_regenerate()){feedback="Unlock Regenerate first.";return;}
-                if(playingRegen || regen.phase==Regen::Casting){feedback="Finish casting Regenerate first.";return;}
+                if(!owns_regenerate()){feedback="Unlock Regenerate first.";menu_sound(Cue::Invalid);return;}
+                if(playingRegen || regen.phase==Regen::Casting){feedback="Finish casting Regenerate first.";menu_sound(Cue::Invalid);return;}
                 auto previousMode=forge.recovery;
                 forge.recovery=Regen::fromColumn(shopRow);
-                if(!save_talents()){forge.recovery=previousMode;feedback="Unable to save Regenerate.";return;}
+                if(!save_talents()){forge.recovery=previousMode;feedback="Unable to save Regenerate.";menu_sound(Cue::Invalid);return;}
                 if(regen.kind!=forge.recovery){
                     reset_regen_player();queuedCast=false;
                     regen.kind=forge.recovery;
                 }
                 feedback=std::format("Equipped {} Regenerate.",regen.name());
+                menu_sound(Cue::Equip);
                 return;
             }
-            if(!owns_weapon(shopTab-1)){feedback="Unlock the original ability first.";return;}
-            shop_action();
+            if(!owns_weapon(shopTab-1)){feedback="Unlock the original ability first.";menu_sound(Cue::Invalid);return;}
+            menu_sound(shop_action()?Cue::Equip:Cue::Invalid);
         }
     }
     void shop_update(){
         unsigned keys=pending;pending=0;
         if(merchant!=at_twillen()){leave_debug();return;}
+        if(!(keys&Accept) && !(keys&Prev && !merchant && enteredFrom<0))sound_input(keys);
         if(keys&Back){
             if(shopConfirm){shopConfirm=false;feedback="Purchase cancelled.";return;}
             leave_debug();
@@ -171,5 +176,5 @@
             shopRow=(shopRow+((keys&Down)?1:rows-1))%rows;
             shopConfirm=false;feedback="";return;
         }
-        if(keys&Accept)shop_action();
+        if(keys&Accept)menu_sound(shop_action()?Cue::Confirm:Cue::Invalid);
     }

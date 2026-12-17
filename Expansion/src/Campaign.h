@@ -281,7 +281,7 @@ struct Campaign : SeedValue {
         for(int i=0;i<int(values.size());i++)if(header[parameters[i].header] && rowIndex--==0)return i;
         return -1;
     }
-    bool talents=true,elements=true,shuffle=false;
+    bool talents=true,elements=true,shuffle=false,combatLock=true;
     // Recorded routes with pinned pickups must reproduce their original reward pool.
     bool legacyRoute=false;
     int row=0,digit=0;
@@ -399,9 +399,10 @@ struct Campaign : SeedValue {
         else if(row==1)shuffle=!shuffle;
         else if(row==2)talents=!talents;
         else if(row==3)elements=!elements;
+        else if(row==8)combatLock=!combatLock;
     }
     void move(int direction){
-        do {row=(row+direction+9)%9;}while(row>=4 && row<=6 && !shuffle);
+        do {row=(row+direction+10)%10;}while(row>=4 && row<=6 && !shuffle);
     }
 };
 }

@@ -135,8 +135,9 @@
     IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,EnterShootSpear,app::SeinSpiritSpearSpell* self){
         if(review::arsenalCheck && review::running && review::testWeapon==Weapon::Spike){
             auto target=review::home;target.x+=12.f;target.y+=.8f;
-            if(review::spikeTalents)target=review::spikeTarget;
+            if(review::spikeTalents || review::debugVariantsCheck)target=review::spikeTarget;
             app::classes::SeinSpiritSpearSpell::set_AttackTargetPosition(self,target);
+            if(review::spikeTalents || review::debugVariantsCheck)aim_practice_spear(self);
         }
         combat_action();
         arsenal.spikeLanded=false;
@@ -153,6 +154,7 @@
             if(i>=count){
                 spikeRelease={spear.DamageID,now+std::max(.25f,spear.m_duration)+.15f,held};
                 if(review::running)review::note(std::format("spike release id,{},duration,{}",spear.DamageID,spear.m_duration));
+                if(review::running)review::note(std::format("spike target,{} {} {},lock {}",spear.m_target.x,spear.m_target.y,spear.m_target.z,spear.Attackable!=nullptr));
             }
             auto flight=projectiles.resolve(arsenal,Weapon::Spike,spear.DamageID);
             color_component(Weapon::Spike,spear.SpearTransform,"spear",1.f);

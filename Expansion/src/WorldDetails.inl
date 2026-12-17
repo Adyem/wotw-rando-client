@@ -55,6 +55,7 @@
                 if(state.is_object() || meta.is_object()){
                     add("Talents",meta.contains("talents")?setting(meta,"talents"):setting(state,"enabled"));
                     add("Elements",setting(meta.contains("elements")?meta:state,"elements"));
+                    add("Combat lock",(randomized?meta:state).value("combatLock",true)?"On":"Off");
                 }
                 // This preview can also drive Titan on the first room's spawns.
                 // Use the same slot and seed validation as gameplay.

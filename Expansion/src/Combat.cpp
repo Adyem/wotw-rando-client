@@ -60,6 +60,12 @@
 #include <Modloader/app/methods/RestoreCheckpointController.h>
 #include <Modloader/app/methods/PlayerSpiritShards.h>
 #include <Modloader/app/types/ShrineCombat.h>
+#include <Modloader/app/methods/ShrineCombat.h>
+#include <Modloader/app/methods/BossHealthbar.h>
+#include <Modloader/app/methods/BossHealthbar2.h>
+#include <Modloader/app/types/UI.h>
+#include <Modloader/app/structs/SeinUI.h>
+#include "CombatLock.h"
 #include <Modloader/app/types/CollectablePlaceholder.h>
 #include <Modloader/app/methods/CollectablePlaceholder.h>
 #include <Modloader/app/types/ShardSlotUpgradePickup.h>
@@ -79,6 +85,7 @@
 #include <Modloader/app/methods/UnityEngine/Object.h>
 #include <Modloader/app/types/DamageReceiver.h>
 #include <Modloader/app/methods/TitleScreenManager.h>
+#include <Modloader/app/methods/UISoundSettingsAsset.h>
 #include <Modloader/app/types/TitleScreenManager.h>
 #include <Modloader/app/methods/LegacyTransparencyAnimator.h>
 #include <Modloader/app/methods/MoonTimelineUiFader.h>
@@ -130,6 +137,8 @@
 #include <Modloader/app/methods/MeleeComboMoveHammerSimple.h>
 #include <Modloader/app/methods/MeleeComboMoveHammerChargeable.h>
 #include <Modloader/app/methods/SeinSpiritSpearSpell.h>
+#include <Modloader/app/methods/EntityTargetting.h>
+#include <Modloader/app/types/EntityTargetting.h>
 #include <Modloader/app/methods/BowArrow.h>
 #include <Modloader/app/methods/SpiritGrenade.h>
 #include <Modloader/app/methods/ChakramProjectile.h>
@@ -305,6 +314,7 @@ namespace {
         }
     }
     bool lingering(Weapon w);
+    void aim_practice_spear(app::SeinSpiritSpearSpell* spell);
     #include "WeaponColors.inl"
     void color_slash(app::Component_1* part,const char* kind,bool) {
         color_component(Weapon::Edge,part,kind,.46f);
@@ -357,6 +367,7 @@ namespace {
             return;
         }
         const auto color = active.affinity == "ember" ? app::Color{1.65f, .94f, .51f, original.a}
+                         : active.affinity == "frost" ? app::Color{.32f,1.35f,1.8f,original.a}
                          : active.affinity == "wind" ? app::Color{.15f,1.52f,.62f,original.a}
                          : active.affinity == "storm" ? app::Color{.12f,.58f,1.8f,original.a}
                          : active.affinity == "umbral" ? app::Color{.64f, .26f, 1.f, original.a}
@@ -726,6 +737,60 @@ namespace {
     }
     #include "Fields.inl"
     #include "TrainingEnemy.inl"
+    // Recorded throws use the practice clone's actual lock-on target. A world
+    // position alone can produce an impact visual without a direct strike.
+    void aim_practice_spear(app::SeinSpiritSpearSpell* spell){
+        using namespace app::classes;
+        auto* dummy=trainingEnemy.get();
+        if(!dummy)return;
+        auto* go=il2cpp::unity::get_game_object(dummy);
+        auto* aim=reinterpret_cast<app::EntityTargetting*>(U::GameObject::GetComponentInChildren_1(
+            go,il2cpp::get_runtime_type(types::EntityTargetting::get_class()),false));
+        if(!aim || aim->fields.Entity!=reinterpret_cast<app::Entity*>(dummy)){
+            review::note("no practice lock-on component");return;
+        }
+        auto& f=aim->fields;
+        f.CanBeTargettedBySpear=true;
+        f.UsesTargettingProxyForSpear=false;
+        EntityTargetting::RefreshAttackable(aim);
+        auto at=EntityTargetting::get_Position(aim);
+        review::note(std::format("practice lock-on,registered {},eligible {},at {} {}",f.m_isRegistered,
+            EntityTargetting::CanBeSpiritSpeared(aim),at.x,at.y));
+        if(!EntityTargetting::CanBeSpiritSpeared(aim))return;
+        SeinSpiritSpearSpell::set_AttackTargetPosition(spell,at);
+        spell->fields.m_closestAttackTarget=reinterpret_cast<app::IAttackable*>(aim);
+        spell->fields.m_isClosestAttackTargetAnEntityTargetting=true;
+        spell->fields.m_closestAttackTargetAsEntity=f.Entity;
+    }
+    // Sample the native AI decision on live enemies. No scene scans or retained actor pointers.
+    IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnUpdate, app::EnemyEntity* self){
+        using namespace app::classes;
+        if(enabled && inWorld && talents.combatLock && self!=trainingEnemy.get() &&
+           self->fields._.VitalState==app::Entity_EntityVitalState__Enum::Alive){
+            auto* entity=reinterpret_cast<app::Entity*>(self);
+            if(Moon::Entity::get_IsAggroed(entity)){
+                if(auto* p=regen_player()){
+                    auto at=Moon::Entity::get_EntityRootPosition(entity);
+                    auto pos=SeinCharacter::get_Position(p);
+                    combat.enemy(true,true,at.x-pos.x,at.y-pos.y);
+                }
+            }
+        }
+        next::Moon::EnemyEntity::OnUpdate(self);
+    }
+    void boss_combat(){
+        combat.engage();
+        if(review::encounterCheck)review::bossVisibleAt=U::Time::get_unscaledTime();
+    }
+    IL2CPP_INTERCEPT(void, BossHealthbar, FixedUpdate,app::BossHealthbar* self){
+        next::BossHealthbar::FixedUpdate(self);
+        if(enabled && inWorld && talents.combatLock && self->fields.m_visible)boss_combat();
+    }
+    IL2CPP_INTERCEPT(void, BossHealthbar2, FixedUpdate,app::BossHealthbar2* self){
+        next::BossHealthbar2::FixedUpdate(self);
+        if(enabled && inWorld && talents.combatLock && (self->fields.m_visible || app::classes::BossHealthbar2::get_ShouldBeShown(self)))
+            boss_combat();
+    }
     IL2CPP_INTERCEPT(void, GameController, FixedUpdate, app::GameController* self) {
         next::GameController::FixedUpdate(self);
         if (!enabled) return;
@@ -807,6 +872,7 @@ namespace {
             auto result=resolve_seal_hit(hit,seal,[&]{return next::Moon::DamageReceiver::ResolveDamage(self,hit);});
             hit->fields.m_force=force;
             if(review::running)review::note(std::format("field-damage,{:.2f}",result.AmountReceived));
+            combat.damage(result.AmountReceived);
             if(result.AmountReceived>0){
                 if(effects.resolveSeal(enemy))seals.erase(enemy);
                 if(burst && sealBursts.size()<48)sealBursts.emplace_back(center,enemy);
@@ -824,18 +890,23 @@ namespace {
         if(weapon==Weapon::Count){
             // Blaze's periodic burn is not a new strike. Leave the seal for the next weapon.
             const bool burn=kind==Type::Heat && hit->fields.m_abilityType==app::AbilityType__Enum::Blaze;
-            if(!burn && !effects.sealed(enemy) && !talents.skulls.has(Skull::BloodPact))return next::Moon::DamageReceiver::ResolveDamage(self,hit);
             auto* ori=regen_player();
             const bool owned=ori && hit->fields.DamageOwner &&
                 hit->fields.DamageOwner==app::classes::SeinCharacter::get_DamageOwner(ori);
             if(!owned && !burn && kind!=Type::SpiritCresent &&
                 kind!=Type::SpiritSlash && kind!=Type::HeavySpiritSlash)
                 return next::Moon::DamageReceiver::ResolveDamage(self,hit);
+            if(!burn && !effects.sealed(enemy) && !talents.skulls.has(Skull::BloodPact)){
+                auto result=next::Moon::DamageReceiver::ResolveDamage(self,hit);
+                combat.damage(result.AmountReceived);
+                return result;
+            }
             const float base=hit->fields.m_amount;
             const float seal=burn?1.f:float(effects.sealFactor(enemy,weapon));
             hit->fields.m_amount*=float(effects.markFactor(enemy))*talents.skulls.outgoing(false);
             resolving=enemy;
             auto result=resolve_seal_hit(hit,seal,[&]{return next::Moon::DamageReceiver::ResolveDamage(self,hit);});
+            combat.damage(result.AmountReceived);
             if(processingHit && result.AmountReceived>0 && hit->fields.m_amount!=base)
                 resolvedDisplay={hit,result.AmountReceived};
             hit->fields.m_amount=base;
@@ -898,7 +969,6 @@ namespace {
             hit->fields.m_force.x*=bonus.force;hit->fields.m_force.y*=bonus.force;
             hit->fields.m_stunDuration+=bonus.stun+(element==Affinity::Wind?genesis::Arsenal::windStun(linger):0.f);
         }
-        combatUntil=U::Time::get_time()+5;
         auto since=now-lastLaunch;
         bool routing=followUp && since>=0 && since<=2 && talent_bound(6);
         float launchFactor=1;
@@ -924,6 +994,7 @@ namespace {
         resolving = enemy;
         const float native=measure?app::classes::Damage::get_FinalAmount(hit):0;
         auto result=resolve_seal_hit(hit,seal,[&]{return next::Moon::DamageReceiver::ResolveDamage(self,hit);});
+        combat.damage(result.AmountReceived);
         if(processingHit && result.AmountReceived>0 && sent!=amount)
             resolvedDisplay={hit,result.AmountReceived};
         hit->fields.m_amount = amount;
@@ -992,6 +1063,14 @@ namespace {
                 }
             }
             effects.hit(enemy,weapon,element,linger);
+            if(review::running && review::debugVariantsCheck && practiceHit && weapon==review::testWeapon && result.AmountReceived>0){
+                ++review::hits;
+                review::debugApplied|=element==Affinity::Ember?effects.markFactor(enemy)==1.25:
+                    element==Affinity::Umbral?effects.markFactor(enemy)==.75:
+                    element==Affinity::Radiant?effects.sealed(enemy):
+                    element==Affinity::Storm?arsenal.tempo>0:
+                    (element==Affinity::Wind || element==Affinity::Frost) && review::fieldsSeen>0;
+            }
             if(enemy==trainingEnemy.get())++trainingEnemy.hits;
             if(review::running && review::spikeTalents && practiceHit && weapon==Weapon::Spike){
                 const int slot=arsenal.slot[int(weapon)];
@@ -1027,7 +1106,6 @@ namespace {
         if(owner && owner->fields.m_Entity && owner->fields.m_Entity==reinterpret_cast<app::Entity*>(trainingEnemy.get()))return;
         if(!enabled || !hit || hit->fields.m_amount<=0) return next::SeinDamageReciever::OnRecieveDamage(self,hit);
         auto amount=hit->fields.m_amount;
-        combatUntil=U::Time::get_time()+5;
         auto* hp=app::classes::SeinDamageReciever::get_HealthController(self);
         float before=hp?app::classes::SeinHealthController::get_Amount(hp):0;
         if(owner && owner->fields.m_Entity) hit->fields.m_amount*=float(effects.markFactor(owner->fields.m_Entity));
@@ -1044,8 +1122,9 @@ namespace {
         bool partial=hit->fields.m_amount>0;
         next::SeinDamageReciever::OnRecieveDamage(self, hit);
         hit->fields.m_amount=amount;
-        if(hp && il2cpp::unity::is_valid(hp) && app::classes::SeinHealthController::get_Amount(hp)<before){regen.interrupt();recast={};}
+        if(hp && il2cpp::unity::is_valid(hp) && app::classes::SeinHealthController::get_Amount(hp)<before){combat.engage();regen.interrupt();recast={};}
         else if(partial && regen.phase==Regen::Aura) regen.shield=shield;
+        else if(shield>regen.shield)combat.engage();
     }
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnDisable, app::EnemyEntity* self) {
         lastElement.erase(self);
@@ -1106,6 +1185,7 @@ namespace {
     }
     Color tone() {
         if(stock) return {.54f,.91f,1,1};
+        if(active.affinity=="frost") return {.39f,.9f,1,1};
         if(active.affinity=="wind") return {.17f,1,.65f,1};
         if(active.affinity=="storm") return {.09f,.48f,1,1};
         return active.affinity == "radiant" ? Color{1,.85f,.14f,1} :
@@ -1114,9 +1194,9 @@ namespace {
     void clear_bursts();
     void change(int index) {
         if(!tints.empty() || sample.move) {feedback="Finish the swing first."; return;}
-        arsenal.select(Weapon::Edge,index);
+        arsenal.selectDebug(Weapon::Edge,index);
         bool base=index==0;
-        if(!base) active.affinity=index==1?"ember":index==2?"radiant":index==3?"umbral":index==4?"storm":"wind";
+        if(!base) active.affinity=index==1?"ember":index==2?"radiant":index==3?"umbral":index==4?"storm":index==5?"wind":"frost";
         release_effects(0,true);
         clear_bursts();
         stock=base;
@@ -1979,11 +2059,15 @@ namespace {
             }
             return;
         }
-        if(review::playing()){
-            review::run(self);
-            return;
-        }
-        load_talents(inWorld);
+        const bool reviewing=review::playing();
+        if(!reviewing)load_talents(inWorld);
+        if(inWorld && talents.combatLock && regen_player()){
+            const auto* ui=app::classes::Game::UI::get_Menu();
+            combat.tick(U::Time::get_deltaTime(),open || (ui && ui->fields.m_isPaused) ||
+                app::classes::GameController::get_IsSuspended(self),app::classes::ShrineCombat::IsAnyShrineRunning(),false);
+            if(combat.locked())shopConfirm=false;
+        }else combat={};
+        if(reviewing){review::run(self);return;}
         if(inWorld)sync_world();
         restore_loadout();
         if(review::talentCheck && inWorld && !talents.enabled){
@@ -2198,6 +2282,22 @@ namespace {
         label(x,y,first,dim);
         if(!second.empty())label(x,y+28,second,cyan);
     }
+    void draw_combat_glow(float height){
+        auto* ui=app::classes::types::UI::get_class()->static_fields->SeinUI;
+        auto* sys=app::classes::types::UI_Cameras::get_class()->static_fields->System;
+        auto valid=[](auto* p){return p && il2cpp::unity::is_valid(p);};
+        if(!valid(ui) || !valid(ui->fields.AbilityBindingUI) || !U::GameObject::get_activeInHierarchy(ui->fields.AbilityBindingUI)
+            || !valid(sys) || !valid(sys->fields.GUICamera))return;
+        auto* camera=sys->fields.GUICamera->fields.Camera;
+        if(!valid(camera))return;
+        const float size=.13f*height;
+        for(auto* anchor:{ui->fields.BindButtonXAnchor,ui->fields.BindButtonYAnchor,ui->fields.BindButtonBAnchor}){
+            if(!valid(anchor))continue;
+            auto p=U::Camera::WorldToScreenPoint_2(camera,U::Transform::get_position(anchor));
+            glow(p.x,height-p.y,size,size,{1,.025f,.015f,1},.3f*std::min(1.f,combat.remaining*3));
+        }
+    }
+
     #include "PracticeView.inl"
 }
 
@@ -2211,6 +2311,7 @@ void genesis_title_entered(){
 void draw_genesis(bool title) {
     if(!enabled) return;
     if(title && inWorld){
+        combat={};
         // Debugger overrides belong to this visit. A respawn in the same
         // world keeps the selected affinity via reset_regen_player().
         reset_regen_player();
@@ -2227,6 +2328,7 @@ void draw_genesis(bool title) {
     const float width=static_cast<float>(U::Screen::get_width());
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
+    if(!title && !book() && talents.combatLock && combat.locked())draw_combat_glow(height);
     if(title && campaignOpen)draw_campaign(width,height);
     if(title && !campaignOpen && worldDetails.slot>=0 && worldOpened<0 &&
        app::classes::TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::ProfileSelected){
@@ -2396,10 +2498,12 @@ void draw_genesis(bool title) {
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
         label(27,22,std::format("{:02} / 12    Regenerate    {}    {}",review::index+1,
             review::issued?regen.name():"Preparing",review::index<Regen::Count?"Low HP":"Full HP"));
+    }else if(review::running && review::encounterCheck){
+        label(27,22,combat.locked()?"Encounter check     /     In combat":"Encounter check     /     Clear");
     }else if(review::running && review::arsenalCheck && review::index<30){
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
-        label(27,22,std::format("{:02} / {}    {}    {}    {:.2f}s",review::index+1-(review::sentryCheck?25:0),review::sentryCheck?5:review::meleeTalents?23:26,
-            genesis::weapons[int(review::testWeapon)][0].name,(review::meleeTalents || review::index%5 || (!review::sentryCheck && review::index==25))?arsenal.get(review::testWeapon).name:"Original",
+        label(27,22,std::format("{:02} / {}    {}    {}    {:.2f}s",review::index+1-(review::sentryCheck?25:0),review::debugVariantsCheck?15:review::sentryCheck?5:review::meleeTalents?23:26,
+            genesis::weapons[int(review::testWeapon)][0].name,(review::debugVariantsCheck || review::meleeTalents || review::index%5 || (!review::sentryCheck && review::index==25))?arsenal.get(review::testWeapon).name:"Original",
             U::Time::get_unscaledTime()-review::origin));
     }else if(review::running && review::index<int(review::takes.size())){
         auto take=review::takes[review::index];

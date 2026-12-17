@@ -119,7 +119,11 @@ Combine **Titan**, **Wrath**, **Famine**, **Hollow**, **Eclipse**, **Resistance*
 | Twillen | LB / RB, Up / Down, A | Change tabs, select an offer, preview its price and confirm with A again. B cancels. |
 | Paused | Right stick click / F6 | Open the debugger. |
 
+**Combat lock** defaults to On in New World settings and on older saves. A soft red glow marks combat. You can still browse talents and affinities and bind abilities to X, Y and B on the wheel. Light grey variants are yours, dark grey variants still need unlocking. Changes to variants, Regenerate modes and talent builds resume after five seconds of gameplay clear of damage, nearby aggressive enemies, combat shrines and bosses. Choose Off at world creation to skip the lock and glow.
+
 The debugger can grant abilities or Spirit Light, change health and energy limits, prepare a low-health test with full energy, select affinities, change skulls and place a stationary practice target. Use a disposable save for experiments. Some actions persist.
+
+The debugger also offers [15 experimental weapon variants](Expansion/README.md#in-game-practice) marked **Debug only**. They let you try all six elements on every weapon. These temporary selections stay out of shops, randomizer rewards, the regular Affinities screen and saved loadouts. Custom menus use the game's own navigation and equipment sounds.
 
 ## Testing and development
 

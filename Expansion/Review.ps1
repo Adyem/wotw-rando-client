@@ -1,4 +1,6 @@
-param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck,[switch]$BowTalents,[switch]$SpikeTalents,[switch]$SealCheck,[switch]$MeleeTalents,[switch]$RegenCheck,[string]$ShopReloadRun,[switch]$GoalCheck,[switch]$UtilityCheck,[switch]$FragmentCheck)
+param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck,[switch]$BowTalents,[switch]$SpikeTalents,[switch]$SealCheck,[switch]$MeleeTalents,[switch]$RegenCheck,[string]$ShopReloadRun,[switch]$GoalCheck,[switch]$UtilityCheck,[switch]$FragmentCheck,[switch]$DebugVariantsCheck,[switch]$EncounterCheck)
+if($EncounterCheck){$Unified=$true;$ArsenalCheck=$true}
+if($DebugVariantsCheck){$Unified=$true;$ArsenalCheck=$true}
 if($FragmentCheck){
     if($SecondSeed -or $SecondRun -or $ProfilesRun -or $GoalCheck -or $UtilityCheck -or $ShopReloadRun){throw 'Use a separate fragment test.'}
     $Unified=$true
@@ -67,7 +69,7 @@ if($LiveCheck){
     if($HandoffCheck -or $ResumeRun -or $WorldCheck -or $StandardCheck -or $GeneratedRun){throw 'Run the preloaded world check separately'}
     $GenerateCheck=$true
 }
-if(@($BurstCheck,$BowCheck,$BowTargets,$SentryCheck,$RadiantCheck,$SpikeTalents,$SealCheck,$MeleeTalents | Where-Object {$_}).Count -gt 1){throw 'Choose one comparison set'}
+if(@($BurstCheck,$BowCheck,$BowTargets,$SentryCheck,$RadiantCheck,$SpikeTalents,$SealCheck,$MeleeTalents,$EncounterCheck,$DebugVariantsCheck | Where-Object {$_}).Count -gt 1){throw 'Choose one comparison set'}
 if($BowTargets -or $SentryCheck -or $BurstCheck -or $RadiantCheck -or $BowCheck){$ArsenalCheck=$true}
 if($Unified -and !$ProfilesRun -and !$LiveCheck -and !$StandardCheck -and !$ArsenalCheck -and !$ShopCheck -and !$TalentCheck -and !$PickupCheck){throw 'Choose a unified world, pickup, talent, shop or weapon check'}
 if($ArsenalCheck -and $ProfilesRun){throw 'Run the arsenal check separately from profile switches'}
@@ -221,6 +223,8 @@ if($SpikeTalents){Set-Content "$run\spike-talents.flag" 'Spike and general offen
 if($BowCheck){Set-Content "$run\bow.flag" 'Spirit Arc'}
 if($BurstCheck){Set-Content "$run\burst.flag" 'Light Burst'}
 if($SentryCheck){Set-Content "$run\sentry.flag" 'live'}
+if($EncounterCheck){Set-Content "$run\encounters.flag" 'native'}
+if($DebugVariantsCheck){Set-Content "$run\debug-variants.flag" 'experimental'}
 if($ArsenalCheck){Set-Content "$run\arsenal.flag" 'weapon comparisons'}
 if($RegenCheck){Set-Content "$run\regen.flag" 'repeated casts'}
 elseif($TalentCheck){Set-Content "$run\talent.flag" 'recast and menu'}
@@ -480,7 +484,7 @@ try {
     if($Unified -and ($ArsenalCheck -or $TalentCheck -or $PickupCheck)){
         $session=Join-Path $run 'WorldSession'
         $null=New-Item -ItemType Directory -Path $session
-        foreach($flag in 'review','arsenal','bow-targets','bow-talents','spike-talents','melee-talents','seals','bow','burst','sentry','radiant','regen','talent','shop-reload','shop','pickups','shrines'){
+        foreach($flag in 'review','arsenal','debug-variants','encounters','bow-targets','bow-talents','spike-talents','melee-talents','seals','bow','burst','sentry','radiant','regen','talent','shop-reload','shop','pickups','shrines'){
             if(Test-Path -LiteralPath "$run\$flag.flag"){
                 Copy-Item -LiteralPath "$run\$flag.flag" -Destination $session
             }
@@ -501,6 +505,7 @@ if(!$SetupCheck -and !$WorldCheck -and !$StandardCheck -and !$GenerateCheck){
 }
 if($ArsenalCheck){
     Get-Content "$session\timeline.csv" | Select-String ',result,|observed |seal before|target removed'
+    if($EncounterCheck){if((Get-Content "$session\done.txt") -ne 'encounters ready'){throw 'Check the encounter timeline'};return}
     if((Get-Content "$session\done.txt") -ne 'arsenal ready'){throw 'Missing native weapon effects. Review the timeline.'}
     if($MeleeTalents){
         & python.exe -E -B "$PSScriptRoot\CombatReport.py" --melee "$session\combat.csv"
@@ -622,7 +627,7 @@ if($TalentCheck){
         if([int](Get-Content "$run\shop-checkpoint.txt") -ne [int](Get-Content "$run\shop-wallet.txt")){throw 'Wrong balance at checkpoint'}
         $saveRoot=if($Unified){Split-Path $run -Parent}else{$run}
         if((Get-FileHash "$saveRoot\SandboxSaves\saveFile0.uberstate").Hash -eq $hash){throw 'Native save did not change'}
-        foreach($shot in 'OreGate','TempestPreview','TempestBought','VoltBought','EclipseBought','Affinities','LockedWeapon','Recovery'){
+        foreach($shot in 'CombatTalents','CombatAffinities','OreGate','TempestPreview','TempestBought','VoltBought','EclipseBought','Affinities','LockedWeapon','Recovery'){
             if(!(Test-Path "$run\$shot.png")){throw "Missing shop capture $shot"}
         }
     }

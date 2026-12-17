@@ -1,4 +1,5 @@
 #include "Generator.h"
+#include "CombatLock.h"
 #include "Elemental.h"
 #include "Seed.h"
 #include "ReviewPreferences.h"
@@ -22,6 +23,51 @@ using namespace genesis;
 #define CHECK(test) do { if (!(test)) { std::cerr << "Failed at " << __LINE__ << ": " #test << '\n'; return 1; } } while (false)
 
 int main(int argc, char** argv) {
+    {
+        int experiments=0;
+        Forge shop;
+        for(int w=0;w<Forge::weaponCount;w++){
+            std::set<Affinity> elements;
+            for(int i=0;i<=debugVariants;i++){
+                const auto& v=weapons[w][i];
+                CHECK(v.name && v.detail && elements.insert(v.element).second);
+                if(!debugOnly(w,i))continue;
+                ++experiments;
+                Arsenal a;
+                auto weapon=Weapon(w);
+                a.select(weapon,i);CHECK(a.slot[w]==0);
+                a.selectDebug(weapon,i);CHECK(a.get(weapon).element==v.element);
+                shop.grant(w,i);
+                CHECK(shop.owned==0 && !shop.unlocked(w,i));
+                CHECK(shop.quote(w,i,true,100,100000,true)==Forge::Invalid);
+                for(int r=0;r<variantCount;r++)CHECK(rewardWeapon(r)!=w || rewardVariant(r)!=i);
+                shop.equipped[w]=i;CHECK(!shop.valid());shop.equipped[w]=0;
+                Effects<int> marks;
+                marks.hit(1,weapon,v.element);
+                if(v.element==Storm){
+                    for(int j=0;j<5;j++)a.landed(weapon);
+                    CHECK(a.damage(weapon)==1.3);a.advance(2);CHECK(a.damage(weapon)==1);
+                }else if(v.element==Wind || v.element==Frost){
+                    auto field=Field::make(weapon,v.element,0,0,0);
+                    CHECK(field.power>0 && field.advance(2) && !field.advance(1));
+                    CHECK(v.element==Wind?field.x>0:field.x==0);
+                }else if(v.element==Radiant){
+                    marks.advance(3,false);CHECK(marks.sealFactor(1,Weapon::Hammer)==2.5);
+                }else CHECK(marks.markFactor(1)==(v.element==Ember?1.25:.75));
+            }
+        }
+        CHECK(experiments==15);
+        CombatLock lock;
+        lock.damage(0);lock.enemy(false,true,1,1);lock.enemy(true,false,1,1);lock.enemy(true,true,18,1);
+        CHECK(!lock.locked());
+        lock.enemy(true,true,18,0);CHECK(lock.locked());
+        lock.tick(20,true,false,false);CHECK(lock.remaining==5);
+        lock.tick(4,false,false,false);lock.damage(.1f);CHECK(lock.remaining==5);
+        lock.tick(6,false,true,false);CHECK(lock.locked());
+        lock.tick(6,false,false,true);CHECK(lock.locked());
+        lock.tick(4.9f,false,false,false);CHECK(lock.locked());
+        lock.tick(.11f,false,false,false);CHECK(!lock.locked());
+    }
     if(argc==2 && std::string(argv[1])=="--menu-catalog"){
         CHECK(shopRewardIcon("Talent Point","shard:0").empty());
         const std::string oldHammer="Radiant Hammer for Spirit Smash. Seal a foe. After 3s the next hit deals 2.5x damage and bursts. Early hits restart the timer. Requires the base ability to equip.";
@@ -785,32 +831,39 @@ int main(int argc, char** argv) {
     }
     Campaign setup;
     setup.row=3;setup.move(1);CHECK(setup.row==7);
-    setup.move(1);CHECK(setup.row==8);
+    setup.move(1);CHECK(setup.row==8 && setup.combatLock);
+    setup.adjust(1);CHECK(!setup.combatLock);
+    setup.move(1);CHECK(setup.row==9);
     setup.move(1);CHECK(setup.row==0);
     {
         Talents t,loaded;
         Forge gear,restored;
         SeedValue seed,saved;
         auto legacy=encodeProgress(t,gear,seed);
-        legacy.erase("skulls");legacy.erase("lastWell");
+        legacy.erase("skulls");legacy.erase("lastWell");legacy.erase("combatLock");
+        t.combatLock=false;
         for(unsigned bits=0;bits<(1u<<Skulls::Count);++bits){
             t.skulls={};
             for(int i=0;i<Skulls::Count;++i)if(bits&(1u<<i))t.skulls.toggle(i);
             CHECK(t.skulls.count()==std::popcount(bits));
             const auto data=encodeProgress(t,gear,seed);
             CHECK(decodeProgress(data,loaded,restored,saved));
-            CHECK(loaded.skulls.mask==bits && !loaded.enabled);
+            CHECK(loaded.skulls.mask==bits && !loaded.enabled && !loaded.combatLock);
         }
         CHECK(loaded.skulls.incoming(true)==3.f && loaded.skulls.incoming(false)==2.f);
         CHECK(loaded.skulls.outgoing(true)==1.125f && loaded.skulls.outgoing(false)==1.5f);
         CHECK(loaded.skulls.health(100,false)==150 && loaded.skulls.health(100,true)==100);
         CHECK(loaded.skulls.cooldown(5)==4);
-        CHECK(decodeProgress(legacy,loaded,restored,saved) && loaded.skulls.mask==0);
+        CHECK(decodeProgress(legacy,loaded,restored,saved) && loaded.skulls.mask==0 && loaded.combatLock);
         auto meta=Json{{"slot",1},{"seed",1},{"talents",false},{"elements",false},{"skulls",3}};
         CHECK(restoreRandomizedProgress(meta,1,legacy,loaded,restored,saved) && loaded.skulls.mask==3);
         loaded.skulls.mask=0;loaded.skulls.wellSaved=true;loaded.skulls.x=-522.5f;
         auto edited=encodeProgress(loaded,restored,saved);
+        meta["combatLock"]=false;
+        CHECK(restoreRandomizedProgress(meta,1,edited,loaded,restored,saved) && !loaded.combatLock);
+        meta.erase("combatLock");
         CHECK(restoreRandomizedProgress(meta,1,edited,loaded,restored,saved));
+        CHECK(loaded.combatLock);
         CHECK(!loaded.skulls.mask && loaded.skulls.wellSaved && loaded.skulls.x==-522.5f);
         edited["skulls"]=1u<<Skulls::Count;
         CHECK(!decodeProgress(edited,loaded,restored,saved));

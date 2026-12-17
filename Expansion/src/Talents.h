@@ -204,6 +204,7 @@ inline constexpr Talent lessons[]={
     {"Prospector","Each new Gorlek Ore pickup restores 2 life."}
 };
 struct Talents {
+    bool combatLock=true;
     Skulls skulls; // Independent of the talent system toggle.
     static constexpr int trees=16, choices=15, limit=5;
     bool enabled=false;

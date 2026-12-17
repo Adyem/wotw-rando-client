@@ -146,11 +146,11 @@
             label(65,588,c.page==4?"LB / RB   Page       A   Apply       B   Return":"LB / RB   Page      D-pad   Adjust      B   Return",cyan);
             label(826,588,std::format("{} / {}",c.option+1,c.count()),gold);
         }else{
-            const char* names[]={"Game difficulty","Randomizer","Talent trees","Elemental weapons","Seed","Roll new seed","Randomizer options","Skulls","Start game"};
-            for(int i=0;i<9;i++){
-                float y=108+i*49;
+            const char* names[]={"Game difficulty","Randomizer","Talent trees","Elemental weapons","Seed","Roll new seed","Randomizer options","Skulls","Combat lock","Start game"};
+            for(int i=0;i<10;i++){
+                float y=103+i*45;
                 bool focus=c.row==i,off=i>=4 && i<=6 && !c.shuffle;
-                if(focus)selection(65,y,473,46);
+                if(focus)selection(65,y,473,44);
                 label(83,y+10,names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
                 if(off)continue;
                 if(i==7)label(355,y+10,std::format("{} active",c.skulls.count()),gold);
@@ -166,7 +166,7 @@
                         label(355+d*17,y+10,digits.substr(d,1),c.editing && d==c.digit?gold:white);
                         if(c.editing && d==c.digit)rect(355+d*17,y+35,10,2,gold);
                     }
-                }else label(355,y+10,i==0?genesis::difficulties[c.difficulty]:i==1?(c.shuffle?"On":"Off"):i==2?(c.talents?"On":"Off"):i==3?(c.elements?"On":"Off"):">",cyan);
+                }else label(355,y+10,i==0?genesis::difficulties[c.difficulty]:i==1?(c.shuffle?"On":"Off"):i==2?(c.talents?"On":"Off"):i==3?(c.elements?"On":"Off"):i==8?(c.combatLock?"On":"Off"):">",cyan);
             }
             leaf(560,141,gold);
             label(600,129,"World settings",gold);
@@ -176,7 +176,11 @@
             label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
             label(600,353,c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
             label(600,417,sharedWorld()?(c.shuffle?"Start loads the seed here.":genesis::unified()?"Standard world. Randomizer off.":"Standard games restart Ori."):c.shuffle?"Start restarts Ori in randomizer mode.":"Settings apply to this save.",gold);
-            if(c.row==8 && campaignHint.empty() && *c.setupWarning())label(600,467,c.setupWarning(),gold);
+            if(c.row==8 && campaignHint.empty()){
+                label(600,467,"Lock builds and variants in combat.",gold);
+                label(600,499,"The ability wheel stays available.",dim);
+            }
+            else if(c.row==9 && campaignHint.empty() && *c.setupWarning())label(600,467,c.setupWarning(),gold);
             else if(c.row==7 && campaignHint.empty()){
                 label(600,467,"Stack optional challenges.",gold);
                 label(600,499,"Locked after creation. Debugger only.",dim);

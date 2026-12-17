@@ -9,6 +9,11 @@
         int oldSize=U::GUIStyle::get_fontSize(style);
         U::GUIStyle::set_fontSize(style,14);
         constexpr Color jade{.53f,1,.65f,1},gold{1,.8f,.39f,1};
+        const bool fighting=combat.locked();
+        constexpr Color warning{1,.53f,.49f,1},known{.81f,.82f,.83f,1},unknown{.47f,.49f,.52f,1};
+        auto emberGlow=[&](float x,float y,float w){
+            glow(x,y,w,49,{1,.055f,.025f,1},.19f);
+        };
         if(open && debugSkull>=0 && !shopPage && !talentPage){
             moonwell(width,height,scale,true);
             label(65,46,"DEBUGGER    /    SKULLS",gold);
@@ -68,7 +73,8 @@
                 if(i%4==0)label(57,y+15,seeker?"DISCOVERIES":tiers[row],dim);
                 bool focus=!branchFocus && i==talentNode,bought=talents.has(talentTree,i);
                 bool available=talents.choice(talentTree,i)==genesis::Talents::Choice::Buy;
-                Color ink=bought?gold:focus?white:available?cyan:dim;
+                if(fighting && (bought || focus))emberGlow(x+88,y+26,185);
+                Color ink=fighting?(bought?known:available?Color{.65f,.66f,.68f,1}:unknown):bought?gold:focus?white:available?cyan:dim;
                 if(focus)selection(x,y,180,54);
                 else{
                     glow(x+85,y+28,241,86,bought?gold:cyan,bought?.21f:.08f);
@@ -82,7 +88,7 @@
                 label(202,311,"Explore new routes to find Gorlek Ore.",white);
                 label(202,350,std::format("{} / 12 discoveries toward 4 points",std::min(size_t(12),talents.discoveries.size())),gold);
             }
-            label(59,454,std::format("Y / Tab   Build {} of {}     |     {} / 22 points found",talents.profile+1,talents.shrines.size()+1,talents.budget()),gold);
+            label(59,454,fighting?combatMessage:std::format("Y / Tab   Build {} of {}     |     {} / 22 points found",talents.profile+1,talents.shrines.size()+1,talents.budget()),fighting?warning:gold);
             if(!branchFocus && talentTree<8 && talentNode==talents.lessonNode(talentTree)){
                 if(talents.trained(talentTree))
                     label(555,454,genesis::lessons[talentTree].tip,jade);
@@ -127,10 +133,10 @@
                 label(555,510,status,gold);
                 if(talentTree>=8 && talentTree<=11)
                     label(555,454,std::format("First weapon hit within {:.0f}s of {}",talents.motionWindow(talentTree),talentTree==11?"a Grapple fling":genesis::treeNames[talentTree]),jade);
-                label(555,544,talents.hint(talentTree,talentNode),cyan);
-                if(!feedback.empty() && feedback!=talents.hint(talentTree,talentNode))label(555,573,feedback,dim);
+                label(555,544,fighting?(owned?"Learned   /   Read only":"Unspent   /   Read only"):talents.hint(talentTree,talentNode),fighting?known:cyan);
+                if(!fighting && !feedback.empty() && feedback!=talents.hint(talentTree,talentNode))label(555,573,feedback,dim);
             }
-            label(59,612,treeSelector.top?"Left / Right   Change tree     Down   Enter":branchFocus?"Left / Right   Change branch     Down   Enter":"D-pad   Move     A   Choose or refund",white);
+            label(59,612,treeSelector.top?"Left / Right   Change tree     Down   Enter":branchFocus?"Left / Right   Change branch     Down   Enter":fighting?"D-pad   Inspect talents":"D-pad   Move     A   Choose or refund",white);
             label(555,612,"LB / RB   Screens     B   Close",white);
             if(!tabShot){screenshot();tabShot=true;}
         } else if(!open){
@@ -174,10 +180,12 @@
                 float y=90+17.6f*i+6*(i>=Edge)+6*(i>=Choose);
                 bool focus=cursor==i;
                 if(focus)selection(58,y,495,18);
-                label(75,y+2,names[i],focus?white:dim);
+                const bool blocked=combat_restricted(i);
+                if(blocked && focus)emberGlow(402,y+10,190);
+                label(75,y+2,names[i],blocked?known:focus?white:dim);
                 auto col=i==Edge?tone():i==Element?regen_color():focus?white:cyan;
-                label(355,y+2,values[i],col);
-                if(focus && ((i>=Life&&i<=MaxEnergy)||(i>=Edge&&i<=Element)||i==GrantLight||i==Choose)){
+                label(355,y+2,values[i],blocked?known:col);
+                if(focus && !blocked && ((i>=Life&&i<=MaxEnergy)||(i>=Edge&&i<=Element)||i==GrantLight||i==Choose)){
                     label(333,y+2,"<",white); label(531,y+2,">",white);
                 }
             }
@@ -212,7 +220,9 @@
             }else{
             auto focusWeapon=cursor>=Edge&&cursor<=BlazeRow?Weapon(cursor-Edge):Weapon::Edge;
             const auto& variant=arsenal.get(focusWeapon);
-            label(597,218,std::format("{}     /     Tempo {} of 4",variant.name,arsenal.tempo),cyan);
+            if(genesis::debugOnly(int(focusWeapon),arsenal.slot[int(focusWeapon)]))
+                label(597,218,std::format("{}     /     Debug only",variant.name),gold);
+            else label(597,218,std::format("{}     /     Tempo {} of 4",variant.name,arsenal.tempo),cyan);
             label(597,244,variant.detail,dim);
             sparks(911,247,elapsed,35,34);
             burst(911,247,elapsed-contact,tone(),.48f);
@@ -233,9 +243,9 @@
             label(597,562,lastCast,dim);
             }
             rect(58,601,913,1,{.26f,.58f,.71f,.55f});
-            label(58,611,feedback,gold);
-            label(58,642,lightGrant.editing?"D-pad   Edit digits       A   Add       B   Cancel":"D-pad   Move / change       A   Apply       B   Back",white);
-            label(598,642,lightGrant.editing?"Arrows   Edit      Enter   Add      Esc   Cancel":"Arrows   Adjust      Enter   Apply      Esc   Back",dim);
+            label(58,611,fighting?combatMessage:feedback,fighting?warning:gold);
+            label(58,642,combat_restricted(cursor)?"D-pad   Inspect       B   Back":lightGrant.editing?"D-pad   Edit digits       A   Add       B   Cancel":"D-pad   Move / change       A   Apply       B   Back",white);
+            label(598,642,combat_restricted(cursor)?"Arrows   Inspect       Esc   Back":lightGrant.editing?"Arrows   Edit      Enter   Add      Esc   Cancel":"Arrows   Adjust      Enter   Apply      Esc   Back",dim);
             if(!tabShot){screenshot();tabShot=true;}
         }
         U::GUIStyle::set_fontSize(style,oldSize);

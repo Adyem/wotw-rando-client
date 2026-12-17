@@ -2,7 +2,9 @@
     using Forge=genesis::Forge;
     Forge forge;
     std::string foundVariant;
-    float foundUntil=0,combatUntil=0;
+    float foundUntil=0;
+    genesis::CombatLock combat;
+    constexpr auto combatMessage="In combat   /   Loadout changes locked";
     void announce(const std::string& message){
         foundVariant=message;foundUntil=U::Time::get_unscaledTime()+4;
         modloader::info("Genesis",message);
@@ -91,7 +93,7 @@
             if(progressWriter.pending && !save_talents())
                 modloader::info("Genesis","Unsaved rewards on world exit "+talentFile.string());
             progressWriter={};oreBaseline=false;movement={};savedCampaign.seed=0;savedCampaign.textSeed.clear();
-            foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};
+            foundUntil=0;combat={};forge={};restoreGear=false;talentFile.clear();talents={};
             sync_overflow();
             talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;
         }
@@ -142,6 +144,7 @@
             else if(confirmed && campaignSlot==app::classes::SaveSlotsManager::get_CurrentSlotIndex()){
                 talents.enabled=campaign.talents;
                 talents.skulls=campaign.skulls;
+                talents.combatLock=campaign.combatLock;
                 forge.enabled=campaign.elements;
                 forge.randomized=campaign.shuffle;
                 savedCampaign.seed=campaign.seed;savedCampaign.textSeed=campaign.textSeed;

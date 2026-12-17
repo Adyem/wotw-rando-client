@@ -97,8 +97,60 @@
             started=-1;
             if(++step==std::size(route)){visit_point(player,home);started=now;}
         }
-        // Only the disposable shrine run invokes the reward handler directly.
-        // Stream actual reward objects, but do not simulate entire arena waves.
+        // The encounter check waits for native boss and shrine signals.
+        void test_encounters(app::SeinCharacter* p){
+            using namespace app::classes;
+            static int phase=0;
+            static float since=0,nextPress=0;
+            static bool boss=false,shrine=false;
+            float now=U::Time::get_unscaledTime();
+            auto* hp=p->fields.Mortality->fields.Health;
+            SeinHealthController::set_Amount(hp,SeinHealthController::get_MaxHealth(hp));
+            if(phase==2 && now-since<1)return;
+            if(phase==0 || phase==2){
+                visit_point(p,phase==0?app::Vector3{-81,-4243,home.z}:app::Vector3{-382.63f,-4337.32f,home.z});
+                ++phase;since=now;bossVisibleAt=-100;
+                note(phase==1?"enter beetle arena":"enter combat shrine");
+                return;
+            }
+            if(now-since<2)return;
+            if(phase==1){
+                if(now-bossVisibleAt<.2f && combat.locked()){
+                    boss=true;
+                    U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"BossLock.png").wstring()));
+                    note("boss bar and combat lock active");
+                }
+                if(boss || now-since>17){phase=2;since=now;}
+                return;
+            }
+            if(phase==3 && !shrine && !ShrineCombat::IsAnyShrineRunning() && now-since<19){
+                if(now<nextPress)return;
+                nextPress=now+1.5f;
+                auto* all=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::ShrineCombat::get_class()));
+                if(all)for(size_t i=0;i<all->max_length;i++){
+                    auto* s=reinterpret_cast<app::ShrineCombat*>(all->vector[i]);
+                    if(!s || !il2cpp::unity::is_valid(s) || ShrineCombat::get_DistanceToSein(s)>35)continue;
+                    auto at=U::Transform::get_position(U::Component::get_transform(reinterpret_cast<app::Component_1*>(s)));
+                    note(std::format("shrine at {} {} range {} ready {}",at.x,at.y,ShrineCombat::get_DistanceToSein(s),ShrineCombat::get_CanTriggerShrine(s)));
+                    if(!ShrineCombat::get_IsInInteractionRadius(s)){
+                        at.y+=.5f;SeinCharacter::set_Position(p,at);SeinCharacter::set_Speed(p,{0,0,0});
+                    }else if(ShrineCombat::get_CanTriggerShrine(s)){
+                        interactUntil=U::Time::get_time()+.55f;
+                    }
+                    break;
+                }
+                return;
+            }
+
+            if(phase==3 && !shrine && ShrineCombat::IsAnyShrineRunning() && combat.locked()){
+                shrine=true;since=now;interactUntil=-1;
+                note("shrine running and combat lock active");
+                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"ShrineLock.png").wstring()));
+                return;
+            }
+            finish(boss && shrine?"encounters ready":"encounters incomplete");
+        }
+        // Only the separate shrine reward check invokes reward handlers directly.
         void test_shrines(app::SeinCharacter* p){
             using namespace app::classes;
             static constexpr PointLocation sites[]={
@@ -374,6 +426,7 @@
                 if(shrineCheck)test_shrines(p);else test_pickups(p);
                 return;
             }
+            if(encounterCheck){test_encounters(p);return;}
             if(arsenalCheck || regenCheck){
                 // Stream a clear firing lane in the disposable run before taking comparisons.
                 static auto checkpoint=home;
@@ -391,7 +444,7 @@
                 if(findEnemy && stage>=std::size(hunting)){finish("no live target");return;}
                 if(!findEnemy && stage>=std::size(spots)){finish("no attack site");return;}
                 auto site=sentryCheck?hunting[stage]:spots[radiantCheck?(stage+1)%std::size(spots):stage];
-                const bool stationary=bowTargets || spikeTalents || sealCheck;
+                const bool stationary=bowTargets || spikeTalents || sealCheck || debugVariantsCheck;
                 if((stationary || regenCheck) && stage>0){finish("sand practice area unavailable");return;}
                 if(arrival<0){
                     checkpoint={site.x,site.y+1.5f,home.z};
@@ -458,9 +511,91 @@
                 constexpr Weapon sequence[]={Weapon::Edge,Weapon::Hammer,Weapon::Arc,Weapon::Spike,Weapon::Sentry};
                 using A=app::AbilityType__Enum;
                 using E=app::EquipmentType__Enum;
-                constexpr A skills[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade};
-                constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_StickyMine};
+                constexpr A skills[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade,A::ChakramSpell,A::Blaze};
+                constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_StickyMine,E::Spell_Chakram,E::Spell_Blaze};
                 static int passed=0;
+                if(debugVariantsCheck){
+                    // Keep the automated loadout transient, just like the debugger.
+                    constexpr int count=genesis::debugVariants*Forge::weaponCount-genesis::variantCount;
+                    if(index>=count){
+                        trainingEnemy.dismiss();
+                        note(std::format("observed {} of {}",passed,count));
+                        finish(passed==count?"arsenal ready":"incomplete arsenal");return;
+                    }
+                    float elapsed=now-start;
+                    if(elapsed<0)return;
+                    // Finish spear throws before Frost Edge can leave a lingering slow on the target.
+                    int slot=index<3?(index+1)%3:index,w=0;
+                    while(slot>=genesis::debugVariants-genesis::variants(w)){
+                        slot-=genesis::debugVariants-genesis::variants(w);++w;
+                    }
+                    slot+=genesis::variants(w)+1;
+                    testWeapon=Weapon(w);
+                    static int retry=0;
+                    auto firingPoint=home;
+                    if(testWeapon==Weapon::Spike && retry<2)firingPoint.y+=3.f;
+                    if(elapsed<2.6f){
+                        if(elapsed<.48f)SeinCharacter::set_FaceLeft(p,false);
+                        if(testWeapon==Weapon::Spike){
+                            SeinCharacter::set_Position(p,firingPoint);SeinCharacter::set_Speed(p,{0,0,0});
+                        }
+                    }
+                    if(!issued){
+                        auto* spells=p->fields.PlayerSpells;
+                        if(!PlayerAbilities::HasAbility(p->fields.PlayerAbilities,skills[w])){
+                            PlayerAbilities::SetAbility(p->fields.PlayerAbilities,skills[w],true);
+                            SpellInventory::AddNewSpellToInventory(spells,items[w],true);
+                        }
+                        SpellInventory::UpdateBinding_2(spells,Slot::ButtonX,items[w]);
+                        effects.forget(trainingEnemy.get());seals.erase(trainingEnemy.get());
+                        const float range=testWeapon==Weapon::Burst?2.3f:testWeapon==Weapon::Spike && retry==1?8.f:
+                            testWeapon==Weapon::Spike || testWeapon==Weapon::Arc || testWeapon==Weapon::Sentry?3.5f:1.45f;
+                        trainingEnemy.anchor={home.x+range,firingPoint.y+.25f,home.z};
+                        if(testWeapon==Weapon::Spike){
+                            auto* target=trainingEnemy.get();
+                            if(!target){finish("practice target missing");return;}
+                            Moon::Entity::ActivateDamageReceivers(reinterpret_cast<app::Entity*>(target));
+                            spikeTarget=trainingEnemy.anchor;spikeTarget.y+=.55f;
+                        }
+                        SeinCharacter::set_Position(p,firingPoint);SeinCharacter::set_Speed(p,{0,0,0});
+                        SeinEnergy::set_Current(mp,SeinEnergy::get_MaxEnergy(mp));
+                        if(!w)change(slot);else arsenal.selectDebug(testWeapon,slot);
+                        hits=layers=fieldsSeen=ground=0;debugApplied=false;
+                        note(std::format("prepare,{}",arsenal.get(testWeapon).name));
+                        issued=1;
+                    }else if(issued==1 && elapsed>.5f){
+                        if(testWeapon==Weapon::Spike){
+                            auto* target=trainingEnemy.get();
+                            if(!target){finish("practice target missing");return;}
+                            auto* go=il2cpp::unity::get_game_object(target);
+                            auto* receiver=reinterpret_cast<app::DamageReceiver*>(U::GameObject::GetComponentInChildren_1(
+                                go,il2cpp::get_runtime_type(types::DamageReceiver::get_class()),true));
+                            auto* col=receiver?Moon::DamageReceiver::get_Collider(receiver):nullptr;
+                            if(col && il2cpp::unity::is_valid(col)){
+                                auto bounds=U::Collider::get_bounds(col);
+                                if(bounds.m_Extents.x>0 && bounds.m_Extents.y>0)spikeTarget=bounds.m_Center;
+                                note(std::format("aim at collider,{},{},{},width {},height {}",spikeTarget.x,spikeTarget.y,spikeTarget.z,bounds.m_Extents.x*2,bounds.m_Extents.y*2));
+                            }else note("aim at anchor");
+                        }
+                        attackUntil=now+(testWeapon==Weapon::Spike?(retry==1?1.8f:.11f):testWeapon==Weapon::Burst?.065f:.15f);
+                        issued=2;
+                    }else if(issued==2 && elapsed>(testWeapon==Weapon::Spike?1.27f:testWeapon==Weapon::Sentry?1.5f:.78f)){
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/std::format("Debug-{}.png",index)).wstring()));
+                        issued=3;
+                    }else if(issued==3 && elapsed>4.f){
+                        bool ok=arsenal.slot[w]==slot && hits && debugApplied && (w?layers>0:ground>0);
+                        if(!hits && retry<2){
+                            ++retry;
+                            note(std::format("miss,{},retry {}",arsenal.get(testWeapon).name,retry));
+                            start=now+.25f;issued=0;return;
+                        }
+                        retry=0;
+                        if(ok)++passed;
+                        note(std::format("result,{},{},layers {},hits {},effect {},ground {}",arsenal.get(testWeapon).name,ok,layers,hits,debugApplied,ground));
+                        ++index;issued=0;start=now+.25f;
+                    }
+                    return;
+                }
                 constexpr int meleeEnd=int(std::size(meleeTakes));
                 const int meleeCount=meleeTalents?meleeEnd+10:6;
                 if(meleeTalents && index>=meleeEnd && index<meleeCount){
@@ -708,6 +843,13 @@
             if(talentCheck){
                 float t=now-start;
                 if(t<0)return;
+                static const bool storeTrial=std::filesystem::exists(modloader::base_path()/"shop.flag");
+                static bool captured=false;
+                if(storeTrial && index==0)combat.damage(1);
+                if(storeTrial && !captured && t>1.5f){
+                    captured=true;
+                    U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"CombatHud.png").wstring()));
+                }
                 if(index==0){
                     regen.reset();regen.kind=Regen::Fire;
                     SeinHealthController::set_Amount(hp,Regen::presetLife(SeinHealthController::get_MaxHealth(hp)));
