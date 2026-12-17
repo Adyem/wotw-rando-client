@@ -10,7 +10,8 @@
     }
     bool owns_weapon(int weapon){
         using A=app::AbilityType__Enum;
-        constexpr A abilities[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade,A::ChakramSpell,A::Blaze};
+        constexpr A abilities[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade,A::ChakramSpell,A::Blaze,A::Torch};
+        if(weapon==int(Weapon::Torch))return forge.torch;
         auto* p=regen_player();
         return p && p->fields.PlayerAbilities && weapon>=0 && weapon<Forge::weaponCount &&
             app::classes::PlayerAbilities::HasAbility(p->fields.PlayerAbilities,abilities[weapon]);
@@ -71,6 +72,13 @@
             feedback=std::format("Learned {} from Twillen.",genesis::lessons[shopRow].name);return true;
         }
         int w=shopTab-1;
+        if(w==int(Weapon::Torch) && !shopRow && !forge.torch && merchant && forge.enabled && !forge.randomized){
+            if(light_balance()<Forge::torchPrice){feedback="Not enough Spirit Light.";return false;}
+            if(!shopConfirm){shopConfirm=true;return true;}
+            shopConfirm=false;forge.torch=true;
+            if(!buy(Forge::torchPrice)){forge.torch=false;feedback="Unable to buy the Torch.";return false;}
+            feedback="Torch unlocked. Equip it in Ability Wheel.";return true;
+        }
         auto result=forge.quote(w,shopRow,owns_weapon(w),int(talents.discoveries.size()),light_balance(),merchant);
         switch(result){
             case Forge::NeedsWeapon:feedback="Unlock the original ability first.";return false;
@@ -110,8 +118,8 @@
     void enter_affinities(int from){
         enter_shop(false);
         enteredFrom=from;
-        if(!forge.enabled)shopTab=recoveryTab;
-        shopRow=forge.enabled?(genesis::debugOnly(0,arsenal.slot[0])?forge.equipped[0]:arsenal.slot[0]):regen.column();
+        shopTab=affinity_step(0,1);
+        shopRow=shopTab==recoveryTab?regen.column():shopTab?forge.equipped[shopTab-1]:0;
         feedback.clear();
     }
     void affinity_update(unsigned keys){
@@ -119,15 +127,14 @@
             clear_shop();enter_debug(enteredFrom);return;
         }
         if(keys&Prev){
-            leave_debug();
-            if(enteredFrom<0 && tabs && il2cpp::unity::is_valid(tabs))
-                next::MenuTabManager::OpenPreviousTab(tabs);
+            enter_wheel(enteredFrom);
             return;
         }
+        if(!shopTab)return;
         if(keys&(Up|Down|Left|Right)){
             feedback.clear();
             if(keys&(Up|Down)){
-                if(forge.enabled)shopTab=1+(shopTab-1+recoveryTab+((keys&Down)?1:-1))%recoveryTab;
+                shopTab=affinity_step(shopTab,(keys&Down)?1:-1);
                 shopRow=std::min(shopRow,shopTab==recoveryTab?int(Regen::Count)-1:genesis::variants(shopTab-1));
             }else{
                 int count=shopTab==recoveryTab?int(Regen::Count):1+genesis::variants(shopTab-1);

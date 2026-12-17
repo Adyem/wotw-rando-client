@@ -1,3 +1,4 @@
+    #include "WheelGlyph.inl"
     void draw_debug(float width,float height){
         if(!book()) return;
         auto oldMatrix=U::GUI::get_matrix();
@@ -14,7 +15,9 @@
         auto emberGlow=[&](float x,float y,float w){
             glow(x,y,w,49,{1,.055f,.025f,1},.19f);
         };
-        if(open && debugSkull>=0 && !shopPage && !talentPage){
+        if(open && wheelPage){
+            #include "WheelView.inl"
+        }else if(open && debugSkull>=0 && !shopPage && !talentPage){
             moonwell(width,height,scale,true);
             label(65,46,"DEBUGGER    /    SKULLS",gold);
             draw_skulls(talents.skulls,debugSkull,true);
@@ -171,13 +174,14 @@
                 mp=app::classes::SeinEnergy::get_Current(p->fields.Energy);
                 limit=app::classes::SeinEnergy::get_MaxEnergy(p->fields.Energy);
             }
-            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Add Spirit Light","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Light Burst affinity","Spirit Star affinity","Blaze affinity","Regeneration","Cast on resume","Grant all skills","Practice enemy","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode","Skulls"};
+            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Add Spirit Light","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Light Burst affinity","Spirit Star affinity","Blaze affinity","Regeneration","Cast on resume","Grant all skills","Practice enemy","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode","Skulls","Original Torch"};
             std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",lightGrant.labels[lightGrant.choice],name(),arsenal.get(Weapon::Spike).name,arsenal.get(Weapon::Sentry).name,arsenal.get(Weapon::Hammer).name,arsenal.get(Weapon::Arc).name,arsenal.get(Weapon::Burst).name,arsenal.get(Weapon::Star).name,arsenal.get(Weapon::Blaze).name,regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",trainingEnemy.get()?std::format("Remove ({} hits)",trainingEnemy.hits):trainingEnemy.queued?"Queued":"Place",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save",talents.enabled?"On":"Off"};
             static_assert(std::size(names)==Rows);
+            values[StoryTorch]=storyTorchQueued?"Queued":holding_story_torch()?"Put away":"Pick up";
             values[SkullRow]=std::format("{} active",talents.skulls.count());
             if(worldClient || forge.randomized)values[TalentMode]+=" (seed locked)";
             for(int i=0;i<Rows;i++){
-                float y=90+17.6f*i+6*(i>=Edge)+6*(i>=Choose);
+                float y=90+17.f*i+6*(i>=Edge)+6*(i>=Choose);
                 bool focus=cursor==i;
                 if(focus)selection(58,y,495,18);
                 const bool blocked=combat_restricted(i);

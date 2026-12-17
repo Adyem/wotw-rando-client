@@ -19,6 +19,9 @@
 #include <Modloader/app/methods/PlatformMovement.h>
 #include <Modloader/app/methods/UnityEngine/Rigidbody.h>
 #include <Modloader/app/methods/UnityEngine/Physics.h>
+#include <Modloader/app/types/Collider.h>
+#include <Modloader/app/structs/SeinController.h>
+#include "WindRules.h"
 #include <Modloader/app/methods/UnityEngine/LayerMask.h>
 #include "Generator.h"
 #include <Modloader/app/methods/CleverMenuItem.h>
@@ -47,6 +50,10 @@
 #include <Modloader/app/types/SpellUIExperience.h>
 #include <Modloader/app/types/UI.h>
 #include <Modloader/app/methods/SpellUIExperience.h>
+#include <Modloader/app/methods/EquipmentRadialSelection.h>
+#include <Modloader/app/methods/EquipmentWheel.h>
+#include <Modloader/app/methods/Moon/uberSerializationWisp/PlayerUberStateInventory_InventoryItem.h>
+#include <Modloader/app/types/PlayerUberStateInventory_InventoryItem.h>
 #include <Modloader/app/methods/SeinChargeJump.h>
 #include <Modloader/app/methods/GameWorld.h>
 #include <Modloader/app/methods/SeinLevel.h>
@@ -118,6 +125,8 @@
 #include <Modloader/app/methods/SeinEnergy.h>
 #include <Modloader/app/structs/HammerTrail.h>
 #include <Modloader/app/types/Renderer.h>
+#include <Modloader/app/types/ParticleSystem.h>
+#include <Modloader/app/methods/UnityEngine/ParticleSystem.h>
 #include <Modloader/app/methods/UnityEngine/Material.h>
 #include <Modloader/app/methods/UnityEngine/Component.h>
 #include <Modloader/app/methods/UnityEngine/GameObject.h>
@@ -131,6 +140,29 @@
 #include <Modloader/app/types/Byte.h>
 #include <Modloader/app/types/Font.h>
 #include <Modloader/app/methods/UnityEngine/Resources.h>
+#include <Modloader/app/types/MeleeWeaponTorch.h>
+#include <Modloader/app/types/FireStick.h>
+#include <Modloader/app/methods/MeleeWeaponTorch.h>
+#include <Modloader/app/methods/DealDamageOverTime.h>
+#include <Modloader/app/methods/SeinHold.h>
+#include <Modloader/app/methods/FireStick.h>
+#include <Modloader/app/methods/HoldableRigidBody.h>
+#include <Modloader/app/methods/MeleeWeapon.h>
+#include <Modloader/app/methods/MeleeComboMoveTorch.h>
+#include <Modloader/app/types/MeleeComboMoveTorch.h>
+#include <Modloader/app/methods/Moon/Timeline/TimelineEntity.h>
+#include <Modloader/app/methods/Moon/AnimationPlayer.h>
+#include <Modloader/app/methods/Core/Sound.h>
+#include <Modloader/app/types/SpellSettings.h>
+#include <Modloader/app/structs/SpellIconsCollection_Icons__Boxed.h>
+#include <Modloader/app/types/EquipmentWheel.h>
+#include <Modloader/app/methods/EquipmentWheelUIDetails.h>
+#include <Modloader/app/types/MessageBox.h>
+#include <Core/api/system/message_provider.h>
+#include <Modloader/app/methods/CleverMenuItemSelectionManager.h>
+#include <Modloader/app/types/MoonAnimation.h>
+#include <Modloader/app/methods/SeinComboHandler.h>
+#include <Modloader/app/methods/Moon/MoonAnimator.h>
 #include <Modloader/app/methods/UnityEngine/ImageConversion.h>
 #include <Modloader/app/methods/MeleeWeaponHammer.h>
 #include <Modloader/app/methods/MeleeComboMoveHammer.h>
@@ -183,12 +215,17 @@ namespace {
     genesis::ProjectileVariants projectiles;
     thread_local bool sentryImpact=false;
     thread_local bool burstImpact=false;
+    app::FireStick* permanentStick=nullptr;
+    bool using_permanent_torch();
     Weapon attack_source(app::Damage* hit){
         using D=app::DamageType__Enum;
         using A=app::AbilityType__Enum;
         switch(hit->fields.m_damageType){
             case D::Chakram:return Weapon::Star;
             case D::Blaze:return Weapon::Blaze;
+            case D::TorchStick:case D::IgnitedTorchStickRed:case D::IgnitedTorchStickBlue:
+                if(using_permanent_torch())return Weapon::Torch;
+                break;
             case D::Sword:return Weapon::Edge;
             case D::Hammer:return Weapon::Hammer;
             case D::ChargeShot:case D::Bow:return Weapon::Arc;
@@ -217,7 +254,15 @@ namespace {
     bool stock = true;
     #include "ReviewStart.inl"
     void impact(app::Vector3 point);
-    void sword_gust();
+    genesis::WindAttempts windAttempts;
+    void start_wind(Weapon w,std::uintptr_t id=0,float duration=-1){
+        if(enabled && inWorld && arsenal.get(w).element==Affinity::Wind)
+            windAttempts.begin(w,id,app::classes::UnityEngine::Time::get_time(),duration);
+    }
+    void end_wind(Weapon w,std::uintptr_t id=0){
+        if(!windAttempts.pending.empty())windAttempts.finish(w,id,app::classes::UnityEngine::Time::get_time());
+    }
+    thread_local std::uintptr_t windSource=0;
     void combat_action();
     void hammer_contact(app::Vector3 point);
     void spear_contact(app::Vector3 point);
@@ -230,7 +275,7 @@ namespace {
         float start=0, segment=-1, end=-1, length=0, damage=0, radius=0;
         float delivered=0;
         int contacts=0, hits=0;
-        bool gust=false,ground=false, groundBurst=false, hitTinted=false;
+        bool ground=false, groundBurst=false, hitTinted=false;
         app::GameObject* lastHit=nullptr;
         app::GameObject* lastSurface=nullptr;
         app::MeleeComboMoveSword* move=nullptr;
@@ -242,6 +287,7 @@ namespace {
             sample={};
             combat_action();
             sample.move=self;
+            start_wind(Weapon::Edge);
             sample.mode=stock?"stock":active.affinity;
             sample.start=app::classes::UnityEngine::Time::get_time();
             sample.ground=self->fields.IsGroundMove;
@@ -256,9 +302,6 @@ namespace {
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, BeginAttackSegment, app::MeleeComboMoveSword* self) {
         if(sample.move==self) sample.segment=app::classes::UnityEngine::Time::get_time()-sample.start;
         next::MeleeComboMoveSword::BeginAttackSegment(self);
-        if(enabled && sample.move==self && !sample.gust && arsenal.get(Weapon::Edge).element==Affinity::Wind){
-            sample.gust=true;sword_gust();
-        }
     }
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, EndAttackSegment, app::MeleeComboMoveSword* self) {
         if(sample.move==self) sample.end=app::classes::UnityEngine::Time::get_time()-sample.start;
@@ -267,6 +310,7 @@ namespace {
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, ExitMove, app::MeleeComboMoveSword* self) {
         next::MeleeComboMoveSword::ExitMove(self);
         if(sample.move!=self) return;
+        end_wind(Weapon::Edge);
         auto path=modloader::base_path() / "SwingSamples.csv";
         std::ofstream out(path,std::ios::app);
         out.seekp(0,std::ios::end);
@@ -321,9 +365,6 @@ namespace {
     }
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, SpawnEffects, app::MeleeComboMoveSword* self) {
         next::MeleeComboMoveSword::SpawnEffects(self);
-        if(enabled && !sample.gust && arsenal.get(Weapon::Edge).element==Affinity::Wind){
-            sample.gust=true;sword_gust();
-        }
         if(!enabled || stock || self!=sample.move) return;
         color_slash(reinterpret_cast<app::Component_1*>(self->fields.m_currentTrail),"trail",sample.ground);
         color_slash(reinterpret_cast<app::Component_1*>(self->fields.m_currentShockwaveTransform),"wave",sample.ground);
@@ -817,7 +858,7 @@ namespace {
     }
 
     // Each weapon keeps its own timing window.
-    std::array<float,Forge::weaponCount> lastContact{-100,-100,-100,-100,-100,-100,-100,-100};
+    std::array<float,Forge::weaponCount> lastContact{-100,-100,-100,-100,-100,-100,-100,-100,-100};
     // Floating text reads the original damage object after ResolveDamage has
     // returned. Keep the resolved value scoped to this receiver's current tick.
     struct ResolvedDisplay {app::Damage* hit=nullptr;float amount=0;};
@@ -860,6 +901,11 @@ namespace {
     IL2CPP_INTERCEPT(app::DamageResult, Moon::DamageReceiver, ResolveDamage,
                      app::DamageReceiver* self, app::Damage* hit) {
         auto* enemy = self->fields.m_enemyEntity;
+        if(hit && permanentStick && attack_source(hit)==Weapon::Torch){
+            if(!enemy)enemy=reinterpret_cast<app::EnemyEntity*>(U::Component::GetComponentInParent_1(
+                reinterpret_cast<app::Component_1*>(self),il2cpp::get_runtime_type(app::classes::types::EnemyEntity::get_class())));
+            if(review::running)review::note(std::format("torch resolve {},{}",enemy!=nullptr,hit->fields.m_amount));
+        }
         if(review::sentryCheck && review::running && hit)
             review::note(std::format("resolve,{},enemy={},amount={:.2f}",int(hit->fields.m_damageType),enemy!=nullptr,hit->fields.m_amount));
         if(enemy && hit && fieldDamage.contains(hit->fields.ID)){
@@ -871,6 +917,7 @@ namespace {
             if(enemy==trainingEnemy.get())hit->fields.m_force={0,0};
             auto result=resolve_seal_hit(hit,seal,[&]{return next::Moon::DamageReceiver::ResolveDamage(self,hit);});
             hit->fields.m_force=force;
+            if(review::windCheck && review::running && result.AmountReceived>0 && enemy==trainingEnemy.get() && breaker==review::testWeapon)++review::gustHits;
             if(review::running)review::note(std::format("field-damage,{:.2f}",result.AmountReceived));
             combat.damage(result.AmountReceived);
             if(result.AmountReceived>0){
@@ -922,6 +969,11 @@ namespace {
             if(!projectiles.shots[int(weapon)].contains(identity))identity=spikeRelease.id;
         }
         auto flight=projectiles.resolve(arsenal,weapon,identity,weapon==Weapon::Arc || weapon==Weapon::Spike);
+        if(!windAttempts.pending.empty()){
+            const auto key=weapon==Weapon::Spike || weapon==Weapon::Arc?std::uintptr_t(identity):
+                weapon==Weapon::Edge || weapon==Weapon::Hammer || weapon==Weapon::Blaze?0:windSource;
+            windAttempts.contact(weapon,key);
+        }
         auto amount = hit->fields.m_amount;
         auto element=arsenal.get(weapon).element;
         auto force=hit->fields.m_force;
@@ -992,9 +1044,16 @@ namespace {
         const auto sentForce=hit->fields.m_force;
         float lifeGained=0,energyGained=0;
         resolving = enemy;
+        auto* observedVitals=review::running && review::windCheck && practiceHit && element==Affinity::Storm?
+            app::classes::Moon::Entity::get_Vitals(reinterpret_cast<app::Entity*>(enemy)):nullptr;
+        float oldHp=observedVitals?app::classes::Moon::Vitals::get_Health(observedVitals):0;
         const float native=measure?app::classes::Damage::get_FinalAmount(hit):0;
         auto result=resolve_seal_hit(hit,seal,[&]{return next::Moon::DamageReceiver::ResolveDamage(self,hit);});
         combat.damage(result.AmountReceived);
+        if(observedVitals){
+            review::pendingHealth=oldHp;
+            review::note(std::format("lightning,base {},sent {},native {},received {}",amount,sent,native,result.AmountReceived));
+        }
         if(processingHit && result.AmountReceived>0 && sent!=amount)
             resolvedDisplay={hit,result.AmountReceived};
         hit->fields.m_amount = amount;
@@ -1063,13 +1122,13 @@ namespace {
                 }
             }
             effects.hit(enemy,weapon,element,linger);
-            if(review::running && review::debugVariantsCheck && practiceHit && weapon==review::testWeapon && result.AmountReceived>0){
+            if(review::running && (review::debugVariantsCheck || review::windCheck || review::wheelCheck) && practiceHit && weapon==review::testWeapon && result.AmountReceived>0){
                 ++review::hits;
                 review::debugApplied|=element==Affinity::Ember?effects.markFactor(enemy)==1.25:
                     element==Affinity::Umbral?effects.markFactor(enemy)==.75:
                     element==Affinity::Radiant?effects.sealed(enemy):
                     element==Affinity::Storm?arsenal.tempo>0:
-                    (element==Affinity::Wind || element==Affinity::Frost) && review::fieldsSeen>0;
+                    element==Affinity::Wind?review::fieldsSeen==0:element==Affinity::Frost && review::fieldsSeen>0;
             }
             if(enemy==trainingEnemy.get())++trainingEnemy.hits;
             if(review::running && review::spikeTalents && practiceHit && weapon==Weapon::Spike){
@@ -1090,7 +1149,7 @@ namespace {
                     expected==Affinity::Ember?effects.markFactor(enemy)==1.25:
                     expected==Affinity::Radiant?(review::holdBow?
                         readyBefore && !effects.sealed(enemy) && result.AmountReceived>amount:
-                        !readyBefore && effects.sealed(enemy)):review::fieldsSeen>0;
+                        !readyBefore && effects.sealed(enemy)):expected==Affinity::Storm?arsenal.tempo>0:expected==Affinity::Wind?!review::fieldsSeen:review::fieldsSeen>0;
                 if(expected==Affinity::Radiant)review::note(std::format("seal before {} after {} damage {:.1f} received {:.1f}",readyBefore,effects.sealed(enemy),amount,result.AmountReceived));
                 applied=applied && arsenal.get(weapon).element==expected && (!review::holdBow || review::switchedBow>=0);
                 if(applied)++review::hits;
@@ -1610,6 +1669,10 @@ namespace {
     int light_balance();
     #include "ReviewRun.inl"
     #include "PracticeMenu.inl"
+    void label(float,float,const std::string&,Color);
+    #include "Torch.inl"
+    #include "TorchBaseline.inl"
+    #include "WheelReview.inl"
     // Disposable StandardCheck world only. Use the same input paths and
     // persistence as the debugger, then leave via the native title screen.
     void review_skull_edits(app::GameController* self,float now){
@@ -2067,7 +2130,7 @@ namespace {
                 app::classes::GameController::get_IsSuspended(self),app::classes::ShrineCombat::IsAnyShrineRunning(),false);
             if(combat.locked())shopConfirm=false;
         }else combat={};
-        if(reviewing){review::run(self);return;}
+        if(reviewing){review::run(self);if(review::wheelTesting && !review::originalCheck)update_torch(self);return;}
         if(inWorld)sync_world();
         restore_loadout();
         if(review::talentCheck && inWorld && !talents.enabled){
@@ -2119,7 +2182,7 @@ namespace {
         }
         if(review::talentCheck && book() && std::filesystem::exists(modloader::base_path()/"shop.flag"))
             check_store();
-        if(!inWorld){paidShopSave.clear();grantOnResume=queuedCast=false;return;}
+        if(!inWorld){paidShopSave.clear();storyTorchQueued=grantOnResume=queuedCast=false;return;}
         if(trainingEnemy.queued && !book() && !app::classes::GameController::get_InputLocked(self) && regen_player() && trainingEnemy.ready()){
             auto at=app::classes::SeinCharacter::get_Position(regen_player());
             at.x+=4.f;at.y+=.2f;
@@ -2144,6 +2207,8 @@ namespace {
                     std::ofstream(modloader::base_path()/"shop-checkpoint.txt")<<light_balance();
             }
         }
+        update_torch(self);
+        if(storyTorchQueued){storyTorchQueued=false;toggle_practice_torch();}
         if(grantOnResume){grantOnResume=false;grant_practice_skills(self);}
         if(active.equipped("regen")){
             regenHeld=U::Input::GetKey(Key::H);
@@ -2267,15 +2332,17 @@ namespace {
                 break;
             }
             case Affinity::Storm:
-                if(w==Weapon::Edge || w==Weapon::Star){
-                    first=std::format("Hit again within {} to keep Storm Tempo.",linger?"1.6s":"1.2s");
+                if(w==Weapon::Edge || w==Weapon::Star || w==Weapon::Arc || w==Weapon::Burst || w==Weapon::Blaze){
+                    first=std::format("-5% base damage. Hit again within {} to keep Tempo.",linger?"1.6s":"1.2s");
                     second="Each stack adds 7.5% weapon damage, up to 30%.";
                 }else if(w==Weapon::Sentry)second="Storm Tempo decays 55% slower while firing.";
                 else if(w==Weapon::Hammer)second="At 3 Tempo, slams add a shockwave.";
                 else if(w==Weapon::Spike)second="Each spear hit adds 2/3 Tempo, up to 4.";
                 break;
             case Affinity::Wind:
-                if(w==Weapon::Sentry)first=std::format("Sentry targets enemies {}% farther away.",linger?35:20);
+                first="Miss to send a gust at a nearby visible foe.";
+                second=std::format("Gust range {:.1f} m. {}",23*genesis::Field::make(w,item.element,0,0,0,1,0,linger).delay,
+                    w==Weapon::Sentry?(linger?"Sentry range +35%.":"Sentry range +20%."):"Direct hits produce no gust.");
                 break;
             default:break;
         }
@@ -2304,7 +2371,7 @@ namespace {
 void genesis_title_entered(){
     trainingEnemy.dismiss();
     worldSlot=-1;highlightedSlot=-1;
-    extendedRewards=legacyRewards=fangReward=burstRewards=false;
+    torchRewards=extendedRewards=legacyRewards=fangReward=burstRewards=false;
     setWorldRules(true);
 }
 
@@ -2320,7 +2387,7 @@ void draw_genesis(bool title) {
         ironDeath=ironReturn=false;explosions.clear();
         lastElement.clear();
         lastCast=noCast;
-        queuedCast=grantOnResume=false;
+        storyTorchQueued=queuedCast=grantOnResume=false;
     }
     inWorld = !title;
     if(title) review::title();
@@ -2328,6 +2395,7 @@ void draw_genesis(bool title) {
     const float width=static_cast<float>(U::Screen::get_width());
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
+    if(!title){draw_torch(width,height);if(review::wheelTesting && review::running && (holding_story_torch() || review::permanentCheck))label(width*.32f,height*.12f,(review::originalCheck || review::permanentCheck)?review::baselineCaption:"ORIGINAL TORCH",white);}else{permanentStick=nullptr;practiceStick=nullptr;torchBurns.clear();}
     if(!title && !book() && talents.combatLock && combat.locked())draw_combat_glow(height);
     if(title && campaignOpen)draw_campaign(width,height);
     if(title && !campaignOpen && worldDetails.slot>=0 && worldOpened<0 &&
@@ -2493,17 +2561,23 @@ void draw_genesis(bool title) {
         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
         captureAt=-1;
     }
-    if(!title && (!review::playing() || (review::skullCheck && open))) draw_debug(width,height);
+    if(!title && (!review::playing() || ((review::skullCheck || review::wheelCheck) && open))) draw_debug(width,height);
     if(review::running && review::regenCheck){
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
         label(27,22,std::format("{:02} / 12    Regenerate    {}    {}",review::index+1,
             review::issued?regen.name():"Preparing",review::index<Regen::Count?"Low HP":"Full HP"));
     }else if(review::running && review::encounterCheck){
         label(27,22,combat.locked()?"Encounter check     /     In combat":"Encounter check     /     Clear");
+    }else if(review::running && (review::originalCheck || review::permanentCheck)){
+        if(holding_story_torch() || review::permanentCheck){
+            rect(16,16,430,36,{.01f,.03f,.06f,.82f});
+            label(27,22,std::format("{:02} / 07    {} Torch    {} swings    {} effects",
+                review::index+1,review::permanentCheck?"Permanent":"Original",review::baselineMoves,review::baselineVfx));
+        }
     }else if(review::running && review::arsenalCheck && review::index<30){
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
-        label(27,22,std::format("{:02} / {}    {}    {}    {:.2f}s",review::index+1-(review::sentryCheck?25:0),review::debugVariantsCheck?15:review::sentryCheck?5:review::meleeTalents?23:26,
-            genesis::weapons[int(review::testWeapon)][0].name,(review::debugVariantsCheck || review::meleeTalents || review::index%5 || (!review::sentryCheck && review::index==25))?arsenal.get(review::testWeapon).name:"Original",
+        label(27,22,std::format("{:02} / {}    {}    {}    {:.2f}s",review::index+1-(review::sentryCheck?25:0),review::windCheck?20:review::debugVariantsCheck?15:review::sentryCheck?5:review::meleeTalents?23:26,
+            genesis::weapons[int(review::testWeapon)][0].name,(review::windCheck || review::debugVariantsCheck || review::meleeTalents || review::index%5 || (!review::sentryCheck && review::index==25))?arsenal.get(review::testWeapon).name:"Original",
             U::Time::get_unscaledTime()-review::origin));
     }else if(review::running && review::index<int(review::takes.size())){
         auto take=review::takes[review::index];

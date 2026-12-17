@@ -15,6 +15,9 @@ struct Field {
     bool spent=false,lingering=false;
     float chillDuration()const{return lingering?2.5f:2.f;}
     const void* exclude=nullptr;
+    bool floating=false;
+    float surfaceOffset=0;
+    int windTarget=0;
     static Field make(Weapon w,Affinity a,float x,float y,float z,float vx=1,float vy=0,bool linger=false){
         Field f{w,a,x,y,z};
         switch(a){

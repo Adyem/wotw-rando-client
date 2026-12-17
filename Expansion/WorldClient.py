@@ -96,6 +96,10 @@ for path in (projects / "Randomizer").rglob("*"):
     if rel.as_posix() == "Randomizer/seed/legacy_parser/parser.cpp":
         # Only the normal offer. parse_shop_icon also changes locked artwork.
         original = "slot->normal.description.set(description);"
+        for state in ("normal", "locked", "hidden"):
+            setter = f"slot->{state}.name.set(title);"
+            assert source.count(setter) == 1
+            source = source.replace(setter, f"slot->{state}.name.set(genesis::currentShopTitle(title));")
         assert source.count(original) == 1
         source = '#include "Seed.h"\n' + source.replace(original, '''
                 const auto display = genesis::currentShopDescription(description);

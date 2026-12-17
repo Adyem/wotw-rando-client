@@ -34,7 +34,7 @@
     bool launchingWorld=false;
     void request_world(int slot);
     bool pickupCheck=false,standardCheck=false;
-    bool extendedRewards=false,legacyRewards=false,fangReward=false,burstRewards=false;
+    bool torchRewards=false,extendedRewards=false,legacyRewards=false,fangReward=false,burstRewards=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1,returnSlot=-1;
     void setWorldRules(bool randomized){
@@ -91,7 +91,12 @@
         int visits=0;
         float profileSince=-1;
         bool talentCheck=false,arsenalCheck=false,sentryCheck=false,burstCheck=false,radiantCheck=false;
-        bool encounterCheck=false;
+        bool originalCheck=false,wheelCheck=false,wheelTesting=false,wheelHeld=false,wheelPassed=true;
+        void test_wheel(app::GameController* game);
+        bool encounterCheck=false,windCheck=false,windMiss=false;
+        int gustHits=0;
+        float pendingHealth=-1;
+        float gustAt=-1;
         float interactUntil=-1;
         float bossVisibleAt=-100;
         bool debugVariantsCheck=false,debugApplied=false;
@@ -127,6 +132,9 @@
             requested=enabled && flag && std::string(flag)=="1" && std::filesystem::exists(modloader::base_path()/"review.flag");
             regenCheck=requested && std::filesystem::exists(modloader::base_path()/"regen.flag");
             arsenalCheck=requested && std::filesystem::exists(modloader::base_path()/"arsenal.flag");
+            wheelCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"wheel.flag");
+            originalCheck=wheelCheck && std::filesystem::exists(modloader::base_path()/"original-torch.flag");
+            windCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"wind.flag");
             encounterCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"encounters.flag");
             debugVariantsCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"debug-variants.flag");
             bowTargets=arsenalCheck && std::filesystem::exists(modloader::base_path()/"bow-targets.flag");
@@ -148,6 +156,7 @@
             if(worldClient && !std::getenv("GENESIS_LOBBY") && std::filesystem::exists(modloader::base_path()/"campaign.json")){
                 try{
                     auto data=genesis::Json::parse(std::ifstream(modloader::base_path()/"campaign.json"));
+                    torchRewards=data.value("rewardVersion",1)>=6;
                     extendedRewards=data.value("rewardVersion",1)>=5;
                     burstRewards=data.value("rewardVersion",1)>=4;
                     fangReward=data.value("rewardVersion",1)>=3;
@@ -175,18 +184,50 @@
                 note("armed");
             }
         }
+        bool pendingWorldResume=false;
+        void resumeProfile(){
+            using namespace app::classes;
+            if(continuing)return;
+            auto age=U::Time::get_unscaledTime()-profileSince;
+            if(age>8.f){finish("Continue screen timeout");return;}
+            if(age<1.3f || worldDetails.opacity()<.95f)return;
+            auto* menu=types::TitleScreenManager::get_class()->static_fields->s_instance->fields.ProfileSelectedScreen;
+            namespace Nav=app::classes::CleverMenuItemSelectionManager;
+            int choice=-1;
+            std::string observed;
+            for(int i=0;i<Nav::get_MenuItemsCount(menu);++i){
+                auto* item=Nav::GetMenuItem(menu,i);
+                if(!il2cpp::unity::is_valid(item))continue;
+                auto name=il2cpp::unity::get_object_name(item);
+                auto boxes=il2cpp::unity::get_components_in_children<app::MessageBox>(il2cpp::unity::get_game_object(item),types::MessageBox::get_class());
+                for(auto* box:boxes)if(auto* label=MessageBox::get_CurrentMessage(box))name+=" "+il2cpp::convert_csstring(label);
+                observed+=" ["+name+"]";
+                for(auto& c:name)if(c>='A' && c<='Z')c+='a'-'A';
+                if(name.find("continue")==std::string::npos)continue;
+                if(choice>=0){note(observed);finish("ambiguous Continue");return;}
+                choice=i;
+            }
+            if(choice<0){note(observed);finish("missing Continue");return;}
+            auto* target=Nav::GetMenuItem(menu,choice);
+            if(Nav::get_CurrentMenuItem(menu)!=target)Nav::SetCurrentItem(menu,choice,true);
+            if(age<2.6f || Nav::get_CurrentMenuItem(menu)!=target)return;
+            note("verified Continue"+observed);
+            if(copiedSave)note("copied world opened Continue directly");
+            continuing=true;
+            pendingWorldResume=false;
+            Nav::PressCurrentItem(menu);
+        }
         void title(){
             boot();
             if(!playing() && !navigatingTitle()) return;
             using namespace app::classes;
             if(Grdk::Wrapper::get_InitializedOk()){finish("cloud profile");return;}
-            if(copiedSave && playing() && loaded && !continuing){
+            if((copiedSave || pendingWorldResume) && playing() && loaded && !continuing){
                 if(campaignOpen){finish("unexpected new game options");return;}
                 if(TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::ProfileSelected){
-                    if(worldDetails.slot!=0 || worldClient){finish("unexpected copied world");return;}
-                    continuing=true;
-                    note("copied world opened Continue directly");
-                    std::ofstream(modloader::base_path()/"resume-prompt.flag")<<"slot confirmed";
+                    if(copiedSave && (worldDetails.slot!=0 || worldClient)){finish("unexpected copied world");return;}
+                    if(pendingWorldResume && worldDetails.slot!=worldSlot){finish("unexpected world slot");return;}
+                    resumeProfile();
                 }else if(U::Time::get_unscaledTime()-profileSince>8.f)finish("Continue screen timeout");
                 return;
             }
@@ -197,10 +238,7 @@
                     if(profileIndex!=worldDetails.slot || worldClient!=(!skullCheck && profileIndex!=0)){finish("wrong mode");return;}
                     if(skullCheck && worldDetails.mods.mask!=6){finish("wrong skull list on Continue");return;}
                     if(switchCheck){
-                        if(!continuing){
-                            continuing=true;
-                            std::ofstream(modloader::base_path()/"resume-prompt.flag")<<visits;
-                        }
+                        resumeProfile();
                         return;
                     }
                     if(profileIndex==1){finish("profiles ready");return;}
@@ -287,7 +325,7 @@
                 if(!worldClient && id==worldSlot)return true;
                 if(!genesis::applyWorldSettings(modloader::base_path(),campaignRoot()))return false;
                 setWorldRules(false);
-                worldSlot=genesis::startingStandard=id;extendedRewards=legacyRewards=fangReward=burstRewards=false;
+                worldSlot=genesis::startingStandard=id;torchRewards=extendedRewards=legacyRewards=fangReward=burstRewards=false;
                 modloader::info("Genesis",std::format("Standard save selected in slot {}",id));
                 return true;
             }
@@ -301,7 +339,7 @@
             if(version && genesis::applyWorldSettings(modloader::base_path(),folder)){
                 genesis::startingStandard=-1;
                 setWorldRules(true);
-                extendedRewards=version>=5;burstRewards=version>=4;fangReward=version>=3;
+                torchRewards=version>=6;extendedRewards=version>=5;burstRewards=version>=4;fangReward=version>=3;
                 legacyRewards=version==1;
                 worldSlot=id;
                 modloader::info("Genesis",std::format("Applied saved settings for slot {} reward version {}",id,version));
@@ -467,7 +505,10 @@
             if(SaveSlotUI::get_HasSave(slot)){
                 modloader::info("Genesis","Opening saved world");
                 SaveSlotsUI::UsedSaveSlotSelected(self);
-                if(worldCheck)std::ofstream(modloader::base_path()/"resume-prompt.flag")<<"continue";
+                if(worldCheck){
+                    review::pendingWorldResume=true;
+                    review::profileSince=U::Time::get_unscaledTime();
+                }
             }
             else{
                 campaignSlot=target;confirmed=true;worldOpened=U::Time::get_unscaledTime();

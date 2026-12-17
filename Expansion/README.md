@@ -72,7 +72,7 @@ Recorded arsenal checks write `combat.csv` beside `timeline.csv` in the disposab
 
 Use `Review.cmd -RegenCheck` to record 36 casts in the sand practice area. Each of the six modes starts once at quarter health and once at full health. The tester presses the assigned ability button during the first animation's tail and again after the second animation ends. It checks all three charge and release sequences, allows up to 150 ms for recasts after the previous animation ends or the fresh press arrives, and checks that only Fire and Radiant increase health on the unmodified practice build.
 
-Spirit Star offers Gale Star (gust), Ice Star (crystals), Volt Star (Storm Tempo) and Dusk Star (Veil). Blaze offers Wildfire (Frenzy), Ice Bloom (crystals), Sunburst (seal) and Eclipse (Veil). Bind the base ability to activate its five-point branch. Spirit Star can trigger bonuses on its outward and returning hits. Blaze triggers them on direct hits only. The native burn cannot repeatedly earn energy or apply more seals.
+Spirit Star offers Ember Star (Frenzy), Ice Star (crystals), Volt Star (Storm Tempo) and Dusk Star (Veil). Blaze offers Wildfire (Frenzy), Ice Bloom (crystals), Sunburst (seal) and Eclipse (Veil). Bind the base ability to activate its five-point branch. Spirit Star can trigger bonuses on its outward and returning hits. Blaze triggers them on direct hits only. The native burn cannot repeatedly earn energy or apply more seals.
 
 Use `Review.cmd -MeleeTalents` to check 13 Spirit Edge and Spirit Smash hits with talents active. Each weapon breaks the other's ready Light seal. The tester multiplies the breaking weapon's native damage by 4 for Edge or 2.5 for Smash and compares it with an unsealed hit. It checks the damage display separately from health loss, which includes Tempest Fang and Frost Hammer follow-up damage. Ten additional takes compare base Spirit Star and Blaze to their eight variants with branch and general bonuses active.
 
@@ -106,17 +106,23 @@ The title should show Genesis 0.1.0 and Dev build. Use only a local profile. Loc
 
 ## In-game practice
 
-With elemental weapons enabled, cycle a weapon in the debugger to try the entries marked **Debug only**. These last until you change the selection or reload the world. The regular Affinities page, Twillen, randomizer and saved equipment keep the original 33 unlocks. The ability wheel still binds the base weapon.
+Use **Original Torch** in the debugger and resume play to pick up the game's opening weapon for comparison. The permanent Torch stays in your loadout. Select the same row again to put the practice copy away.
+
+Run `Review.cmd -TorchBaseline` for the original weapon alone. This uses a disposable save and ShadowPlay. The tester checks what Ori holds, records idle and captures ground and double-jump attacks in sets of one, two and four. It checks each native move number, ground or air state and effect event. A final single strike measures the target's health loss. The recording, screenshots and `timeline.csv` are in the run's `WorldSession` folder. Take numbers 0–2 are ground, 3–5 are aerial and 6 is impact.
+
+Run `Review.cmd -WheelCheck` to check the permanent unlock, slot reservation, swapping, radial binding and equipped affinities. The tester verifies Continue on the copied save, tries the base Torch and its four variants, then compares the original Torch and runs the permanent Torch through the ground, aerial and impact checks.
+
+With elemental weapons enabled, cycle a weapon in the debugger to try the entries marked **Debug only**. These last until you change the selection or reload the world. The regular Affinities page, Twillen, randomizer and saved equipment support 37 regular variants. The ability wheel still binds the base weapon.
 
 | Weapon | Debug only |
 | --- | --- |
 | Spirit Edge | Frost Edge |
 | Spike | Dawn Spike, Gale Spike |
-| Sentry | Dawn Sentry, Dusk Sentry |
+| Sentry | Dawn Sentry, Tempest Sentry |
 | Spirit Smash | Dusk Maul, Gale Maul |
-| Spirit Arc | Dusk Arc, Volt Arc |
+| Spirit Arc | Dusk Arc, Tempest Arc |
 | Light Burst | Volt Burst, Gale Burst |
-| Spirit Star | Ember Star, Dawn Star |
+| Spirit Star | Gale Star, Dawn Star |
 | Blaze | Volt Blaze, Gale Blaze |
 
 Run `Review.cmd -DebugVariantsCheck` on a disposable practice copy to record all 15 against the stationary target. The test checks a native hit, the elemental response and the swing or tinted layers. Inspect the Debug screenshots and timeline alongside the recording.
@@ -171,7 +177,11 @@ Each run copies practice slot 2 into its own slot 1 and checks the source hash a
 
 Any successful weapon hit before Luminous Seal is ready restarts its timer, including hits from a different element. Once ready, the breaking hit determines the multiplier on the native damage total including bonuses. Hammer breaks deal 2.5× damage and emit a light burst. Other weapons deal 4× damage. A damaging gust or crystal burst counts as a hit from its originating weapon. Applying a debuff without damage does not. Swapping affinity preserves marks on living enemies.
 
-Storm Edge keeps the original tempo damage bonus. Tempest Fang occupies a fifth sword slot and releases a gust each swing. It travels 9.2 m from its origin just ahead of Ori. Tempest Arc sends a gust 7.36 m beyond the struck enemy. With Lingering Element the ranges become 11.5 m and 9.2 m respectively. Each gust stops on its first eligible enemy. In standard play it requires Spirit Edge, eight ore discoveries and 550 Spirit Light. Existing randomized worlds retain their original placements. Generate a new world with elemental weapons enabled to include Fang.
+Lightning weapons deal 95% base damage. Edge, Arc and Star gain 7.5% of that reduced damage per Tempo stack, up to 30%. Spike and Hammer gain speed instead. Storm Sentry slows Tempo decay while firing. In standard and shuffled worlds Volt Arc, Dusk Sentry and Ember Star inherit the slots of Tempest Arc, Tempest Sentry and Gale Star. Previously owned slots stay unlocked. Tempest Fang occupies a fifth sword slot. In standard play it requires Spirit Edge, eight ore discoveries and 550 Spirit Light. Existing randomized worlds retain their original placements. Generate a new world with elemental weapons enabled to include Fang.
+
+Wind weapons send one gust from Ori when an attack misses and a visible enemy is in range. A direct hit suppresses the gust. Tempest Sentry keeps its targeting range bonus. Gust range is 9.2 m for most weapons and 7.36 m for Spirit Arc. Lingering Element extends those distances to 11.5 m and 9.2 m respectively. The search checks up to four nearby enemies in order of distance. A wall blocks targeting.
+
+Frost crystals grow from solid surfaces or form a double-ended shard in open air. The two shapes use the same burst timing, damage and slow for a given weapon. Use `Review.cmd -WindCheck` for the crystal comparison and Wind hit and miss tests.
 
 Frost Hammer, Glacier Spike, Frost Arc and Frost Sentry plant ice at the impact point. The crystal grows, brightens before detonation and breaks into fragments. Enemies can leave the area before the burst. The movement penalty reduces short movement steps by 35% for two seconds. Large jumps in position are skipped to avoid pulling an enemy back after a teleport.
 
@@ -179,13 +189,13 @@ Use `Review.cmd -RadiantCheck` to compare Radiant Edge, Radiant Hammer, Radiant 
 
 In the debugger, select **Practice enemy** and close the menu. Leave room to the right of Ori. The stationary red mantis appears after the game loads its source scene in the background. The copy has 100,000 health and its own damage dealers and behavior tree are disabled. The debugger shows its hit count. Select the same row to remove it. Moving more than 45 game units away or returning to the title also removes it.
 
-Use `Review.cmd -Unified -BowTargets` to test the combined client on a disposable save. Ori stays in the sand for all ten quick and charged shots. The test checks target position, damage, gusts, Frenzy, crystals, seal application and consumption, then removes the target. Without `-Unified`, the same test uses the standalone practice build.
+Use `Review.cmd -Unified -BowTargets` to test the combined client on a disposable save. Ori stays in the sand for all ten quick and charged shots. The test checks target position, damage, Storm Tempo, Frenzy, crystals, seal application and consumption, then removes the target. Without `-Unified`, the same test uses the standalone practice build.
 
 Use `Review.cmd -BowCheck` for a quick and charged shot with Spirit Arc and each of its four variants. Both shot types apply the equipped element. Charge still affects native damage and charge-specific talents. The tester checks the game's release flag for each shot and requires a crystal on both Frost Arc impacts.
 
 Use `Review.cmd -BurstCheck` for ten Light Burst throws. Each pair tests a quick tap and a full hold. The tester checks the native orb’s Bashable flag at impact and requires a crystal for Glacier Burst. Ember applies Frenzy, Dawn applies a Radiant seal and Dusk applies Veil.
 
-Use `Review.cmd -ArsenalCheck` for 41 ground comparisons on an open ledge. Each group starts with the original move and then cycles through four affinities. Tempest Fang is an additional sword take after the sentries. Hammer and Spike area effects, Frost Arc and the Tempest Fang gust require a separate gameplay event. The tester aims bow and spear along the ledge. It logs the native visual layers it sees in `timeline.csv`. Review the video for color and timing, especially for the brief flight between release and impact.
+Use `Review.cmd -ArsenalCheck` for 41 ground comparisons on an open ledge. Each group starts with the original move and then cycles through four affinities. Tempest Fang is an additional sword take after the sentries. Hammer and Spike area effects and Frost Arc require a separate gameplay event. The tester aims bow and spear along the ledge. It logs the native visual layers it sees in `timeline.csv`. Review the video for color and timing, especially for the brief flight between release and impact.
 
 Use `Review.cmd -SentryCheck` to look for nearby enemies and record all five sentries firing. This test restores player health and caps direct sentry damage in the disposable session. It retries at another site if a new turret fails to fire or deal damage. Frost also requires a crystal. Check `slow-applied` and `frost-slow` in the timeline separately to distinguish a crystal burst from a successful slow. The in-game camera and target movement can still put a shot out of frame.
 
@@ -241,7 +251,7 @@ The launcher stays running until the game exits. Each randomized slot keeps its 
 
 This build uses installed randomizer client 39be8fac and seedgen d94ecfc9. The offline event receiver needs Python 3 and a local install of pyzmq. From Expansion run `python -m pip install --only-binary=:all: --target build/ipc-tools pyzmq==27.1.0` once. WorldEvents.py receives local notifications on the launcher's loopback port until Ori exits. For a new seed in an active randomized session, it requests load_new_game_source and an empty get_uberstates read. The reply confirms the client processed the queue. It does not validate seed contents. WorldEventsTests.py exercises the protocol without connecting to Ori.
 
-With talents enabled the generator removes all 31 shards and five slot upgrades before it calculates reachability. It adds 22 individual talent points and five build slots. The eight shop shards and the quest shard do not increase the point budget. Enabling elemental weapons adds 33 independent rewards to the same shuffle. The generator assigns each reward a name and a bonus map icon. Shops can carry them too. With the randomizer active, Twillen retains his shuffled inventory. Press LS or F7 there for the expansion workshop. New campaigns use custom integer states 38 through 97. Reward version 5 adds Spirit Star and Blaze at 38 through 45. Existing seeds retain their original placements. Reward version 4 uses 46 through 49 for the four Light Burst variants. Reward version 3 appends Tempest Fang at 97 without renumbering existing rewards. Campaigns created before reward version 2 retain their original placements and boolean states. Those older seeds may still require disabled shards.
+With talents enabled the generator removes all 31 shards and five slot upgrades before it calculates reachability. It adds 22 individual talent points and five build slots. The eight shop shards and the quest shard do not increase the point budget. Enabling elemental weapons adds 37 variants and the permanent Torch as 38 independent rewards to the same shuffle. The generator assigns each reward a name and a bonus map icon. Shops can carry them too. With the randomizer active, Twillen retains his shuffled inventory. Press LS or F7 there for the expansion workshop. New campaigns use custom integer states 33 through 97. Reward version 6 adds the four Torch variants at 33 through 36 and the permanent Torch at 37. Reward version 5 adds Spirit Star and Blaze at 38 through 45. Existing seeds retain their original placements. Reward version 4 uses 46 through 49 for the four Light Burst variants. Reward version 3 appends Tempest Fang at 97 without renumbering existing rewards. Campaigns created before reward version 2 retain their original placements and boolean states. Those older seeds may still require disabled shards.
 
 Review.cmd -SetupCheck sends Menu Select through the game's slot input on a disposable empty slot, exercises difficulty, seed editing, region selection, preset application and undo, map and control preferences, captures PNGs and a ShadowPlay clip, then checks cancellation left the slot empty.
 

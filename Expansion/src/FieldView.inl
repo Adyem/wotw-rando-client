@@ -17,7 +17,9 @@
                     glow(px-dx*unit*.33f,py-dy*unit*.33f,unit*.32f,unit*.21f,tint,.24f*a*(1-t*t));
                 }
             }else if(!f.spent){
-                float size=unit*(.3f+.18f*f.radius);
+                float size=unit*genesis::crystalBase(f.radius);
+                if(f.floating)y+=size*.08f*std::sin(f.age*4.f);
+                else y-=unit*f.surfaceOffset+size*.12f;
                 float rise=std::clamp(f.age/.22f,0.f,1.f);
                 float charge=std::clamp(1-(f.delay-f.age)/.28f,0.f,1.f);
                 glow(x,y,size*2.7f,size*1.9f,tint,(.36f+.38f*charge)*rise);
@@ -27,12 +29,20 @@
                     for(int i=0;i<18;i++){
                         float t=i/17.f,w=h*(.04f+.46f*std::min(.82f+t,1.48f*(1-t)));
                         float px=x+(j-1)*size*.23f+t*h*lean,py=y+size*.12f-t*h;
+                        if(f.floating){
+                            // A complete, double-ended shard with different facets on each face.
+                            float axis=2*t-1;
+                            float length=h*.86f;
+                            px=x+(j-1)*size*.24f+axis*length*lean;
+                            py=y-axis*length+(j==1?0:size*.10f);
+                            w=length*(.025f+.53f*std::pow(1.f-std::abs(axis),.76f));
+                        }
                         glow(px,py,w*1.65f,h*.23f,tint,.76f);
                         glow(px-w*.22f,py,w*.46f,h*.18f,{.69f,.96f,1,1},.74f);
                         glow(px+w*.21f,py,w*.42f,h*.16f,{.12f,.46f,.92f,1},.52f);
                     }
                 }
-                glow(x,y-size*.43f,size*1.8f,size*2.4f,{.77f,1,1,1},charge*.82f);
+                glow(x,y-(f.floating?0:size*.43f),size*1.8f,size*2.4f,{.77f,1,1,1},charge*.82f);
             }else if(f.kind==Affinity::Frost){
                 float t=std::clamp((f.age-f.delay)/.54f,0.f,1.f);
                 float r=unit*f.radius,fade=1-t;

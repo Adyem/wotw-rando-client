@@ -22,8 +22,9 @@ def check_spikes(rows, timeline=None):
         # triggers beyond 4m. Only elemental hits benefit from Resonance.
         power = .90 + .25 * charged
         stun = .46 + (.25 if distance > 4 else 0) + (.12 if slot else 0)
-        expected = dict(effects=1, talents=power, stun_sent=stun, force_sent=0,
-                        sent=float(row["base"]) * power, received=float(row["native"]))
+        effects = .95 if slot == 3 else 1
+        expected = dict(effects=effects, talents=power, stun_sent=stun, force_sent=0,
+                        sent=float(row["base"]) * power * effects, received=float(row["native"]))
         for key, value in expected.items():
             if not math.isclose(float(row[key]), value, abs_tol=1e-5, rel_tol=1e-5):
                 raise ValueError(f"Spike {slot} charged={charged} expected {key} {value}, got {row[key]}")
@@ -69,7 +70,9 @@ def check_melee(rows, timeline):
             distance = math.hypot(float(r["ori_x"]) - float(r["enemy_x"]), float(r["ori_y"]) - float(r["enemy_y"]))
             bonus = (n > 0) if weapon == 6 else distance <= 3
             power = 1.05 + .20 * bonus
-            effects = 1 if not n else {3:1.075, 4:.75}.get(variant, 1)
+            effects = 1 if not n else {1:1.25, 4:.75}.get(variant, 1)
+            if weapon == 6 and variant == 3:
+                effects = .95 * (1 + .075 * min(n, 4))
             if not math.isclose(float(r["talents"]), power, abs_tol=1e-5):
                 raise ValueError(f"Incorrect talent damage at take {take}")
             if not math.isclose(float(r["energy_gained"]), .17 if variant else .07, abs_tol=1e-5):
@@ -100,8 +103,9 @@ def check_melee(rows, timeline):
         # Focus, Duelist, Wild Spark, Open Guard or Aftershock and Full Commitment.
         power = 1.17 + (.08 if variant else 0) + (.05 if weapon else -.15)
         seal = {6:2.5, 11:4}.get(i, 1)
-        expected = dict(talents=power, effects=1, seal=seal, charged=0, force_sent=0,
-                        life_gained=0 if weapon else .5, sent=float(row["base"]) * power,
+        effects = .95 if (weapon, variant) in ((0, 4), (3, 3)) else 1
+        expected = dict(talents=power, effects=effects, seal=seal, charged=0, force_sent=0,
+                        life_gained=0 if weapon else .5, sent=float(row["base"]) * power * effects,
                         stun_sent=.26 + (.12 if variant else 0), received=float(row["native"]) * seal)
         for key, value in expected.items():
             if not math.isclose(float(row[key]), value, abs_tol=1e-5, rel_tol=1e-5):
@@ -110,7 +114,7 @@ def check_melee(rows, timeline):
         if not math.isclose(labels.get(i, -1), damage, abs_tol=.001):
             raise ValueError(f"Melee label mismatch at {i}")
         # Health changes in tenths on this target. At 100000 HP one float step is 1/128.
-        if (fields.get(i, 0) > 0) != (i in (4, 8)):
+        if (fields.get(i, 0) > 0) != (i == 8):
             raise ValueError(f"Unexpected or missing melee field damage at {i}")
         if not math.isclose(losses.get(i, -1), round(damage, 1) + fields.get(i, 0), abs_tol=1/128):
             raise ValueError(f"Melee health mismatch at {i}")
@@ -180,7 +184,7 @@ def check(rows, sentry=False, bow_talents=False):
         require(data["charged"] in (0, 1), "unknown arrow charge")
         require(data["take"] == data["variant"] + 10, "variant does not match take")
         sealed = data["variant"] == 4 and data["charged"] == 1
-        require(data["effects"] == 1, "previous shot affected damage")
+        require(math.isclose(data["effects"], .95 if data["variant"] == 1 else 1, abs_tol=1e-5), "wrong bow affinity multiplier")
         require(data["seal"] == (4 if sealed else 1), "wrong seal factor")
         require(math.isclose(data["received"], data["native"] * data["seal"], rel_tol=1e-5),
                 "seal did not multiply native damage")
@@ -215,6 +219,8 @@ def self_test():
             for i in range(5) for c in range(2)]
     for row in rows:
         row.update(native=11, seal=1)
+        if row["variant"] == 1:
+            row.update(effects=.95, modified=10.26, sent=10.26)
     rows[-1].update(seal=4, received=44)
     check(rows)
     for change in (dict(charged=1), dict(received=0), dict(force_sent=2), dict(variant=3),
@@ -262,9 +268,9 @@ def self_test():
             continue
         raise AssertionError("Accepted incorrect seal payout")
     spikes = [dict(practice=1, take=15+i, weapon=1, variant=i, charged=c, ori_x=0, ori_y=1,
-                   enemy_x=8 if i in (2,4) else 3.5, enemy_y=1, effects=1, base=20,
+                   enemy_x=8 if i in (2,4) else 3.5, enemy_y=1, effects=.95 if i == 3 else 1, base=20,
                    talents=1.15 if c else .9, stun_sent=(.46,.58,.83,.58,.83)[i],
-                   sent=18+5*c, received=28+5*c, native=28+5*c, force_sent=0)
+                   sent=(18+5*c)*(.95 if i == 3 else 1), received=28+5*c, native=28+5*c, force_sent=0)
               for i in range(5) for c in range(2)]
     check_spikes(spikes)
     for bad in (dict(variant=3), dict(charged=1), dict(enemy_x=9), dict(stun_sent=.71), dict(talents=1)):

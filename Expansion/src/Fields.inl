@@ -43,6 +43,7 @@
     std::vector<app::DamageReceiver*> fieldTargets;
     float refreshTargets=0;
     void clear_fields(){
+        windAttempts.pending.clear();
         projectiles.clear();
         spikeRelease={};
         fieldTargets.clear();refreshTargets=0;fieldDamage.clear();
@@ -53,10 +54,12 @@
         if(col && il2cpp::unity::is_valid(col))return U::Collider::get_bounds(col).m_Center;
         return U::Transform::get_position(U::Component::get_transform(reinterpret_cast<app::Component_1*>(receiver)));
     }
+    #include "WindTarget.inl"
     void emit_field(Weapon w,Affinity a,app::Vector3 at,app::Vector2 dir={1,0},const void* ignore=nullptr){
         if(!enabled || !inWorld || fields.size()>=48)return;
         auto f=Field::make(w,a,at.x,at.y,at.z,dir.x,dir.y,lingering(w));
         f.exclude=ignore;
+        if(a==Affinity::Frost)position_crystal(f);
         fields.push_back(f);
         if(review::running && review::testWeapon==w)++review::fieldsSeen;
         if(review::running)review::note(std::format("field,{},{:.2f},{:.2f},{:.1f},{:.1f}",arsenal.get(w).name,at.x,at.y,f.radius,f.delay));
@@ -72,16 +75,12 @@
         }
         if(burstImpact && !self->fields._IsFracturedPiece_k__BackingField && arsenal.get(Weapon::Burst).element==Affinity::Frost)
             emit_field(Weapon::Burst,Affinity::Frost,app::classes::SpiritGrenade::get_Position(self));
+        auto prior=windSource;
+        windSource=reinterpret_cast<std::uintptr_t>(self);
+        if(burstImpact && !self->fields._IsFracturedPiece_k__BackingField)start_wind(Weapon::Burst,windSource,0);
         next::SpiritGrenade::Explode(self);
+        windSource=prior;
         burstImpact=was;
-    }
-    void sword_gust(){
-        using namespace app::classes;
-        auto* p=regen_player();if(!p)return;
-        auto at=SeinCharacter::get_Position(p);
-        float dir=SeinCharacter::get_FaceLeft(p)?-1.f:1.f;
-        at.x+=dir*.55f;at.y+=.75f;
-        emit_field(Weapon::Edge,Affinity::Wind,at,{dir,0});
     }
     void hammer_contact(app::Vector3 at){
         auto a=arsenal.get(Weapon::Hammer).element;
@@ -104,10 +103,11 @@
         if(auto* damage=self->fields.m_damage){
             const float now=U::Time::get_time();
             projectiles.launch(arsenal,Weapon::Arc,damage->fields.ID,now);
+            start_wind(Weapon::Arc,damage->fields.ID);
             arrows[damage->fields.ID]={{},now+10.f};
         }
         if(review::running){
-            if(review::arsenalCheck && review::testWeapon==Weapon::Arc)
+            if((review::arsenalCheck || review::windCheck) && review::testWeapon==Weapon::Arc)
                 review::bowConfirmed=charged==review::holdBow;
             review::note(charged?"bow,charged":"bow,normal");
         }
@@ -126,6 +126,11 @@
         auto* hit=self->fields.m_damage;
         auto flight=projectiles.resolve(arsenal,Weapon::Arc,hit?hit->fields.ID:0,enabled && hit);
         next::BowArrow::Disperse(self,point);
+        if(hit)end_wind(Weapon::Arc,hit->fields.ID);
+    }
+    IL2CPP_INTERCEPT(void,BowArrow,OnDisable,app::BowArrow* self){
+        if(auto* damage=self->fields.m_damage)end_wind(Weapon::Arc,damage->fields.ID);
+        next::BowArrow::OnDisable(self);
     }
     IL2CPP_INTERCEPT(void,BowArrow,OnCollisionEnter_2,app::BowArrow* self,app::Collider* col,app::Vector3 n,app::Vector3 point){
         auto* old=collidingArrow;collidingArrow=self;
@@ -147,17 +152,10 @@
     }
     void record_contact(Weapon w,Affinity a,app::Vector3 at,app::Vector2 force,app::EnemyEntity* enemy,bool burst){
         if(burst)emit_field(Weapon::Hammer,Affinity::Radiant,at,{},enemy);
-        if((w==Weapon::Star || w==Weapon::Blaze || w==Weapon::Edge) && a==Affinity::Frost)emit_field(w,a,at);
-        if(a==Affinity::Wind && w!=Weapon::Arc && w!=Weapon::Sentry && w!=Weapon::Edge)emit_field(w,a,at,force,enemy);
+        if((w==Weapon::Star || w==Weapon::Blaze || w==Weapon::Torch || w==Weapon::Edge) && a==Affinity::Frost)emit_field(w,a,at);
         if(w==Weapon::Hammer)hammer_contact(at);
         if(w==Weapon::Spike)spear_contact(at);
-        if(w==Weapon::Arc && (a==Affinity::Frost || a==Affinity::Wind)){
-            if(collidingArrow){
-                auto v=collidingArrow->fields.m_preCollisionVelocity;
-                if(std::hypot(v.x,v.y)>.01f)force={v.x,v.y};
-            }
-            emit_field(w,a,at,force,a==Affinity::Wind?enemy:nullptr);
-        }
+        if(w==Weapon::Arc && a==Affinity::Frost)emit_field(w,a,at);
         if(w==Weapon::Sentry && a==Affinity::Frost)sentry_crystal(at);
     }
     void affect_target(Field& f,app::DamageReceiver* receiver,app::SeinCharacter* p){
@@ -188,6 +186,7 @@
         projectiles.expire(now);
         sentryIce=std::max(0.f,sentryIce-dt);
         tick_chill(dt);
+        windAttempts.update(now,wind_miss);
         if(fields.empty() && sealBursts.empty())return;
         auto* p=regen_player();if(!p){clear_fields();return;}
         auto player=SeinCharacter::get_Position(p);
@@ -197,11 +196,18 @@
             if(f.spent){f.advance(dt);continue;}
             bool gust=f.kind==Affinity::Wind;
             bool fired=f.advance(dt);
-            if(!gust && !fired)continue;
+            if(!fired)continue;
+            if(gust){
+                bool struck=false;
+                nearby_receivers({f.x,f.y,f.z},f.radius,[&](auto* receiver,int id,auto){
+                    if(!struck && id==f.windTarget){struck=true;affect_target(f,receiver,p);}
+                });
+                continue;
+            }
             if(review::running && fired)review::note(std::format("field-end,{},{}",int(f.source),int(f.kind)));
             // Collision shapes and damage receivers can be on separate branches of the enemy.
             // Sample once per detonation and reuse the list during a travelling gust.
-            if(!gust || now>=refreshTargets){
+            {
                 fieldTargets.clear();
                 auto* receivers=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::DamageReceiver::get_class()));
                 if(receivers)for(size_t i=0;i<receivers->max_length;i++)
@@ -222,7 +228,6 @@
                 if(e.x<=0 || e.y<=0 || !f.touches(c.x,c.y,e.x,e.y))continue;
                 seen.insert(enemy);
                 affect_target(f,r,p);
-                if(gust){f.spent=true;f.delay=f.age;break;}
             }
         }
         std::erase_if(fields,[](auto& f){return f.expired();});
@@ -262,6 +267,7 @@
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammer,ExitMove,app::MeleeComboMoveHammer* self){
         restore_hammer();
         next::MeleeComboMoveHammer::ExitMove(self);
+        end_wind(Weapon::Hammer);
     }
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammer,OnGroundCollision,app::MeleeComboMoveHammer* self,app::Vector2 point,app::Vector2 normal,app::Vector3 surface,app::SurfaceMaterialType__Enum material,bool force,bool charged){
         next::MeleeComboMoveHammer::OnGroundCollision(self,point,normal,surface,material,force,charged);
@@ -279,6 +285,7 @@
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammerSimple,ExitMove,app::MeleeComboMoveHammerSimple* self){
         restore_hammer();
         next::MeleeComboMoveHammerSimple::ExitMove(self);
+        end_wind(Weapon::Hammer);
     }
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammerSimple,OnGroundCollision,app::MeleeComboMoveHammerSimple* self,app::Vector2 point,app::Vector2 normal,app::Vector3 surface,app::SurfaceMaterialType__Enum material,bool force,bool charged){
         next::MeleeComboMoveHammerSimple::OnGroundCollision(self,point,normal,surface,material,force,charged);
@@ -297,6 +304,7 @@
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammerChargeable,ExitMove,app::MeleeComboMoveHammerChargeable* self){
         restore_hammer();
         next::MeleeComboMoveHammerChargeable::ExitMove(self);
+        end_wind(Weapon::Hammer);
     }
     IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,UpdateCharacterState,app::SeinSpiritSpearSpell* self){
         auto rate=enabled?arsenal.rate(Weapon::Spike):1.f;

@@ -293,6 +293,7 @@
             static const bool bowTalents=bowTargets && std::filesystem::exists(modloader::base_path()/"bow-talents.flag");
             if(U::Input::GetKeyDown_1(Key::Escape) || std::filesystem::exists(modloader::base_path()/"stop.flag")){finish("stopped");return;}
             if(!inWorld || !loaded) return;
+            if(wheelTesting){test_wheel(game);return;}
             auto* p=regen_player();
             static float waiting=-1;
             if((pickupCheck || arsenalCheck || regenCheck) && running && !Grdk::Wrapper::get_InitializedOk() &&
@@ -444,7 +445,7 @@
                 if(findEnemy && stage>=std::size(hunting)){finish("no live target");return;}
                 if(!findEnemy && stage>=std::size(spots)){finish("no attack site");return;}
                 auto site=sentryCheck?hunting[stage]:spots[radiantCheck?(stage+1)%std::size(spots):stage];
-                const bool stationary=bowTargets || spikeTalents || sealCheck || debugVariantsCheck;
+                const bool stationary=bowTargets || spikeTalents || sealCheck || debugVariantsCheck || windCheck || wheelCheck;
                 if((stationary || regenCheck) && stage>0){finish("sand practice area unavailable");return;}
                 if(arrival<0){
                     checkpoint={site.x,site.y+1.5f,home.z};
@@ -456,9 +457,9 @@
                 }
                 if(!findEnemy && !framed){
                     float wait=U::Time::get_unscaledTime()-arrival;
-                    if(wait>8){stage++;arrival=-1;return;}
+                    if(wait>(stationary?16:8)){stage++;arrival=-1;return;}
                     if(wait<2.8f || !SeinCharacter::get_IsOnGround(p) || !SeinCharacter::get_CanMove(p))return;
-                    if(stationary && !trainingEnemy.ready())return;
+                    if(stationary && !wheelCheck && !trainingEnemy.ready())return;
                     home=SeinCharacter::get_Position(p);
                     auto mask=SeinAbilityRestrictZone::GetCurrentRestrictMask();
                     note(std::format("restrictions,{}",int(mask)));
@@ -468,9 +469,9 @@
                     note(std::format("framed,{:.1f},{:.1f}",home.x,home.y));
                     U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Overlook.png").wstring()));
                     start=now+.8f;
-                    if(stationary){
+                    if(stationary && !wheelCheck){
                         auto at=home;at.x+=sealCheck?1.45f:3.5f;at.y+=.25f;
-                        if(!trainingEnemy.spawn(at)){finish("missing practice enemy");return;}
+                        if(!trainingEnemy.spawn(at)){if(wait<12){note("retry target preload");return;}finish("missing practice enemy");return;}
                         start=now+1.6f;
                     }
                     framed=true;
@@ -514,9 +515,35 @@
                 constexpr A skills[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade,A::ChakramSpell,A::Blaze};
                 constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_StickyMine,E::Spell_Chakram,E::Spell_Blaze};
                 static int passed=0;
-                if(debugVariantsCheck){
+                if(wheelCheck){
+                    for(auto item:{E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_StickyMine,E::Spell_Chakram,E::Spell_Blaze,E::Weapon_Torch,E::Spell_Meditate,E::Spell_Glow,E::Ability_FeatherFlap,E::Spell_ChargeJump})
+                        note(std::format("wheel item {},slot {},allowed {}",int(item),EquipmentRadialSelection::GetWheelIndex(item),EquipmentWheel::IsAllowedOnWheel(item)));
+                    wheelTesting=true;test_wheel(game);return;
+                }
+                if(debugVariantsCheck || windCheck){
+                    if(pendingHealth>=0 && trainingEnemy.get()){
+                        auto* vitals=Moon::Entity::get_Vitals(reinterpret_cast<app::Entity*>(trainingEnemy.get()));
+                        const float current=Moon::Vitals::get_Health(vitals);
+                        note(std::format("lightning health,{} to {},loss {}",pendingHealth,current,pendingHealth-current));
+                        pendingHealth=-1;
+                    }
+                    static int icePhase=0;
+                    if(windCheck && icePhase<3){
+                        if(now<start)return;
+                        if(!icePhase){
+                            auto base=home;base.x-=1.5f;
+                            auto air=home;air.x+=1.5f;air.y+=3.f;
+                            emit_field(Weapon::Hammer,Affinity::Frost,base);
+                            emit_field(Weapon::Hammer,Affinity::Frost,air);
+                            start=now+.9f;
+                        }else{
+                            U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(icePhase==1?"Crystals.png":"IceBurst.png")).wstring()));
+                            start=now+(icePhase==1?1.27f:.9f);
+                        }
+                        ++icePhase;return;
+                    }
                     // Keep the automated loadout transient, just like the debugger.
-                    constexpr int count=genesis::debugVariants*Forge::weaponCount-genesis::variantCount;
+                    const int count=windCheck?20:genesis::debugVariants*(Forge::weaponCount-1)-(genesis::variantCount-4);
                     if(index>=count){
                         trainingEnemy.dismiss();
                         note(std::format("observed {} of {}",passed,count));
@@ -524,16 +551,32 @@
                     }
                     float elapsed=now-start;
                     if(elapsed<0)return;
+                    if(windCheck && gustAt>0 && now-gustAt>.13f){
+                        gustAt=-1;
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/std::format("Miss-{}.png",index)).wstring()));
+                    }
                     // Finish spear throws before Frost Edge can leave a lingering slow on the target.
                     int slot=index<3?(index+1)%3:index,w=0;
+                    if(windCheck && index>=16){
+                        constexpr int replacements[]={0,4,6,2};w=replacements[index-16];slot=w?1:4;windMiss=false;
+                    }else if(windCheck){
+                        // Put sentries last to keep autonomous shots out of other comparisons.
+                        constexpr int order[]={0,3,7,5,6,4,1,2};
+                        w=order[index/2];windMiss=index%2;slot=1;
+                        while(slot<=genesis::debugVariants && genesis::weapons[w][slot].element!=Affinity::Wind)++slot;
+                    }else{
                     while(slot>=genesis::debugVariants-genesis::variants(w)){
                         slot-=genesis::debugVariants-genesis::variants(w);++w;
                     }
                     slot+=genesis::variants(w)+1;
+                    }
                     testWeapon=Weapon(w);
+                    const bool dodge=testWeapon==Weapon::Arc || testWeapon==Weapon::Burst || testWeapon==Weapon::Star;
+                    if(windMiss && issued && dodge && (testWeapon==Weapon::Arc?bowConfirmed:elapsed>.62f))
+                        trainingEnemy.anchor={home.x-5.8f,home.y+2.7f,home.z};
                     static int retry=0;
                     auto firingPoint=home;
-                    if(testWeapon==Weapon::Spike && retry<2)firingPoint.y+=3.f;
+                    if(testWeapon==Weapon::Spike && retry<2 && !windMiss)firingPoint.y+=3.f;
                     if(elapsed<2.6f){
                         if(elapsed<.48f)SeinCharacter::set_FaceLeft(p,false);
                         if(testWeapon==Weapon::Spike){
@@ -551,6 +594,10 @@
                         const float range=testWeapon==Weapon::Burst?2.3f:testWeapon==Weapon::Spike && retry==1?8.f:
                             testWeapon==Weapon::Spike || testWeapon==Weapon::Arc || testWeapon==Weapon::Sentry?3.5f:1.45f;
                         trainingEnemy.anchor={home.x+range,firingPoint.y+.25f,home.z};
+                        if(windMiss && !dodge)trainingEnemy.anchor={home.x-(testWeapon==Weapon::Blaze?8.6f:5.8f),home.y+2.7f,home.z};
+                        if(windMiss && dodge)trainingEnemy.anchor.x=home.x+6.f;
+                        bowConfirmed=false;
+                        gustHits=0;gustAt=-1;
                         if(testWeapon==Weapon::Spike){
                             auto* target=trainingEnemy.get();
                             if(!target){finish("practice target missing");return;}
@@ -561,6 +608,10 @@
                         SeinEnergy::set_Current(mp,SeinEnergy::get_MaxEnergy(mp));
                         if(!w)change(slot);else arsenal.selectDebug(testWeapon,slot);
                         hits=layers=fieldsSeen=ground=0;debugApplied=false;
+                        if(windMiss && testWeapon==Weapon::Sentry){
+                            note("simulate one lost sentry shot before volley");
+                            start_wind(Weapon::Sentry,1,0);
+                        }
                         note(std::format("prepare,{}",arsenal.get(testWeapon).name));
                         issued=1;
                     }else if(issued==1 && elapsed>.5f){
@@ -576,6 +627,7 @@
                                 if(bounds.m_Extents.x>0 && bounds.m_Extents.y>0)spikeTarget=bounds.m_Center;
                                 note(std::format("aim at collider,{},{},{},width {},height {}",spikeTarget.x,spikeTarget.y,spikeTarget.z,bounds.m_Extents.x*2,bounds.m_Extents.y*2));
                             }else note("aim at anchor");
+                            if(windMiss)spikeTarget={home.x+5,home.y+.25f,home.z};
                         }
                         attackUntil=now+(testWeapon==Weapon::Spike?(retry==1?1.8f:.11f):testWeapon==Weapon::Burst?.065f:.15f);
                         issued=2;
@@ -584,7 +636,11 @@
                         issued=3;
                     }else if(issued==3 && elapsed>4.f){
                         bool ok=arsenal.slot[w]==slot && hits && debugApplied && (w?layers>0:ground>0);
-                        if(!hits && retry<2){
+                        if(windCheck && index<16){
+                            ok=windMiss?((testWeapon==Weapon::Sentry?hits>0:!hits) && fieldsSeen==1 && gustHits==1):(hits>0 && fieldsSeen==0);
+                            note(std::format("wind check,{},direct {},gusts {},gust hits {}",windMiss?"miss":"hit",hits,fieldsSeen,gustHits));
+                        }else if(arsenal.get(testWeapon).element==Affinity::Wind && fieldsSeen)ok=false;
+                        if(!windCheck && !hits && retry<2){
                             ++retry;
                             note(std::format("miss,{},retry {}",arsenal.get(testWeapon).name,retry));
                             start=now+.25f;issued=0;return;
@@ -635,7 +691,7 @@
                             element==Affinity::Ember?effects.markFactor(enemy)==1.25:
                             element==Affinity::Umbral?effects.markFactor(enemy)==.75:
                             element==Affinity::Radiant?effects.ready(enemy):
-                            element==Affinity::Storm?hits>=2:fieldsSeen>0;
+                            element==Affinity::Storm?hits>=2:element==Affinity::Wind?!fieldsSeen:fieldsSeen>0;
                         if(variant && !layers)applied=false;
                         if(hits && applied)++passed;
                         note(std::format("result,{},{},{}",arsenal.get(testWeapon).name,hits>0 && applied,layers));
@@ -646,7 +702,7 @@
                 if(index>=(sealCheck?meleeCount:bowCheck?15:spikeTalents?20:sentryCheck?30:36)){
                     int count=sealCheck?meleeCount:radiantCheck || sentryCheck?5:burstCheck || bowCheck || spikeTalents?10:41;
                     note(std::format("observed {} of {}",passed,count));
-                    if(stationary){
+                    if(stationary && !wheelCheck){
                         bool valid=trainingEnemy.started && trainingEnemy.get() && trainingEnemy.hits>=count;
                         trainingEnemy.dismiss();
                         if(!valid || trainingEnemy.get() || trainingEnemy.pendingScene){finish("target cleanup failed");return;}
@@ -779,7 +835,7 @@
                     if(testWeapon==Weapon::Arc)seen=seen && bowConfirmed;
                     if(testWeapon==Weapon::Burst)seen=burstConfirmed && (index<28?visuals>0:layers>0) && ((index-26)/2!=2 || fieldsSeen>0);
                     if(findEnemy || stationary){
-                        if(stationary){
+                        if(stationary && !wheelCheck){
                             if(sealCheck){
                                 seen=hits>0 && effects.sealed(trainingEnemy.get())==(meleeTalents?arsenal.get(testWeapon).element==Affinity::Radiant:(index==2 || index==4));
                             }else if(spikeTalents){
@@ -815,7 +871,7 @@
                             stage++;arrival=-1;issued=0;return;
                         }
                     }
-                    if(!sentryCheck && !meleeTalents && (index==6 || index==7 || index==13 || index==16 || index==17 || index==25))
+                    if(!sentryCheck && !meleeTalents && (index==6 || index==7 || index==13 || index==16 || index==17))
                         seen=seen && fieldsSeen>0;
                     if(!index && !seen && !sealCheck){
                         note("no baseline swing,relocating");

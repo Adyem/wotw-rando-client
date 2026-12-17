@@ -1,4 +1,7 @@
-param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck,[switch]$BowTalents,[switch]$SpikeTalents,[switch]$SealCheck,[switch]$MeleeTalents,[switch]$RegenCheck,[string]$ShopReloadRun,[switch]$GoalCheck,[switch]$UtilityCheck,[switch]$FragmentCheck,[switch]$DebugVariantsCheck,[switch]$EncounterCheck)
+param([switch]$TorchBaseline,[int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck,[switch]$BowTalents,[switch]$SpikeTalents,[switch]$SealCheck,[switch]$MeleeTalents,[switch]$RegenCheck,[string]$ShopReloadRun,[switch]$GoalCheck,[switch]$UtilityCheck,[switch]$FragmentCheck,[switch]$DebugVariantsCheck,[switch]$EncounterCheck,[switch]$WindCheck,[switch]$WheelCheck)
+if($TorchBaseline){$WheelCheck=$true}
+if($WheelCheck){$Unified=$true;$ArsenalCheck=$true}
+if($WindCheck){$Unified=$true;$ArsenalCheck=$true}
 if($EncounterCheck){$Unified=$true;$ArsenalCheck=$true}
 if($DebugVariantsCheck){$Unified=$true;$ArsenalCheck=$true}
 if($FragmentCheck){
@@ -69,7 +72,7 @@ if($LiveCheck){
     if($HandoffCheck -or $ResumeRun -or $WorldCheck -or $StandardCheck -or $GeneratedRun){throw 'Run the preloaded world check separately'}
     $GenerateCheck=$true
 }
-if(@($BurstCheck,$BowCheck,$BowTargets,$SentryCheck,$RadiantCheck,$SpikeTalents,$SealCheck,$MeleeTalents,$EncounterCheck,$DebugVariantsCheck | Where-Object {$_}).Count -gt 1){throw 'Choose one comparison set'}
+if(@($BurstCheck,$BowCheck,$BowTargets,$SentryCheck,$RadiantCheck,$SpikeTalents,$SealCheck,$MeleeTalents,$EncounterCheck,$DebugVariantsCheck,$WindCheck,$WheelCheck | Where-Object {$_}).Count -gt 1){throw 'Choose one comparison set'}
 if($BowTargets -or $SentryCheck -or $BurstCheck -or $RadiantCheck -or $BowCheck){$ArsenalCheck=$true}
 if($Unified -and !$ProfilesRun -and !$LiveCheck -and !$StandardCheck -and !$ArsenalCheck -and !$ShopCheck -and !$TalentCheck -and !$PickupCheck){throw 'Choose a unified world, pickup, talent, shop or weapon check'}
 if($ArsenalCheck -and $ProfilesRun){throw 'Run the arsenal check separately from profile switches'}
@@ -124,13 +127,16 @@ function Assert-CaptureIdle {
     }
 }
 function Invoke-ReviewCapture($proc,$run){
-$resumed=$null
 $timer=[Diagnostics.Stopwatch]::StartNew()
 while(!(Test-Path "$run\ready.flag")){
     if($proc.HasExited -or (Test-Path "$run\done.txt") -or $timer.Elapsed.TotalSeconds -gt 145){
         Set-Content "$run\stop.flag" 'startup'
         throw "The copied slot was not ready. No recording started. See $run"
     }
+    Start-Sleep -Milliseconds 250
+}
+for($i=0;$i -lt 80 -and [ReviewWindow]::Foreground() -ne $proc.Id;$i++){
+    if($proc.HasExited -or (Test-Path "$run\done.txt") -or (Test-Path "$run\stop.flag")){throw 'Capture cancelled while waiting for game focus.'}
     Start-Sleep -Milliseconds 250
 }
 try {Assert-CaptureIdle} catch {Set-Content "$run\stop.flag" 'busy';throw}
@@ -158,15 +164,6 @@ try {
         if($interruption){
             Set-Content "$run\stop.flag" $interruption
             break
-        }
-        if(Test-Path "$run\resume-prompt.flag"){
-            $prompt=Get-Content -Raw -LiteralPath "$run\resume-prompt.flag"
-            if(!$prompt -or $prompt -eq $resumed){Start-Sleep -Milliseconds 200;continue}
-            Start-Sleep -Milliseconds 2600
-            if(!$proc.HasExited -and !(Test-Path "$run\done.txt") -and !(Test-Path "$run\stop.flag")){
-                [ReviewWindow]::ContinueGame($proc.Id)
-                $resumed=$prompt
-            }
         }
         Start-Sleep -Milliseconds 200
     }
@@ -223,6 +220,9 @@ if($SpikeTalents){Set-Content "$run\spike-talents.flag" 'Spike and general offen
 if($BowCheck){Set-Content "$run\bow.flag" 'Spirit Arc'}
 if($BurstCheck){Set-Content "$run\burst.flag" 'Light Burst'}
 if($SentryCheck){Set-Content "$run\sentry.flag" 'live'}
+if($WheelCheck){Set-Content "$run\wheel.flag" 'wheel'}
+if($TorchBaseline){Set-Content "$run\original-torch.flag" "baseline"}
+if($WindCheck){Set-Content "$run\wind.flag" 'wind and frost'}
 if($EncounterCheck){Set-Content "$run\encounters.flag" 'native'}
 if($DebugVariantsCheck){Set-Content "$run\debug-variants.flag" 'experimental'}
 if($ArsenalCheck){Set-Content "$run\arsenal.flag" 'weapon comparisons'}
@@ -484,7 +484,7 @@ try {
     if($Unified -and ($ArsenalCheck -or $TalentCheck -or $PickupCheck)){
         $session=Join-Path $run 'WorldSession'
         $null=New-Item -ItemType Directory -Path $session
-        foreach($flag in 'review','arsenal','debug-variants','encounters','bow-targets','bow-talents','spike-talents','melee-talents','seals','bow','burst','sentry','radiant','regen','talent','shop-reload','shop','pickups','shrines'){
+        foreach($flag in 'review','arsenal','debug-variants','wind','wheel','original-torch','encounters','bow-targets','bow-talents','spike-talents','melee-talents','seals','bow','burst','sentry','radiant','regen','talent','shop-reload','shop','pickups','shrines'){
             if(Test-Path -LiteralPath "$run\$flag.flag"){
                 Copy-Item -LiteralPath "$run\$flag.flag" -Destination $session
             }

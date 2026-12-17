@@ -1,5 +1,6 @@
 #include "Generator.h"
 #include "CombatLock.h"
+#include "WindRules.h"
 #include "Elemental.h"
 #include "Seed.h"
 #include "ReviewPreferences.h"
@@ -24,12 +25,51 @@ using namespace genesis;
 
 int main(int argc, char** argv) {
     {
+        for(int reserved=0;reserved<Wheel::count;++reserved){
+            Forge state;
+            CHECK(state.placeAbility(reserved,Wheel::launch,true));
+            const auto before=state.wheel.slots;
+            for(int i=0;i<Wheel::count;++i){
+                CHECK(!state.placeAbility(i,Wheel::launch,false));
+                CHECK(!state.placeAbility(reserved,i,false));
+                CHECK(!state.placeAbility(i,Wheel::torch,false));
+                CHECK(state.wheel.slots==before);
+            }
+            state.torch=true;
+            CHECK(!state.placeAbility(reserved,Wheel::torch,false));
+            int next=(reserved+1)%Wheel::count;
+            int displaced=state.wheel.slots[next];
+            CHECK(state.placeAbility(next,Wheel::torch,false));
+            state.torchButton=2;
+            CHECK(state.valid() && state.wheel.position(Wheel::launch)==reserved);
+            CHECK(state.placeAbility(next,Wheel::launch,true));
+            CHECK(state.wheel.position(Wheel::torch)==reserved && state.torchButton==2);
+            CHECK(!state.placeAbility(next,displaced,true));
+            CHECK(state.placeAbility(reserved,displaced,true) && state.torchButton==-1);
+            CHECK(state.valid() && state.torch);
+        }
+        Wheel wheel;
+        CHECK(wheel.valid() && !wheel.place(11,12));
+        for(int i=0;i<12;i++){
+            CHECK(wheel.place(i,11) && wheel.valid() && wheel.position(11)==i);
+            CHECK(!wheel.place(i,12));
+        }
+        wheel=Wheel{};
+        CHECK(wheel.place(2,12) && wheel.position(2)<0 && wheel.valid());
+        CHECK(wheel.place(2,11) && wheel.position(12)==11 && !wheel.place(2,3+20));
+        CHECK(wheel.place(11,2) && wheel.position(12)<0);
         int experiments=0;
         Forge shop;
         for(int w=0;w<Forge::weaponCount;w++){
             std::set<Affinity> elements;
-            for(int i=0;i<=debugVariants;i++){
+            CHECK(weapons[int(Weapon::Arc)][1].element==Storm && weapons[int(Weapon::Star)][1].element==Ember && weapons[int(Weapon::Sentry)][1].element==Umbral);
+            for(int i=0;i<=(w==int(Weapon::Torch)?4:debugVariants);i++){
                 const auto& v=weapons[w][i];
+                if(w!=0 && w!=int(Weapon::Hammer) && v.element==Wind)CHECK(debugOnly(w,i) && !Forge::bit(w,i));
+                if(v.element==Storm){
+                    Arsenal lightning;lightning.selectDebug(Weapon(w),i);
+                    CHECK(std::abs(4*lightning.damage(Weapon(w))-3.8)<.00001);
+                }
                 CHECK(v.name && v.detail && elements.insert(v.element).second);
                 if(!debugOnly(w,i))continue;
                 ++experiments;
@@ -46,7 +86,7 @@ int main(int argc, char** argv) {
                 marks.hit(1,weapon,v.element);
                 if(v.element==Storm){
                     for(int j=0;j<5;j++)a.landed(weapon);
-                    CHECK(a.damage(weapon)==1.3);a.advance(2);CHECK(a.damage(weapon)==1);
+                    CHECK(std::abs(a.damage(weapon)-1.235)<.00001);a.advance(2);CHECK(a.damage(weapon)==.95);
                 }else if(v.element==Wind || v.element==Frost){
                     auto field=Field::make(weapon,v.element,0,0,0);
                     CHECK(field.power>0 && field.advance(2) && !field.advance(1));
@@ -57,6 +97,23 @@ int main(int argc, char** argv) {
             }
         }
         CHECK(experiments==15);
+        WindAttempts attempts;
+        int misses=0;
+        auto miss=[&](Weapon){++misses;};
+        for(int w=0;w<Forge::weaponCount;w++){
+            auto weapon=Weapon(w);
+            attempts.begin(weapon,1,0);attempts.begin(weapon,2,0);
+            attempts.finish(weapon,2,1);attempts.finish(weapon,1,1);
+            attempts.update(1.05f,miss);CHECK(misses==w);
+            attempts.contact(weapon,1);
+            attempts.update(2,miss);attempts.update(3,miss);
+            CHECK(misses==w+1 && attempts.pending.empty());
+        }
+        attempts.begin(Weapon::Star,3,0);
+        attempts.update(16,miss);CHECK(misses==Forge::weaponCount);
+        attempts.begin(Weapon::Spike,4,0,.4f);
+        attempts.update(.3f,miss);attempts.contact(Weapon::Spike,5);
+        attempts.update(1,miss);CHECK(misses==Forge::weaponCount);
         CombatLock lock;
         lock.damage(0);lock.enemy(false,true,1,1);lock.enemy(true,false,1,1);lock.enemy(true,true,18,1);
         CHECK(!lock.locked());
@@ -71,6 +128,9 @@ int main(int argc, char** argv) {
     if(argc==2 && std::string(argv[1])=="--menu-catalog"){
         CHECK(shopRewardIcon("Talent Point","shard:0").empty());
         const std::string oldHammer="Radiant Hammer for Spirit Smash. Seal a foe. After 3s the next hit deals 2.5x damage and bursts. Early hits restart the timer. Requires the base ability to equip.";
+        CHECK(currentShopTitle("Tempest Arc")=="Volt Arc" && currentShopTitle("Gale Star")=="Ember Star");
+        CHECK(currentShopTitle("Tempest Sentry")=="Dusk Sentry" && currentShopTitle("Custom")=="Custom");
+        CHECK(currentShopDescription("Gale Star for Spirit Star. Hits send a cutting gust past the target. Requires the base ability to equip.").starts_with("Ember Star for Spirit Star."));
         CHECK(currentShopDescription(oldHammer)==shopRewardDescription(42));
         CHECK(currentShopDescription(oldHammer+" custom")==oldHammer+" custom");
         for(int i=0;i<rewardCount;++i){
@@ -81,8 +141,8 @@ int main(int argc, char** argv) {
             if(i<pointCount)CHECK(icon=="file:assets/icons/game/save.png");
             else if(i<weaponStart)CHECK(icon=="file:assets/icons/game/shardslot.png");
             else{
-                constexpr int equipment[]={1002,2012,2017,1000,1001,2010,2015,2016};
-                CHECK(icon==std::format("spell:{}",equipment[rewardWeapon(i-weaponStart)]));
+                constexpr int equipment[]={1002,2012,2017,1000,1001,2010,2015,2016,1003};
+                CHECK(icon==std::format("spell:{}",equipment[i==torchReward?8:rewardWeapon(i-weaponStart)]));
             }
         }
         Json catalog={{"presets",presets},{"logic",logicNames},{"tricks",tricks},{"headers",headers}};
@@ -232,7 +292,7 @@ int main(int argc, char** argv) {
         Talents restored;Forge gear;SeedValue copy;
         CHECK(decodeProgress(Json::parse(snapshot.dump()),restored,gear,copy));
         CHECK(snapshot==encodeProgress(restored,gear,copy));
-        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 8\n";
+        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 9\n";
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--world-isolation"){
@@ -382,14 +442,14 @@ int main(int argc, char** argv) {
             }
             CHECK(!preferenceMismatch(settings,Json{}).empty());
         }
-        for(bool points:{false,true})for(bool gear:{false,true})for(int version:{2,3,4,5}){
+        for(bool points:{false,true})for(bool gear:{false,true})for(int version:{2,3,4,5,6}){
             Talents t;t.enabled=points;
             Forge f;f.enabled=gear;
             auto all=[](int){return true;};
-            CHECK(collectWorldRewards(t,f,version>=3,version>=4,all,version>=5)==(points||gear));
+            CHECK(collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6)==(points||gear));
             CHECK(t.budget()==(points?22:0) && t.shrines.size()==(points?5:0));
-            CHECK(std::popcount(f.owned)==(gear?(version==5?33:version==4?25:version==3?21:20):0));
-            CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all,version>=5));
+            CHECK(std::popcount(f.owned)==(gear?(version==6?37:version==5?33:version==4?25:version==3?21:20):0));
+            CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6));
         }
         std::cout<<"Two generated worlds, six restores and sixteen reward configurations passed.\n";
         return 0;
@@ -596,7 +656,7 @@ int main(int argc, char** argv) {
             }
             CHECK(original==raw);
             CHECK(adaptSeed(c,result.text).text==result.text);
-            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?(c.legacyRoute?25:variantCount):0)));
+            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?(c.legacyRoute?25:variantCount+1):0)));
             if(i>=20 && i<28){
                 // Play through the generated flags in both directions. Reload
                 // after every pickup so that partial inventories are covered.
@@ -605,7 +665,7 @@ int main(int argc, char** argv) {
                 if(i%2)std::reverse(items.begin(),items.end());
                 const int slot=i-20;
                 const unsigned skulls=(extraSeed+slot*137u)%(1u<<Skulls::Count);
-                const Json meta={{"slot",slot},{"rewardVersion",5},{"seed",extraSeed},
+                const Json meta={{"slot",slot},{"rewardVersion",6},{"seed",extraSeed},
                                  {"talents",c.talents},{"elements",c.elements},{"skulls",skulls}};
                 Talents t;Forge f;SeedValue saved;
                 CHECK(restoreRandomizedProgress(meta,slot,Json(nullptr),t,f,saved));
@@ -624,9 +684,9 @@ int main(int argc, char** argv) {
                     CHECK(item.at("name")==rewardName(n));
                     if(n<pointCount)++points;
                     else if(n<weaponStart)++builds;
-                    else variants|=Forge::bit(rewardWeapon(n-weaponStart),rewardVariant(n-weaponStart));
+                    else if(n!=torchReward)variants|=Forge::bit(rewardWeapon(n-weaponStart),rewardVariant(n-weaponStart));
                     CHECK(collectWorldRewards(t,f,true,true,picked));
-                    CHECK(t.budget()==points && t.shrines.size()==size_t(builds) && f.owned==variants);
+                    CHECK(t.budget()==points && t.shrines.size()==size_t(builds) && f.owned==variants && f.torch==flags.contains(torchReward));
                     const auto data=encodeProgress(t,f,saved);
                     t=Talents{};f=Forge{};saved=SeedValue{};
                     CHECK(restoreRandomizedProgress(meta,slot,Json::parse(data.dump()),t,f,saved));
@@ -816,11 +876,11 @@ int main(int argc, char** argv) {
         Json metadata={{"slot",7}};
         CHECK(worldRewardVersion(metadata,7)==1);
         CHECK(!worldRewardVersion(metadata,0));
-        for(int version=1;version<=5;version++){
+        for(int version=1;version<=6;version++){
             metadata["rewardVersion"]=version;
             CHECK(worldRewardVersion(metadata,7)==version);
         }
-        for(auto invalid:Json::array({0,-1,6,2.5,"3",false,nullptr})){
+        for(auto invalid:Json::array({0,-1,7,2.5,"3",false,nullptr})){
             metadata["rewardVersion"]=invalid;
             CHECK(!worldRewardVersion(metadata,7));
         }
@@ -925,13 +985,32 @@ int main(int argc, char** argv) {
             CHECK(forge.valid() && forge.quote(w,i,true,0,0,false)==Forge::Equip);
         }
     }
-    CHECK(forge.owned==0x1ffffffffull);
+    CHECK(forge.owned==0x1fffffffffull);
     {
         Talents t;t.enabled=true;t.pickups={8,18};t.selected[15]=1;t.selected[16]=2;
         SeedValue seed;Forge copy;Talents restored;
+        forge.torch=true;CHECK(forge.wheel.place(0,12) && forge.wheel.place(1,11));
         auto data=encodeProgress(t,forge,seed);
         CHECK(decodeProgress(Json::parse(data.dump()),restored,copy,seed));
         CHECK(copy.owned==forge.owned && copy.equipped==forge.equipped && restored.selected==t.selected);
+        CHECK(copy.torch && copy.wheel.slots==forge.wheel.slots);
+        for(int button=0;button<3;++button){
+            auto bound=data;bound["torchButton"]=button;
+            CHECK(decodeProgress(bound,restored,copy,seed) && copy.torchButton==button);
+        }
+        for(Json invalid:{Json(-2),Json(3),Json(0.5),Json(4294967296ULL)}){
+            auto malformed=data;malformed["torchButton"]=invalid;
+            CHECK(!decodeProgress(malformed,restored,copy,seed));
+        }
+        auto unearned=data;unearned["torch"]=false;
+        CHECK(!decodeProgress(unearned,restored,copy,seed));
+        auto corrupt=data;corrupt["wheel"][1]=0;
+        CHECK(!decodeProgress(corrupt,restored,copy,seed));
+        corrupt=data;corrupt["wheel"][1]=12;
+        CHECK(!decodeProgress(corrupt,restored,copy,seed));
+        auto prior=data;prior["schema"]=8;prior.erase("torch");prior.erase("wheel");
+        prior["equipped"].get_ref<Json::array_t&>().resize(8);prior["variants"]=0x1ffffffffull;
+        CHECK(decodeProgress(prior,restored,copy,seed) && !copy.torch && copy.wheel.position(11)==11);
         data["schema"]=7;data["trees"].get_ref<Json::array_t&>().resize(15);
         for(auto& row:data["builds"])row.get_ref<Json::array_t&>().resize(14);
         data["equipped"].get_ref<Json::array_t&>().resize(6);
@@ -955,7 +1034,7 @@ int main(int argc, char** argv) {
             }
         }
     }
-    CHECK(rewardIndex(37)==-1 && rewardIndex(98)==-1 && rewardIndex(99)==-1);
+    CHECK(rewardIndex(32)==-1 && rewardIndex(98)==-1 && rewardIndex(99)==-1);
     for(int i=0;i<rewardCount;i++)CHECK(rewardIndex(rewardState(i))==i);
     for(int i=1;i<=4;i++)CHECK(Forge::bit(5,i)==(1u<<(20+i)) && rewardName(47+i)==weapons[5][i].name);
     forge.equipped[0]=6;CHECK(!forge.valid());
@@ -1633,7 +1712,7 @@ int main(int argc, char** argv) {
                         timed.shot(true);CHECK(std::abs(timed.firing-.82)<.00001);
                     }else{
                         timed.landed(weapon,true);
-                        double expected=(weapon==Weapon::Edge || weapon==Weapon::Star)?1.6:weapon==Weapon::Spike?2.8:2.2;
+                        double expected=(weapon==Weapon::Edge || weapon==Weapon::Star || weapon==Weapon::Arc)?1.6:weapon==Weapon::Spike?2.8:2.2;
                         CHECK(std::abs(timed.remaining-expected)<.00001);
                     }
                 }else if(a==Frost){
@@ -1648,9 +1727,9 @@ int main(int argc, char** argv) {
             if(a==Radiant){target.advance(3,false);CHECK(target.sealFactor(4,weapon)==(weapon==Weapon::Hammer?2.5:4.));}
             if(a==Storm){
                 gear.landed(weapon);
-                CHECK((gear.damage(weapon)>1)==(weapon==Weapon::Edge || weapon==Weapon::Star));
+                CHECK((gear.damage(weapon)>1)==(weapon==Weapon::Edge || weapon==Weapon::Star || weapon==Weapon::Arc));
                 CHECK((gear.rate(weapon)>1)==(weapon==Weapon::Spike || weapon==Weapon::Hammer));
-                gear.advance(3);CHECK(gear.damage(weapon)==1 && gear.rate(weapon)==1);
+                gear.advance(3);CHECK(gear.damage(weapon)==.95 && gear.rate(weapon)==1);
             }
         }
         CHECK(seen.size()==size_t(variants(w)));

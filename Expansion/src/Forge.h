@@ -2,16 +2,28 @@
 #include "Arsenal.h"
 #include <cstdint>
 #include "Regen.h"
+#include "Wheel.h"
 #include <array>
 namespace genesis {
 struct Forge {
     bool enabled=true;
     bool randomized=false;
+    Wheel wheel;
+    bool torch=false;
+    int torchButton=-1;
+    bool placeAbility(int slot,int id,bool launchUnlocked){
+        if(!launchUnlocked && (id==Wheel::launch || wheel.position(Wheel::launch)==slot))return false;
+        if(id==Wheel::torch && !torch)return false;
+        if(!wheel.place(slot,id))return false;
+        if(wheel.position(Wheel::torch)<0)torchButton=-1;
+        return true;
+    }
+    static constexpr int torchPrice=100;
     std::uint64_t owned=0;
     std::array<int,int(Weapon::Count)> equipped{};
     Regen::Element recovery=Regen::Fire;
     static constexpr int weaponCount=int(Weapon::Count);
-    static_assert(weaponCount==8);
+    static_assert(weaponCount==9);
     static constexpr std::uint64_t bit(int w,int variant){
         if(w>=int(Weapon::Burst) && w<weaponCount && variant>0 && variant<=4)return 1ull<<(4*w+variant);
         if(w==0 && variant==5)return 1u<<20;
@@ -21,7 +33,9 @@ struct Forge {
         return w>=0 && w<weaponCount && (!variant || (owned & bit(w,variant)));
     }
     bool valid()const{
-        if(owned>>variantCount || recovery<Regen::Fire || recovery>=Regen::Count)return false;
+        const bool equippedTorch=wheel.position(Wheel::torch)>=0;
+        if((equippedTorch && !torch) || torchButton< -1 || torchButton>2 || (torchButton>=0 && !equippedTorch))return false;
+        if(!wheel.valid() || owned>>variantCount || recovery<Regen::Fire || recovery>=Regen::Count)return false;
         for(int w=0;w<weaponCount;++w)if(!unlocked(w,equipped[w]))return false;
         return true;
     }

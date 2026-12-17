@@ -2,6 +2,8 @@
     bool at_twillen();
     void clear_shop();
     void enter_affinities(int from);
+    void enter_wheel(int from);
+    extern bool wheelPage;
     bool book(){
         if(!enabled || !inWorld) return false;
         auto* m=app::classes::Game::UI::get_Menu();
@@ -10,14 +12,14 @@
         auto s=m->fields.CurrentScreen;
         return s==ScreenId::Inventory || s==ScreenId::WorldMap || s==ScreenId::Shards || s==ScreenId::Spells;
     }
-    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,GrantLight,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,BurstRow,StarRow,BlazeRow,Element,Cast,Unlock,PracticeEnemy,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,SkullRow,Rows};
+    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,GrantLight,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,BurstRow,StarRow,BlazeRow,Element,Cast,Unlock,PracticeEnemy,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,SkullRow,StoryTorch,Rows};
     int debugSkull=-1;
     genesis::LightGrant lightGrant;
     int cursor=0;
-    bool tabShot=false, queuedCast=false,grantOnResume=false;
+    bool tabShot=false, storyTorchQueued=false,queuedCast=false,grantOnResume=false;
     float suppressUntil=0,repeatAt=0;
     unsigned previous=0;
-    enum Button:unsigned { Up=1,Down=2,Left=4,Right=8,Accept=16,Back=32,Prev=64,Next=128,Toggle=256 };
+    enum Button:unsigned { Up=1,Down=2,Left=4,Right=8,Accept=16,Back=32,Prev=64,Next=128,Toggle=256,MoveSlot=512 };
     unsigned pending=0;
     enum class Cue { Navigate,Confirm,Cancel,Invalid,Increase,Decrease,Equip,Remove };
     void menu_sound(Cue cue){
@@ -63,14 +65,14 @@
     }
     void leave_debug(){
         debugSkull=-1;
-        lightGrant.editing=false;clear_shop();talentPage=false;open=false;pending=0;
+        wheelPage=false;lightGrant.editing=false;clear_shop();talentPage=false;open=false;pending=0;
         suppressUntil=U::Time::get_unscaledTime()+.16f;
     }
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenNextTab, app::MenuTabManager* self){
         if(book() && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory){
             tabs=self;
             menu_sound(Cue::Navigate);
-            if(forge.enabled || talents.enabled)enter_affinities(1);else enter_debug(1);
+            enter_wheel(1);
             return;
         }
         next::MenuTabManager::OpenNextTab(self);
@@ -114,6 +116,7 @@
                 was=held;
             };
             static bool jumping=false,swinging=false,healing=false;
+            if(review::wheelCheck){static bool heldWheel=false;drive(Cmd::OpenWeaponWheel,review::wheelHeld,heldWheel);}
             drive(Cmd::Jump,t<review::jumpUntil,jumping);
             drive(SpellInventory::BindingToButton(Slot::ButtonX),t<review::attackUntil,swinging);
             drive(SpellInventory::BindingToButton(Slot::ButtonY),t<review::healUntil,healing);
@@ -136,6 +139,7 @@
             else if(held(f.MenuDown)||y<-.58f||U::Input::GetKey(Key::DownArrow)) keys|=Down;
             if(held(f.MenuLeft)||x<-.58f||U::Input::GetKey(Key::LeftArrow)) keys|=Left;
             else if(held(f.MenuRight)||x>.58f||U::Input::GetKey(Key::RightArrow)) keys|=Right;
+            if(wheelPage && (U::Input::GetKey(Key::JoystickButton2)||U::Input::GetKey(Key::X)))keys|=MoveSlot;
             if(held(f.MenuSelect)||U::Input::GetKey(Key::Return)) keys|=Accept;
             if(held(f.MenuBack)||held(f.MenuClose)||U::Input::GetKey(Key::Escape)) keys|=Back;
             if(held(f.MenuPageLeft)||U::Input::GetKey(Key::Q)) keys|=Prev;
@@ -168,6 +172,7 @@
         isolate=false;
     }
     #include "Campaign.inl"
+    #include "WheelRuntime.inl"
     #include "Shop.inl"
     void clear_shop(){shopPage=shopConfirm=false;}
     bool add_debug_light(const genesis::LightGrant& grant){
@@ -185,7 +190,7 @@
         return true;
     }
     bool combat_restricted(int row){
-        return combat.locked() && ((row>=Edge && row<=Element) || row==TalentMode || row==Unlock);
+        return combat.locked() && ((row>=Edge && row<=Element) || row==TalentMode || row==Unlock || row==StoryTorch);
     }
     void debug_action(int row,int dir){
         if(combat_restricted(row)){feedback=combatMessage;return;}
@@ -244,6 +249,7 @@
                     regen.reset();reset_regen_input();queuedCast=!queuedCast;
                     feedback=queuedCast?"Cast queued. Radiant will fully charge.":"Cast cancelled.";
                 }break;
+            case StoryTorch: storyTorchQueued=!storyTorchQueued;feedback=storyTorchQueued?"Toggle original Torch on resume.":"Toggle cancelled.";break;
             case Unlock: grantOnResume=!grantOnResume;feedback=grantOnResume?"All skills will unlock on resume.":"Unlock cancelled.";break;
             case PracticeEnemy:
                 if(trainingEnemy.get() || trainingEnemy.queued){trainingEnemy.dismiss();feedback="Practice enemy removed.";}
@@ -275,6 +281,7 @@
         bool store=at_twillen();
         bool inventory=app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory;
         bool forgeKey=U::Input::GetKeyDown_1(Key::F7)||U::Input::GetKeyDown_1(Key::JoystickButton8);
+        if(wheelPage){wheel_update();return;}
         if(shopPage){shop_update();return;}
         if(store && talents.enabled && !worldClient){enter_shop(true);return;}
         if(inventory && (forge.enabled || talents.enabled) && forgeKey && !open){enter_affinities(1);return;}
@@ -373,7 +380,8 @@
             else if((k&Accept) && add_debug_light(lightGrant))lightGrant.editing=false;
             return;
         }
-        if(!toggle && (k&Prev) && enteredFrom && (forge.enabled || talents.enabled)){
+        if(!toggle && (k&Prev) && enteredFrom){
+            if(!forge.enabled && !talents.enabled){enter_wheel(enteredFrom);return;}
             lightGrant.editing=false;
             enter_affinities(enteredFrom);return;
         }
@@ -440,6 +448,8 @@
             auto* managers=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::MenuTabManager::get_class()));
             if(!managers || !managers->max_length)return;
             MenuTabManager::OpenNextTab(reinterpret_cast<app::MenuTabManager*>(managers->vector[0]));
+            if(!wheelPage){fail();return;}
+            pending=Next;wheel_update();
         }else{
             if(!open || !shopPage || merchant || shopTab!=recoveryTab || forge.enabled){fail();return;}
             if(step==std::size(path)+3)pending=Down;
@@ -584,6 +594,8 @@
             auto* managers=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(app::classes::types::MenuTabManager::get_class()));
             if(!managers || !managers->max_length)return;
             app::classes::MenuTabManager::OpenNextTab(reinterpret_cast<app::MenuTabManager*>(managers->vector[0]));
+            if(!wheelPage){std::ofstream(modloader::base_path()/"shop-result.txt")<<"wheel tab missing";step=4;return;}
+            pending=Next;wheel_update();
             step=7;due=now+.5f;return;
         }
         if(step>=7){
@@ -597,13 +609,12 @@
                     button=Right;break;
                 case 8:ok&=grid && shopRow==2 && arsenal.slot[0]==1;button=Accept;break;
                 case 9:ok&=grid && !forge.unlocked(0,2) && arsenal.slot[0]==1;button=Down;break;
-                case 10:ok&=grid && shopTab==2 && shopRow==2 && forge.unlocked(1,2) && !owns_weapon(1);
-                    button=Accept;break;
-                case 11:
-                    ok&=grid && !owns_weapon(1) && arsenal.slot[1]==0 && forge.equipped[1]==0 && feedback=="Unlock the original ability first.";
-                    U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"LockedWeapon.png").wstring()));
+                case 10:ok&=grid && shopTab!=2 && forge.unlocked(1,2) && !affinity_visible(1);
                     button=Up;break;
-                case 12:ok&=grid && shopTab==1;button=Left;break;
+                case 11:
+                    ok&=grid && shopTab==1 && !owns_weapon(1) && arsenal.slot[1]==0 && forge.equipped[1]==0;
+                    U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"LockedWeapon.png").wstring()));
+                    button=Left;++step;break;
                 case 13:ok&=grid && shopRow==1;button=Left;break;
                 case 14:{
                     static int trial=0;
@@ -637,7 +648,8 @@
                 }
                 case 18:ok&=open && !shopPage && !talentPage;button=Prev;break;
                 case 19:ok&=grid;button=Prev;break;
-                case 20:
+                case 20:ok&=open && wheelPage;button=Prev;break;
+                case 21:
                     ok&=!open && menu->fields.CurrentScreen==ScreenId::Inventory && paidShopSave==talentFile;
                     // Exclude the synthetic shuffled Spike reward from the saved purchases.
                     forge.owned&=~Forge::bit(int(Weapon::Spike),2);

@@ -84,11 +84,11 @@ The practice encounter starts with 100 health, two 200 HP targets, 10 outgoing a
 |---|---|
 | Spirit Blade / Spirit Edge | Tempest Fang, Ember Edge, Umbral Edge, Radiant Edge |
 | Spirit Hammer / Spirit Smash | Ember Maul, Frost Hammer, Thunder Hammer, Radiant Hammer |
-| Spirit Arc | Tempest Arc, Ember Arc, Frost Arc, Radiant Arc |
+| Spirit Arc | Volt Arc, Ember Arc, Frost Arc, Radiant Arc |
 | Spike | Inferno Spike, Glacier Spike, Storm Spike, Umbral Spike |
 | Spirit Star | Tempest Star, Frost Star, Storm Star, Radiant Star |
 | Blaze | Wildfire Blaze, Frostburst Blaze, Stormburst Blaze, Umbral Blaze |
-| Sentry | Tempest Sentry, Ember Sentry, Frost Sentry, Storm Sentry |
+| Sentry | Dusk Sentry, Ember Sentry, Frost Sentry, Storm Sentry |
 | Spirit Spear | Inferno Pike, Tempest Pike, Storm Pike, Radiant Pike |
 | Spirit Glaive | Frost Glaive, Blaze Glaive, Storm Glaive, Umbral Glaive |
 | Spirit Whip | Tempest Lash, Ember Lash, Frost Lash, Umbral Lash |

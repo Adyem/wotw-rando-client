@@ -1,6 +1,6 @@
             moonwell(width,height,scale,true);
             label(57,26,"G E N E S I S     /     A F F I N I T I E S",cyan);
-            label(595,26,"LB    Inventory",dim);
+            label(595,26,"LB    Ability Wheel",dim);
             label(838,26,"Debugger    RB",dim);
             filament(57,63,916,cyan);
             label(58,78,"BASE ABILITY",dim);
@@ -10,10 +10,11 @@
             leaf(784,91,fighting?warning:jade,.62f);
             constexpr Color locked{.54f,.56f,.58f,1},missing{.41f,.43f,.45f,1};
             const int selected=shopTab-1;
-            const int first=forge.enabled?0:Forge::weaponCount;
-            for(int w=first;w<=Forge::weaponCount;++w){
+            int visibleRow=0;
+            for(int w=0;w<=Forge::weaponCount;++w){
+                if(!affinity_visible(w))continue;
                 const bool recovery=w==Forge::weaponCount;
-                float y=110+40*(w-first);
+                float y=110+36*visibleRow++;
                 bool base=recovery?owns_regenerate():owns_weapon(w);
                 const int columns=recovery?int(Regen::Count):1+genesis::variants(w);
                 for(int i=0;i<columns;++i){
@@ -31,7 +32,7 @@
                     label(x+12,y+8,name,fighting?(available?known:unknown):!base?missing:!available?locked:equipped?jade:focus?white:cyan);
                 }
             }
-            if(!forge.enabled){
+            if(!forge.enabled && shopTab){
                 label(59,184,"REGENERATE",dim);
                 label(244,184,"BASE EFFECT",dim);
                 label(692,184,"BASE ENERGY GAIN",dim);
@@ -50,7 +51,8 @@
                 }
             }
             filament(57,474,916,dim);
-            if(shopTab==recoveryTab){
+            if(!shopTab){label(59,492,"Equip a weapon or Regenerate on the ability wheel.",dim);}
+            else if(shopTab==recoveryTab){
                 auto mode=Regen::fromColumn(shopRow);
                 const bool available=owns_regenerate();
                 U::GUIStyle::set_fontSize(style,20);

@@ -69,7 +69,7 @@
                 !genesis::applyWorldSettings(modloader::base_path(),worldFolder(campaignSlot))){
                 campaignHint="Slot or settings changed. Return to slots.";return;
             }
-            worldSlot=campaignSlot;extendedRewards=!c.legacyRoute;burstRewards=fangReward=true;legacyRewards=false;
+            worldSlot=campaignSlot;torchRewards=extendedRewards=!c.legacyRoute;burstRewards=fangReward=true;legacyRewards=false;
             campaignOpen=false;confirmed=true;worldOpened=U::Time::get_unscaledTime();
             if(setupCheck && review::playing()){
                 setupCheck=false;worldCheck=true;
@@ -84,7 +84,7 @@
             if(status.empty())return;
             if(status!="ready"){campaignHint=status;return;}
             auto path=generator.directory/"campaign.json";
-            genesis::Json info={{"rewardVersion",c.legacyRoute?4:5},{"slot",campaignSlot},{"seed",genesis::savedSeed(c)},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements},{"combatLock",c.combatLock}};
+            genesis::Json info={{"rewardVersion",c.legacyRoute?4:6},{"slot",campaignSlot},{"seed",genesis::savedSeed(c)},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements},{"combatLock",c.combatLock}};
             info["clientPreferences"]=genesis::clientPreferences(generator.settings);
             info["skulls"]=c.skulls.mask;
             std::ofstream meta(path);meta<<info.dump(2);meta.close();
@@ -366,7 +366,7 @@
                     }
                     setWorldRules(false);
                     worldSlot=genesis::startingStandard=campaignSlot;
-                    extendedRewards=legacyRewards=fangReward=burstRewards=false;
+                    torchRewards=extendedRewards=legacyRewards=fangReward=burstRewards=false;
                 }
                 close();
                 SaveSlotsManager::set_CurrentSlotIndex(campaignSlot);

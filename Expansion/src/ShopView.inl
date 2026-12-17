@@ -3,9 +3,9 @@
             label(649,26,std::format("{} Spirit Light      /      {} ore finds",light_balance(),talents.discoveries.size()),gold);
             int first=merchant && talents.enabled?0:1;
             for(int i=first;i<=(forge.enabled?Forge::weaponCount:0);i++){
-                float x=57+(i-first)*(first?115:102);
+                float x=57+(i-first)*(first?102:92);
                 label(x,82,i==0?"Lessons":genesis::weapons[i-1][0].name,i==shopTab?white:dim);
-                filament(x,110,first?109:96,i==shopTab?cyan:dim);
+                filament(x,110,first?96:86,i==shopTab?cyan:dim);
             }
             int cost=0;
             if(shopTab==0){
@@ -31,18 +31,19 @@
             }else{
                 int w=shopTab-1;
                 const bool base=owns_weapon(w);
+                const bool offerTorch=w==int(Weapon::Torch) && !base && !forge.randomized;
                 for(int i=0;i<=genesis::variants(w);i++){
                     float y=132+61*i;
                     bool focus=shopRow==i,owned=forge.unlocked(w,i);
                     if(focus)selection(57,y,442,56);
                     if(fighting && (focus || arsenal.slot[w]==i))emberGlow(175,y+28,241);
                     label(75,y+15,genesis::weapons[w][i].name,fighting?(base && owned?known:unknown):base && focus?white:dim);
-                    label(341,y+15,!base?"Unavailable":arsenal.slot[w]==i?"Equipped":owned?"Owned":
+                    label(341,y+15,offerTorch && !i?"100 Light":!base?"Unavailable":arsenal.slot[w]==i?"Equipped":owned?"Owned":
                         !merchant || forge.randomized?"Locked":std::format("{} Light",Forge::price(i)),fighting?(base && owned?known:unknown):!base?dim:owned?jade:gold);
                 }
                 auto& item=genesis::weapons[w][shopRow];
                 auto owned=forge.unlocked(w,shopRow);
-                cost=owned?0:Forge::price(shopRow);
+                cost=offerTorch && !shopRow?Forge::torchPrice:owned?0:Forge::price(shopRow);
                 label(545,160,forge.randomized?"WORLD DISCOVERY":"VARIANT FORGE",cyan);
                 U::GUIStyle::set_fontSize(style,21);
                 label(545,204,item.name);
@@ -57,7 +58,8 @@
                             int(talents.discoveries.size())>=required?jade:gold);
                         label(545,388,merchant?std::format("Price    /    {} Spirit Light",cost):"Visit Twillen to purchase.",gold);
                     }
-                }else if(base)label(545,350,"Free to equip",jade);
+                }else if(offerTorch)label(545,350,"Unlock permanently for 100 Spirit Light.",gold);
+                else if(base)label(545,350,"Free to equip",jade);
                 else label(545,350,"Unlock the original ability to equip it.",dim);
             }
             filament(58,509,916,dim);

@@ -97,7 +97,7 @@
             sync_overflow();
             talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;
         }
-        if(!talentFile.empty() || (review::requested && !review::talentCheck && !review::switchCheck && !worldCheck && !pickupCheck && !standardCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
+        if(!talentFile.empty() || (review::requested && !review::wheelCheck && !review::talentCheck && !review::switchCheck && !worldCheck && !pickupCheck && !standardCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
         auto* slot=app::classes::SaveSlotsManager::get_CurrentSaveSlot();
         if(!slot || !slot->fields.Identifier)return;
         auto id=slot->fields.Identifier->fields;
@@ -307,6 +307,6 @@
                 oreBaseline=true;
             }
         }
-        dirty|=genesis::collectWorldRewards(talents,forge,fangReward,burstRewards,world_flag,extendedRewards);
+        dirty|=genesis::collectWorldRewards(talents,forge,fangReward,burstRewards,world_flag,extendedRewards,torchRewards);
         if(dirty)save_collected();
     }
