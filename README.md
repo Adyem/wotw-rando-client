@@ -151,7 +151,7 @@ The second command watches for edits and repeats the checks. Stop it with Ctrl+C
 
 ## Patch notes
 
-[Latest update](patch-notes/0.1.0-update-1.md) · [All patch notes](PATCH_NOTES.md)
+[Latest fix](patch-notes/0.1.0-update-1-torch-icon.md) · [Update 1](patch-notes/0.1.0-update-1.md) · [All patch notes](PATCH_NOTES.md)
 
 ## Upstream project
 
