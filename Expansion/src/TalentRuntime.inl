@@ -58,11 +58,12 @@
     std::filesystem::path talentFile;
     bool talent_bound(int tree){
         if(!talents.enabled) return false;
-        if(tree>=7)return true;
+        if(tree<0)return false;
+        if(tree>=7 && tree<15)return true;
         auto* p=regen_player();
         using E=app::EquipmentType__Enum;
-        constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_Meditate,E::Spell_ChargeJump};
-        return p && p->fields.PlayerSpells && app::classes::SpellInventory::IsItemBound(p->fields.PlayerSpells,items[tree]);
+        constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_Meditate,E::Spell_ChargeJump,E::Spell_Chakram,E::Spell_Blaze};
+        return p && p->fields.PlayerSpells && app::classes::SpellInventory::IsItemBound(p->fields.PlayerSpells,items[tree>=15?tree-8:tree]);
     }
     void sync_overflow(){
 #ifdef GENESIS_WORLD_CLIENT
@@ -303,6 +304,6 @@
                 oreBaseline=true;
             }
         }
-        dirty|=genesis::collectWorldRewards(talents,forge,fangReward,burstRewards,world_flag);
+        dirty|=genesis::collectWorldRewards(talents,forge,fangReward,burstRewards,world_flag,extendedRewards);
         if(dirty)save_collected();
     }

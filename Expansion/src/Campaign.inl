@@ -69,7 +69,7 @@
                 !genesis::applyWorldSettings(modloader::base_path(),worldFolder(campaignSlot))){
                 campaignHint="Slot or settings changed. Return to slots.";return;
             }
-            worldSlot=campaignSlot;burstRewards=fangReward=true;legacyRewards=false;
+            worldSlot=campaignSlot;extendedRewards=!c.legacyRoute;burstRewards=fangReward=true;legacyRewards=false;
             campaignOpen=false;confirmed=true;worldOpened=U::Time::get_unscaledTime();
             if(setupCheck && review::playing()){
                 setupCheck=false;worldCheck=true;
@@ -84,7 +84,7 @@
             if(status.empty())return;
             if(status!="ready"){campaignHint=status;return;}
             auto path=generator.directory/"campaign.json";
-            genesis::Json info={{"rewardVersion",4},{"slot",campaignSlot},{"seed",genesis::savedSeed(c)},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
+            genesis::Json info={{"rewardVersion",c.legacyRoute?4:5},{"slot",campaignSlot},{"seed",genesis::savedSeed(c)},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements}};
             info["clientPreferences"]=genesis::clientPreferences(generator.settings);
             info["skulls"]=c.skulls.mask;
             std::ofstream meta(path);meta<<info.dump(2);meta.close();
@@ -154,6 +154,7 @@
                 }
             }else if(generate){
                 if(step==0){
+                    c.legacyRoute=!review::goalCheck && !review::utilityCheck;
                     c.seed=review::secondSeed?67897:12345;
                     if(review::fragmentCheck){
                         static_assert(std::string_view(genesis::headers[9])=="fragment_overflow");
@@ -361,7 +362,7 @@
                     }
                     setWorldRules(false);
                     worldSlot=genesis::startingStandard=campaignSlot;
-                    legacyRewards=fangReward=burstRewards=false;
+                    extendedRewards=legacyRewards=fangReward=burstRewards=false;
                 }
                 close();
                 SaveSlotsManager::set_CurrentSlotIndex(campaignSlot);

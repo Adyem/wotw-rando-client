@@ -10,7 +10,7 @@
         auto s=m->fields.CurrentScreen;
         return s==ScreenId::Inventory || s==ScreenId::WorldMap || s==ScreenId::Shards || s==ScreenId::Spells;
     }
-    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,GrantLight,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,BurstRow,Element,Cast,Unlock,PracticeEnemy,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,SkullRow,Rows};
+    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,GrantLight,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,BurstRow,StarRow,BlazeRow,Element,Cast,Unlock,PracticeEnemy,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,SkullRow,Rows};
     int debugSkull=-1;
     genesis::LightGrant lightGrant;
     int cursor=0;
@@ -179,7 +179,7 @@
                 SeinEnergy::set_Current(mp,std::min(energy,SeinEnergy::get_MaxEnergy(mp)));
                 break;
             }
-            case Edge: case SpikeRow: case SentryRow: case HammerRow: case ArcRow: case BurstRow:{
+            case Edge: case SpikeRow: case SentryRow: case HammerRow: case ArcRow: case BurstRow: case StarRow: case BlazeRow:{
                 if(!forge.enabled){feedback="Elemental weapons are off for this save.";return;}
                 auto w=Weapon(row-Edge);
                 int count=genesis::variants(int(w))+1;
@@ -478,8 +478,30 @@
                    !talents.has(0,4) || talents.unspent()!=3 || talents.discoveries.size()!=8 ||
                    forge.owned!=(Forge::bit(0,1)|Forge::bit(0,5)) || forge.equipped[0]!=5 ||
                    light_balance()!=before){fail("shop progress reload");return;}
+            }else if(step==25 || step==26){
+                auto* player=regen_player();
+                if(!player || !player->fields.PlayerAbilities){fail("missing buyer");return;}
+                const bool star=step==25;
+                if(star){
+                    if(!add_debug_light(genesis::LightGrant{}) || light_balance()!=before+1000){fail("variant funds");return;}
+                    before=light_balance();
+                }
+                auto ability=star?app::AbilityType__Enum::ChakramSpell:app::AbilityType__Enum::Blaze;
+                app::classes::PlayerAbilities::SetAbility(player->fields.PlayerAbilities,ability,true);
+                int w=int(star?Weapon::Star:Weapon::Blaze);
+                shopTab=w+1;shopRow=star?3:4;
+                shop_action();
+                if(!shopConfirm || light_balance()!=before){fail("variant preview");return;}
+                shop_action();
+                if(!forge.unlocked(w,shopRow) || arsenal.slot[w]!=shopRow ||
+                   light_balance()!=before-Forge::price(shopRow)){fail("variant purchase");return;}
+                before=light_balance();
+                capture(star?"VoltBought.png":"EclipseBought.png");
             }else{
-                shopRow=1;shop_action();
+                load_talents(false);load_talents(true);
+                if(forge.equipped[6]!=3 || forge.equipped[7]!=4 || !forge.unlocked(6,3) ||
+                   !forge.unlocked(7,4) || light_balance()!=before){fail("variant reload");return;}
+                shopTab=1;shopRow=1;shop_action();
                 if(shopConfirm || arsenal.slot[0]!=1 || light_balance()!=before){fail("free re-equip");return;}
                 step=5;due=now+.5f;return;
             }

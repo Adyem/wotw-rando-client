@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
             if(i<pointCount)CHECK(icon=="file:assets/icons/game/save.png");
             else if(i<weaponStart)CHECK(icon=="file:assets/icons/game/shardslot.png");
             else{
-                constexpr int equipment[]={1002,2012,2017,1000,1001,2010};
+                constexpr int equipment[]={1002,2012,2017,1000,1001,2010,2015,2016};
                 CHECK(icon==std::format("spell:{}",equipment[rewardWeapon(i-weaponStart)]));
             }
         }
@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
         Talents restored;Forge gear;SeedValue copy;
         CHECK(decodeProgress(Json::parse(snapshot.dump()),restored,gear,copy));
         CHECK(snapshot==encodeProgress(restored,gear,copy));
-        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 7\n";
+        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 8\n";
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--world-isolation"){
@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
         SeedValue seed;
         for(int i=0;i<2;++i){
             Campaign c;
-            c.shuffle=true;c.elements=true;c.talents=i==0;
+            c.legacyRoute=true;c.shuffle=true;c.elements=true;c.talents=i==0;
             c.seed=i?67897:12345;c.difficulty=i?2:1;
             c.mapValues[0]=i?0:1;c.playValues[0]=i?65:95;
             if(i){
@@ -336,16 +336,16 @@ int main(int argc, char** argv) {
             }
             CHECK(!preferenceMismatch(settings,Json{}).empty());
         }
-        for(bool points:{false,true})for(bool gear:{false,true})for(int version:{2,3,4}){
+        for(bool points:{false,true})for(bool gear:{false,true})for(int version:{2,3,4,5}){
             Talents t;t.enabled=points;
             Forge f;f.enabled=gear;
             auto all=[](int){return true;};
-            CHECK(collectWorldRewards(t,f,version>=3,version>=4,all)==(points||gear));
+            CHECK(collectWorldRewards(t,f,version>=3,version>=4,all,version>=5)==(points||gear));
             CHECK(t.budget()==(points?22:0) && t.shrines.size()==(points?5:0));
-            CHECK(std::popcount(f.owned)==(gear?(version==4?25:version==3?21:20):0));
-            CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all));
+            CHECK(std::popcount(f.owned)==(gear?(version==5?33:version==4?25:version==3?21:20):0));
+            CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all,version>=5));
         }
-        std::cout<<"Two generated worlds, six restores and twelve reward configurations passed.\n";
+        std::cout<<"Two generated worlds, six restores and sixteen reward configurations passed.\n";
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--seed-test"){
@@ -395,7 +395,7 @@ int main(int argc, char** argv) {
             if(i==2){c.difficulty=2;c.seed=56789;c.logic=1;c.wisps=true;c.trees=true;c.trick[0]=true;c.trick[1]=true;c.doors=true;c.header[1]=true;c.values[0]=0;c.disableFilter=true;}
             if(i>=17 && i<20)c.textSeed=i==19?"-00 Nibel":"00 Nibel";
             if(i==33){
-                c.header[9]=true;
+                c.legacyRoute=true;c.header[9]=true;
             }else if(i>=31){
                 c.header[30]=c.header[34]=c.header[43]=c.header[48]=true;
                 c.page=5;c.option=i==31?1:0;c.configure(-1);
@@ -550,7 +550,7 @@ int main(int argc, char** argv) {
             }
             CHECK(original==raw);
             CHECK(adaptSeed(c,result.text).text==result.text);
-            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?variantCount:0)));
+            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?(c.legacyRoute?25:variantCount):0)));
             if(i>=20 && i<28){
                 // Play through the generated flags in both directions. Reload
                 // after every pickup so that partial inventories are covered.
@@ -559,7 +559,7 @@ int main(int argc, char** argv) {
                 if(i%2)std::reverse(items.begin(),items.end());
                 const int slot=i-20;
                 const unsigned skulls=(extraSeed+slot*137u)%(1u<<Skulls::Count);
-                const Json meta={{"slot",slot},{"rewardVersion",4},{"seed",extraSeed},
+                const Json meta={{"slot",slot},{"rewardVersion",5},{"seed",extraSeed},
                                  {"talents",c.talents},{"elements",c.elements},{"skulls",skulls}};
                 Talents t;Forge f;SeedValue saved;
                 CHECK(restoreRandomizedProgress(meta,slot,Json(nullptr),t,f,saved));
@@ -570,7 +570,7 @@ int main(int argc, char** argv) {
                 std::set<int> flags;
                 auto picked=[&](int n){return flags.contains(n);};
                 int points=0,builds=0;
-                unsigned variants=0;
+                std::uint64_t variants=0;
                 CHECK(!collectWorldRewards(t,f,true,true,picked));
                 for(const auto& item:items){
                     const int n=rewardIndex(item.at("state").get<int>());
@@ -590,7 +590,7 @@ int main(int argc, char** argv) {
                     if(flags.size()==(items.size()+1)/2)snapshots[slot]=data;
                 }
                 CHECK(points==(c.talents?22:0) && builds==(c.talents?5:0));
-                CHECK(std::popcount(variants)==(c.elements?25:0));
+                CHECK(std::popcount(variants)==(c.elements?variantCount:0));
             }
             if(c.talents){
                 CHECK(raw.find("!!remove 3|2")!=std::string::npos);
@@ -770,11 +770,11 @@ int main(int argc, char** argv) {
         Json metadata={{"slot",7}};
         CHECK(worldRewardVersion(metadata,7)==1);
         CHECK(!worldRewardVersion(metadata,0));
-        for(int version=1;version<=4;version++){
+        for(int version=1;version<=5;version++){
             metadata["rewardVersion"]=version;
             CHECK(worldRewardVersion(metadata,7)==version);
         }
-        for(auto invalid:Json::array({0,-1,5,2.5,"3",false,nullptr})){
+        for(auto invalid:Json::array({0,-1,6,2.5,"3",false,nullptr})){
             metadata["rewardVersion"]=invalid;
             CHECK(!worldRewardVersion(metadata,7));
         }
@@ -872,8 +872,37 @@ int main(int argc, char** argv) {
             CHECK(forge.valid() && forge.quote(w,i,true,0,0,false)==Forge::Equip);
         }
     }
-    CHECK(forge.owned==0x1ffffff);
-    CHECK(rewardIndex(45)==-1 && rewardIndex(98)==-1 && rewardIndex(99)==-1);
+    CHECK(forge.owned==0x1ffffffffull);
+    {
+        Talents t;t.enabled=true;t.pickups={8,18};t.selected[15]=1;t.selected[16]=2;
+        SeedValue seed;Forge copy;Talents restored;
+        auto data=encodeProgress(t,forge,seed);
+        CHECK(decodeProgress(Json::parse(data.dump()),restored,copy,seed));
+        CHECK(copy.owned==forge.owned && copy.equipped==forge.equipped && restored.selected==t.selected);
+        data["schema"]=7;data["trees"].get_ref<Json::array_t&>().resize(15);
+        for(auto& row:data["builds"])row.get_ref<Json::array_t&>().resize(14);
+        data["equipped"].get_ref<Json::array_t&>().resize(6);
+        CHECK(!decodeProgress(data,restored,copy,seed));
+        data["variants"]=0x1ffffff;
+        CHECK(decodeProgress(data,restored,copy,seed) && copy.equipped[5]==4 && !copy.equipped[6] && !copy.equipped[7]);
+        CHECK(!restored.selected[15] && !restored.selected[16]);
+        for(int tree:{15,16}){
+            CHECK(weaponTree(treeWeapon(tree))==tree);
+            for(int i=0;i<15;i++){
+                t.selected[tree]=1u<<i;
+                bool changed=false;
+                for(float gap:{.2f,2.f})for(float range:{2.f,6.f})for(bool air:{false,true}){
+                    Contact c{gap,range,air,false,false,true,false};
+                    auto hit=t.weaponHit(tree,c,true,true);
+                    auto off=t.weaponHit(tree,c,true,false);
+                    CHECK(off.power==1 && off.force==1 && !off.stun && !off.energy && !off.life);
+                    changed|=hit.power!=1 || hit.force!=1 || hit.stun || hit.energy || hit.life;
+                }
+                if(i==8)CHECK(t.has(tree,8));else CHECK(changed);
+            }
+        }
+    }
+    CHECK(rewardIndex(37)==-1 && rewardIndex(98)==-1 && rewardIndex(99)==-1);
     for(int i=0;i<rewardCount;i++)CHECK(rewardIndex(rewardState(i))==i);
     for(int i=1;i<=4;i++)CHECK(Forge::bit(5,i)==(1u<<(20+i)) && rewardName(47+i)==weapons[5][i].name);
     forge.equipped[0]=6;CHECK(!forge.valid());
@@ -985,7 +1014,7 @@ int main(int argc, char** argv) {
         old.pickups={8,18}; old.selected[7]=2; old.selected[6]=17;
         old.builds[1][4]=17;
         auto legacy=encodeProgress(old,gear,seed);
-        legacy["schema"]=5;legacy["equipped"].erase(5);
+        legacy["schema"]=5;legacy["equipped"].get_ref<Json::array_t&>().resize(5);
         legacy["trees"].get_ref<Json::array_t&>().resize(8);
         for(auto& row:legacy["builds"])row.get_ref<Json::array_t&>().resize(7);
         Talents migrated;
@@ -1018,7 +1047,7 @@ int main(int argc, char** argv) {
             CHECK(!tip.empty() && tip.find("element")==std::string::npos && tip.find("marked")==std::string::npos);
             CHECK(tip.find('\n')==tip.rfind('\n'));
         }
-        CHECK(replacements==47);
+        CHECK(replacements==55);
         CHECK(std::string(node(6,7,false).tip).find("Storm")==std::string::npos);
         t.selected[6]=1u<<7;
         for(float vertical:{-1.f,0.f,1.f}){
@@ -1055,7 +1084,7 @@ int main(int argc, char** argv) {
         CHECK(a.power==1.08f && a.energy==.1f && a.stun==0);
         CHECK(b.power==1.12f && std::abs(b.energy-.16f)<.00001f && b.stun==.16f);
         CHECK(t.weaponHit(5,{},false,false).power==1);
-        std::cout<<"47 talent replacements for worlds without elemental weapons passed.\n";
+        std::cout<<"55 talent replacements for worlds without elemental weapons passed.\n";
     }
     TreeSelector selector;
     CHECK(selector.move(0,-1)==12 && selector.move(12,1)==0);
@@ -1077,12 +1106,12 @@ int main(int argc, char** argv) {
         current=adjacentBranch(current,1);
         if(branch!=7)CHECK(branches.toggle(branch,0));
     }
-    CHECK(current==12 && branches.unspent()==8);
-    CHECK(Talents::trees*Talents::choices==210);
-    CHECK(branches.allocated(0)==6 && branches.allocated(1)==2 && branches.allocated(2)==6);
+    CHECK(current==12 && branches.unspent()==6);
+    CHECK(Talents::trees*Talents::choices==240);
+    CHECK(branches.allocated(0)==8 && branches.allocated(1)==2 && branches.allocated(2)==6);
     CHECK(branches.allocated(3)==0 && branches.branchCount(3)==1);
     branches.discoveries={"one","two","three"};
-    CHECK(branches.toggle(7,0) && branches.allocated(3)==1 && branches.unspent()==8);
+    CHECK(branches.toggle(7,0) && branches.allocated(3)==1 && branches.unspent()==6);
     auto activeTrees=branches.selected;
     CHECK(branches.nextBuild() && branches.unspent()==22 && branches.allocated(3)==1);
     CHECK(branches.nextBuild() && branches.selected==activeTrees);
@@ -1110,7 +1139,7 @@ int main(int argc, char** argv) {
         };
         auto checkHit=[&](int w,int i,Contact hit,Response want,bool full=false,bool trained=false){
             t.selected={};t.selected[w]=1u<<i;t.upgrades=trained?1u<<w:0;
-            return equal(t.weaponHit(w,hit,full,true),want) && equal(t.weaponHit(w,hit,full,false),{});
+            return equal(t.weaponHit(w,hit,full,true),want) && equal(t.weaponHit(weaponTree(Weapon(w)),hit,full,false),{});
         };
         const Contact air{.air=true},charged{.charged=true},elemental{.elemental=true};
         for(int w=0;w<5;w++){
@@ -1182,11 +1211,11 @@ int main(int argc, char** argv) {
         }
         std::cout<<"Weapon modifiers, five merchant lessons and elemental hit checks passed.\n";
         // Every general talent must also work on Light Burst, which has no
-        // dedicated branch. Exercise all six weapon IDs with binding off.
+        // dedicated branch. Exercise all eight weapon IDs with binding off.
         auto generalCheck=[&](int branch,int i,Contact hit,Response want,bool full=false){
             t.selected={};t.selected[branch]=1u<<i;
             for(int w=0;w<Forge::weaponCount;w++)
-                if(!equal(t.weaponHit(w,hit,full,false),want))return false;
+                if(!equal(t.weaponHit(weaponTree(Weapon(w)),hit,full,false),want))return false;
             return true;
         };
         CHECK(generalCheck(12,0,{},{.power=1.05f}));
@@ -1259,7 +1288,7 @@ int main(int argc, char** argv) {
         t.enabled=true;
         CHECK(t.valid() && t.motionScale(10)==1.1f && t.pickupRange(4)==10);
         CHECK(equal(t.weaponHit(0,air,false,true),{.power=1.23f}));
-        std::cout<<"45 general talents across six weapons, Seeker and movement bonuses passed.\n";
+        std::cout<<"45 general talents across eight weapons, Seeker and movement bonuses passed.\n";
     }
     {
         auto near=[](double a,double b){return std::abs(a-b)<.00001;};
@@ -1551,7 +1580,7 @@ int main(int argc, char** argv) {
                         timed.shot(true);CHECK(std::abs(timed.firing-.82)<.00001);
                     }else{
                         timed.landed(weapon,true);
-                        double expected=weapon==Weapon::Edge?1.6:weapon==Weapon::Spike?2.8:2.2;
+                        double expected=(weapon==Weapon::Edge || weapon==Weapon::Star)?1.6:weapon==Weapon::Spike?2.8:2.2;
                         CHECK(std::abs(timed.remaining-expected)<.00001);
                     }
                 }else if(a==Frost){
@@ -1566,7 +1595,7 @@ int main(int argc, char** argv) {
             if(a==Radiant){target.advance(3,false);CHECK(target.sealFactor(4,weapon)==(weapon==Weapon::Hammer?2.5:4.));}
             if(a==Storm){
                 gear.landed(weapon);
-                CHECK((gear.damage(weapon)>1)==(weapon==Weapon::Edge));
+                CHECK((gear.damage(weapon)>1)==(weapon==Weapon::Edge || weapon==Weapon::Star));
                 CHECK((gear.rate(weapon)>1)==(weapon==Weapon::Spike || weapon==Weapon::Hammer));
                 gear.advance(3);CHECK(gear.damage(weapon)==1 && gear.rate(weapon)==1);
             }

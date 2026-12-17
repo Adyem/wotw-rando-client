@@ -57,16 +57,24 @@ def check_spikes(rows, timeline=None):
 def check_melee(rows, timeline):
     attacks = [(0,v) for v in (0,1,3,4,5,2)] + [(3,v) for v in range(5)] + [(0,0),(3,0)]
     shots = [r for r in rows if int(r["practice"]) and float(r["received"]) > 0]
-    for take, weapon in ((13, 6), (14, 7)):
+    for take in range(13, 23):
+        weapon = 6 if take < 18 else 7
+        variant = (take - 13) % 5
         contacts = [r for r in shots if int(r["take"]) == take]
-        if not contacts:
-            raise ValueError(f"No general talent hit at take {take}")
-        for r in contacts:
-            if int(r["weapon"]) != weapon or not math.isclose(float(r["talents"]), 1.05, abs_tol=1e-5):
-                raise ValueError(f"Incorrect source or Focus damage at take {take}")
-            if not math.isclose(float(r["energy_gained"]), .03, abs_tol=1e-5):
-                raise ValueError(f"Incorrect Reserve gain at take {take}")
-            if not math.isclose(float(r["sent"]), float(r["base"]) * 1.05, rel_tol=1e-5):
+        if len(contacts) < (2 if weapon == 6 else 1):
+            raise ValueError(f"Missing direct hit at take {take}")
+        for n, r in enumerate(contacts):
+            if (int(r["weapon"]), int(r["variant"])) != (weapon, variant):
+                raise ValueError(f"Incorrect affinity at take {take}")
+            distance = math.hypot(float(r["ori_x"]) - float(r["enemy_x"]), float(r["ori_y"]) - float(r["enemy_y"]))
+            bonus = (n > 0) if weapon == 6 else distance <= 3
+            power = 1.05 + .20 * bonus
+            effects = 1 if not n else {3:1.075, 4:.75}.get(variant, 1)
+            if not math.isclose(float(r["talents"]), power, abs_tol=1e-5):
+                raise ValueError(f"Incorrect talent damage at take {take}")
+            if not math.isclose(float(r["energy_gained"]), .17 if variant else .07, abs_tol=1e-5):
+                raise ValueError(f"Incorrect hit recovery at take {take}")
+            if not math.isclose(float(r["sent"]), float(r["base"]) * power * effects, rel_tol=1e-5):
                 raise ValueError(f"Incorrect outgoing damage at take {take}")
     shots = [r for r in shots if int(r["take"]) < 13]
     if len(shots) != len(attacks):
@@ -280,7 +288,7 @@ if __name__ == "__main__":
         path = Path(sys.argv[2])
         with path.open(newline="", encoding="utf-8-sig") as stream, path.with_name("timeline.csv").open(newline="", encoding="utf-8-sig") as events:
             check_melee(csv.DictReader(stream), csv.reader(events))
-        print("Verified 13 melee hits, both cross-weapon seal breaks and Focus/Reserve on Spirit Star and Blaze.")
+        print("Verified 13 melee hits, both cross-weapon seal breaks and all ten Spirit Star and Blaze cases with general and branch talents.")
     elif sys.argv[1] == "--seals":
         path = Path(sys.argv[2])
         with path.open(newline="", encoding="utf-8-sig") as stream, path.with_name("timeline.csv").open(newline="", encoding="utf-8-sig") as events:

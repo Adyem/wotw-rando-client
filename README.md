@@ -66,22 +66,22 @@ The combined client can switch between standard and randomized saves through the
 
 With talents enabled, the Talents page replaces the Shards screen. The 22 map shard pickups each grant one shared point. Randomized worlds shuffle those points. Twillen's lessons improve individual talents, and the five combat shrines unlock extra saved builds. Neither increases the 22-point budget.
 
-| Tree | Branches on main |
+| Tree | Branches |
 | --- | --- |
-| Offense | General, Spirit Edge, Spirit Arc, Spirit Smash, Spike, Sentry |
+| Offense | General, Spirit Edge, Spirit Arc, Spirit Smash, Spike, Sentry, Spirit Star, Blaze |
 | Utility | General, Regenerate |
 | Movement | General, Double Jump, Dash, Bash, Grapple, Launch |
 | Seeker | Map Sense, Magnet, Prospector, Treasure Chain |
 
-Each combat branch offers 15 single-rank talents. Spend up to five points per branch, including one capstone. Pick at least one talent in each preceding tier. Weapon, Regenerate and Launch bonuses require the corresponding skill on the hotbar. Seeker earns one point per three unique Gorlek Ore finds, up to four, and keeps its selections across builds.
+The 16 combat branches offer **240 single-rank talents**. Each build has 22 shared points. Spend up to five points per branch, including one capstone. Pick at least one talent in each preceding tier. Weapon, Regenerate and Launch bonuses require the corresponding skill on the hotbar. Seeker earns one point per three unique Gorlek Ore finds, up to four, and keeps its selections across builds.
 
 ### Elemental weapons
 
 In standard worlds, visit **Twillen** to buy variants. Learn the base ability first. You can buy any variant whose requirements you meet. The four offers cost 150, 250, 350 and 450 Spirit Light and require 0, 2, 4 and 6 ore discoveries respectively. Tempest Fang costs 550 after eight discoveries. Switching between owned variants is free.
 
-In randomized worlds, the generator places individual variants in the item pool. You can find one before learning its base ability. Grey entries in **Affinities** show what you still need to unlock.
+New randomized worlds with elemental weapons enabled shuffle **33 weapon variants** into the item pool. You can find one before learning its base ability. Grey entries in **Affinities** show what you still need to unlock. Existing worlds keep their original placements, so start a new randomized world to find the eight Spirit Star and Blaze variants if your seed predates them.
 
-| Weapon | Variants on main |
+| Weapon | Elemental variants |
 | --- | --- |
 | Spirit Edge | Ember Edge, Radiant Edge, Umbral Edge, Storm Edge, Tempest Fang |
 | Spirit Arc | Tempest Arc, Ember Arc, Frost Arc, Radiant Arc |
@@ -89,23 +89,18 @@ In randomized worlds, the generator places individual variants in the item pool.
 | Spike | Inferno Spike, Glacier Spike, Storm Spike, Umbral Spike |
 | Sentry | Tempest Sentry, Ember Sentry, Frost Sentry, Storm Sentry |
 | Light Burst | Ember Burst, Glacier Burst, Dawn Burst, Dusk Burst |
+| Spirit Star | Gale Star, Ice Star, Volt Star, Dusk Star |
+| Blaze | Wildfire, Ice Bloom, Sunburst, Eclipse |
+
+**Spirit Star** can trigger talents on both the outward and return hits. Orbit adds 20% damage when you hit again within 1.3 seconds. Gale Star sends a gust past the target, Ice Star plants crystals, Volt Star builds Storm Tempo and Dusk Star applies Veil.
+
+**Blaze** rewards positioning. Flashpoint adds 20% damage to direct hits within 3 m of Ori. Wildfire applies Frenzy, Ice Bloom plants crystals, Sunburst applies a Light seal and Eclipse applies Veil. The lingering burn cannot retrigger hit talents, reset a seal or break it.
 
 Fire makes enemies deal and take more damage. Umbral reduces both. Wind sends gusts or extends range, Frost plants crystals that burst and slow enemies, and Lightning rewards sustained attacks with Storm Tempo. The mod recolors native effects and adds visible enemy marks.
 
 **Light rewards timing.** Give a seal three seconds to mature. An early weapon hit restarts the timer. The weapon that breaks the ready seal determines the bonus after native damage adjustments. Spirit Smash deals 2.5× damage and creates a burst. Other weapons deal 4×. You can apply a seal with one weapon and break it with another.
 
 **Regenerate** has six modes. Base restores energy, Fire heals over time, Radiant charges a heal, Frost grants a temporary barrier, Lightning rewards attacking and Wind shortens the cast. The modes come with the ability. You can cast at full health, and a fresh press near the end of the animation can queue the next cast.
-
-### Development preview
-
-The following additions have been tested locally and are pending publication. The current main build has **25 weapon variants and 210 combat talent choices**. The preview brings those totals to **33 variants and 240 choices**, keeping the same shared point budget.
-
-| New Offense branch | Variants | Play style |
-| --- | --- | --- |
-| Spirit Star | Gale Star, Ice Star, Volt Star, Dusk Star | Land outward and returning hits to chain bonuses, send gusts, plant ice or weaken enemies. |
-| Blaze | Wildfire, Ice Bloom, Sunburst, Eclipse | Position the initial blast to trigger area effects. Periodic burn ticks leave Light seals intact. |
-
-Both branches use the existing five-point limit. New randomized seeds include the eight extra rewards. Existing seeds retain their original placements.
 
 ### Skulls
 

@@ -12,7 +12,7 @@
             const int first=forge.enabled?0:Forge::weaponCount;
             for(int w=first;w<=Forge::weaponCount;++w){
                 const bool recovery=w==Forge::weaponCount;
-                float y=119+50*(w-first);
+                float y=110+40*(w-first);
                 bool base=recovery?owns_regenerate():owns_weapon(w);
                 const int columns=recovery?int(Regen::Count):1+genesis::variants(w);
                 for(int i=0;i<columns;++i){
@@ -20,10 +20,10 @@
                     bool focus=w==selected && i==shopRow;
                     bool available=base && (recovery || forge.unlocked(w,i));
                     bool equipped=available && i==(recovery?regen.column():arsenal.slot[w]);
-                    if(focus)selection(x-3,y,141,43);
+                    if(focus)selection(x-3,y,141,38);
                     if(equipped){
                         if(!focus)leaf(x+3,y+21,jade,.53f);
-                        filament(x+14,y+38,103,jade);
+                        filament(x+14,y+35,103,jade);
                     }
                     auto name=recovery?(i?Regen::nameOf(Regen::fromColumn(i)):"Regenerate"):genesis::weapons[w][i].name;
                     label(x+12,y+8,name,!base?missing:!available?locked:equipped?jade:focus?white:cyan);

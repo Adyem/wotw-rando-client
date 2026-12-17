@@ -359,7 +359,8 @@
                 const bool ok=expected>=0 && light_balance()==expected && !worldClient && !talentFile.empty() &&
                     talents.enabled && talents.upgrades==1 && talents.has(0,4) && talents.unspent()==3 &&
                     talents.discoveries.size()==8 && forge.enabled && forge.equipped[0]==1 && forge.recovery==Regen::Frost &&
-                    forge.owned==(Forge::bit(0,1)|Forge::bit(0,5));
+                    forge.owned==(Forge::bit(0,1)|Forge::bit(0,5)|Forge::bit(6,3)|Forge::bit(7,4)) &&
+                    forge.equipped[6]==3 && forge.equipped[7]==4;
                 if(!ok || regen.kind!=Regen::Frost || arsenal.slot[0]!=1){finish("shop reload mismatch");return;}
                 healUntil=now+.25f;issued=1;return;
             }
@@ -461,14 +462,20 @@
                 constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_StickyMine};
                 static int passed=0;
                 constexpr int meleeEnd=int(std::size(meleeTakes));
-                const int meleeCount=meleeTalents?meleeEnd+2:6;
+                const int meleeCount=meleeTalents?meleeEnd+10:6;
                 if(meleeTalents && index>=meleeEnd && index<meleeCount){
                     if(now<start)return;
-                    const bool star=index==meleeEnd;
+                    const bool star=index<meleeEnd+5;
+                    const int variant=(index-meleeEnd)%5;
+                    const int tree=star?15:16;
+                    static bool captured=false;
                     const auto ability=star?A::ChakramSpell:A::Blaze;
                     const auto item=star?E::Spell_Chakram:E::Spell_Blaze;
                     if(!issued){
                         talents.selected.fill(0);
+                        captured=false;layers=fieldsSeen=0;
+                        effects.forget(trainingEnemy.get());seals.erase(trainingEnemy.get());
+                        for(int n:{2,4,9})if(!talents.toggle(tree,n)){finish("branch allocation failed");return;}
                         if(!talents.toggle(12,0) || !talents.toggle(13,1)){finish("general setup failed");return;}
                         auto* spells=p->fields.PlayerSpells;
                         if(!PlayerAbilities::HasAbility(p->fields.PlayerAbilities,ability)){
@@ -479,13 +486,24 @@
                         SeinCharacter::set_Position(p,home);
                         SeinCharacter::set_Speed(p,{0,0,0});
                         SeinEnergy::set_Current(mp,SeinEnergy::get_MaxEnergy(mp)-1.f);
-                        hits=0;testWeapon=Weapon::Count;issued=1;
-                        note(star?"prepare,Spirit Star":"prepare,Blaze");
+                        hits=0;testWeapon=star?Weapon::Star:Weapon::Blaze;arsenal.select(testWeapon,variant);issued=1;
+                        note(std::format("prepare,{}",arsenal.get(testWeapon).name));
                     }else if(issued==1 && now-start>.5f){
                         attackUntil=now+.16f;issued=2;
-                    }else if(issued==2 && now-start>3.f){
-                        if(hits)++passed;
-                        note(std::format("result,{},{},{}",star?"Spirit Star":"Blaze",hits>0,hits));
+                    }else if(issued==2 && !captured && now-start>(star?.70f:.84f)){
+                        captured=true;
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/std::format("Weapon-{}.png",index)).wstring()));
+                    }else if(issued==2 && now-start>4.f){
+                        auto element=arsenal.get(testWeapon).element;
+                        auto* enemy=trainingEnemy.get();
+                        bool applied=element==Affinity::Original?!effects.marked(enemy):
+                            element==Affinity::Ember?effects.markFactor(enemy)==1.25:
+                            element==Affinity::Umbral?effects.markFactor(enemy)==.75:
+                            element==Affinity::Radiant?effects.ready(enemy):
+                            element==Affinity::Storm?hits>=2:fieldsSeen>0;
+                        if(variant && !layers)applied=false;
+                        if(hits && applied)++passed;
+                        note(std::format("result,{},{},{}",arsenal.get(testWeapon).name,hits>0 && applied,layers));
                         ++index;issued=0;start=now+.2f;
                     }
                     return;

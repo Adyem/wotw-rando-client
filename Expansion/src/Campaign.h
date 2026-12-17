@@ -282,6 +282,8 @@ struct Campaign : SeedValue {
         return -1;
     }
     bool talents=true,elements=true,shuffle=false;
+    // Recorded routes with pinned pickups must reproduce their original reward pool.
+    bool legacyRoute=false;
     int row=0,digit=0;
     bool editing=false,doors=false,wisps=false,trees=false,quests=false;
     unsigned seedBeforeEdit=0;

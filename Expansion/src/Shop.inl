@@ -10,7 +10,7 @@
     }
     bool owns_weapon(int weapon){
         using A=app::AbilityType__Enum;
-        constexpr A abilities[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade};
+        constexpr A abilities[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade,A::ChakramSpell,A::Blaze};
         auto* p=regen_player();
         return p && p->fields.PlayerAbilities && weapon>=0 && weapon<Forge::weaponCount &&
             app::classes::PlayerAbilities::HasAbility(p->fields.PlayerAbilities,abilities[weapon]);

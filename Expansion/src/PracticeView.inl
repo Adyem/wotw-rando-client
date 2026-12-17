@@ -35,16 +35,16 @@
                 int column=0;
                 for(int tree:genesis::branchOrder){
                     if(genesis::group(tree)!=group)continue;
-                    float x=57+155*column++;
-                    if(tree==talentTree && branchFocus && !treeSelector.top)selection(x-8,104,151,27);
-                    label(x,106,tree>=12?"General":genesis::treeNames[tree],tree==talentTree?(branchFocus?gold:white):dim);
+                    float x=57+(group==0?116:155)*column++;
+                    if(tree==talentTree && branchFocus && !treeSelector.top)selection(x-8,104,group==0?114:151,27);
+                    label(x,106,tree>=12 && tree<=14?"General":genesis::treeNames[tree],tree==talentTree?(branchFocus?gold:white):dim);
                 }
             }else label(57,106,"Exploration    /    1 point per 3 unique ore finds",cyan);
             auto selected=genesis::node(talentTree,talentNode,forge.enabled);
             if(talentTree==13 && talentNode==4 && fragment_overflow_enabled())
                 selected.tip="At full energy, hits restore 0.3 life.\nLife or energy fragments refill both.";
-            if(forge.enabled && talentTree<5 && talentNode==8){
-                auto w=Weapon(talentTree);
+            if(forge.enabled && genesis::treeWeapon(talentTree)!=Weapon::Count && talentNode==8){
+                auto w=genesis::treeWeapon(talentTree);
                 switch(arsenal.get(w).element){
                     case Affinity::Wind:selected.tip=w==Weapon::Sentry?"Wind gains 15% base range and 0.2s stun.":"Gusts travel 25% farther. Hits add 0.2s stun.";break;
                     case Affinity::Frost:selected.tip="Ice slows for 2.5 seconds instead of 2.";break;
@@ -114,11 +114,11 @@
                 label(59,544,tip.substr(0,split),cyan);
                 if(split!=std::string::npos)label(59,573,tip.substr(split+1),cyan);
                 bool owned=talents.has(talentTree,talentNode);
-                bool needsElement=forge.enabled && talentTree<5 && talentNode>=8 && talentNode<12 && arsenal.get(Weapon(talentTree)).element==Affinity::Original;
+                bool needsElement=forge.enabled && genesis::treeWeapon(talentTree)!=Weapon::Count && talentNode>=8 && talentNode<12 && arsenal.get(genesis::treeWeapon(talentTree)).element==Affinity::Original;
                 const bool incompatible=talentTree==5 && !regen.supportsTalent(talentNode);
                 const char* status=seeker?(owned?"Exploration bonus active":"Exploration bonus"):
-                    talentTree>=12?(owned?"Always active":"General talent"):
-                    talentTree>=8?(owned?"Active when you use this move":"Requires the movement skill"):
+                    talentTree>=12 && talentTree<=14?(owned?"Always active":"General talent"):
+                    talentTree>=8 && talentTree<=11?(owned?"Active when you use this move":"Requires the movement skill"):
                     !talent_bound(talentTree)?"Bind this skill to activate talents":
                     incompatible && (talentNode==5 || talentNode==14)?"Radiant has no aura. Switch modes.":
                     incompatible?"Inactive. Change mode in Affinities.":
@@ -165,15 +165,15 @@
                 mp=app::classes::SeinEnergy::get_Current(p->fields.Energy);
                 limit=app::classes::SeinEnergy::get_MaxEnergy(p->fields.Energy);
             }
-            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Add Spirit Light","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Light Burst affinity","Regeneration","Cast on resume","Grant all skills","Practice enemy","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode","Skulls"};
-            std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",lightGrant.labels[lightGrant.choice],name(),arsenal.get(Weapon::Spike).name,arsenal.get(Weapon::Sentry).name,arsenal.get(Weapon::Hammer).name,arsenal.get(Weapon::Arc).name,arsenal.get(Weapon::Burst).name,regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",trainingEnemy.get()?std::format("Remove ({} hits)",trainingEnemy.hits):trainingEnemy.queued?"Queued":"Place",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save",talents.enabled?"On":"Off"};
+            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Add Spirit Light","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Light Burst affinity","Spirit Star affinity","Blaze affinity","Regeneration","Cast on resume","Grant all skills","Practice enemy","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode","Skulls"};
+            std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",lightGrant.labels[lightGrant.choice],name(),arsenal.get(Weapon::Spike).name,arsenal.get(Weapon::Sentry).name,arsenal.get(Weapon::Hammer).name,arsenal.get(Weapon::Arc).name,arsenal.get(Weapon::Burst).name,arsenal.get(Weapon::Star).name,arsenal.get(Weapon::Blaze).name,regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",trainingEnemy.get()?std::format("Remove ({} hits)",trainingEnemy.hits):trainingEnemy.queued?"Queued":"Place",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save",talents.enabled?"On":"Off"};
             static_assert(std::size(names)==Rows);
             values[SkullRow]=std::format("{} active",talents.skulls.count());
             if(worldClient || forge.randomized)values[TalentMode]+=" (seed locked)";
             for(int i=0;i<Rows;i++){
-                float y=94+19*i+6*(i>=Edge)+6*(i>=Choose);
+                float y=90+17.6f*i+6*(i>=Edge)+6*(i>=Choose);
                 bool focus=cursor==i;
-                if(focus)selection(58,y,495,21);
+                if(focus)selection(58,y,495,18);
                 label(75,y+2,names[i],focus?white:dim);
                 auto col=i==Edge?tone():i==Element?regen_color():focus?white:cyan;
                 label(355,y+2,values[i],col);
@@ -210,7 +210,7 @@
                     label(597,491,std::format("New balance      {}",light_balance()+lightGrant.amount()),gold);
                 label(597,535,"Adds to this save immediately.",dim);
             }else{
-            auto focusWeapon=cursor>=Edge&&cursor<=BurstRow?Weapon(cursor-Edge):Weapon::Edge;
+            auto focusWeapon=cursor>=Edge&&cursor<=BlazeRow?Weapon(cursor-Edge):Weapon::Edge;
             const auto& variant=arsenal.get(focusWeapon);
             label(597,218,std::format("{}     /     Tempo {} of 4",variant.name,arsenal.tempo),cyan);
             label(597,244,variant.detail,dim);

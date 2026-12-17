@@ -34,7 +34,7 @@
     bool launchingWorld=false;
     void request_world(int slot);
     bool pickupCheck=false,standardCheck=false;
-    bool legacyRewards=false,fangReward=false,burstRewards=false;
+    bool extendedRewards=false,legacyRewards=false,fangReward=false,burstRewards=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1,returnSlot=-1;
     void setWorldRules(bool randomized){
@@ -142,6 +142,7 @@
             if(worldClient && !std::getenv("GENESIS_LOBBY") && std::filesystem::exists(modloader::base_path()/"campaign.json")){
                 try{
                     auto data=genesis::Json::parse(std::ifstream(modloader::base_path()/"campaign.json"));
+                    extendedRewards=data.value("rewardVersion",1)>=5;
                     burstRewards=data.value("rewardVersion",1)>=4;
                     fangReward=data.value("rewardVersion",1)>=3;
                     legacyRewards=data.value("rewardVersion",1)==1;
@@ -279,7 +280,7 @@
                 if(!worldClient && id==worldSlot)return true;
                 if(!genesis::applyWorldSettings(modloader::base_path(),campaignRoot()))return false;
                 setWorldRules(false);
-                worldSlot=genesis::startingStandard=id;legacyRewards=fangReward=burstRewards=false;
+                worldSlot=genesis::startingStandard=id;extendedRewards=legacyRewards=fangReward=burstRewards=false;
                 modloader::info("Genesis",std::format("Standard save selected in slot {}",id));
                 return true;
             }
@@ -293,7 +294,7 @@
             if(version && genesis::applyWorldSettings(modloader::base_path(),folder)){
                 genesis::startingStandard=-1;
                 setWorldRules(true);
-                burstRewards=version>=4;fangReward=version>=3;
+                extendedRewards=version>=5;burstRewards=version>=4;fangReward=version>=3;
                 legacyRewards=version==1;
                 worldSlot=id;
                 modloader::info("Genesis",std::format("Applied saved settings for slot {} reward version {}",id,version));

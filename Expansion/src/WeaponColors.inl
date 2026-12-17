@@ -47,7 +47,7 @@
         using namespace app::classes;
         if(!enabled || !go || !il2cpp::unity::is_valid(go) || !U::GameObject::get_activeInHierarchy(go))return;
         const auto name=std::string_view(part);
-        const bool projectile=w==Weapon::Arc || w==Weapon::Burst || (w==Weapon::Spike && name!="charge") ||
+        const bool projectile=w==Weapon::Star || w==Weapon::Blaze || w==Weapon::Arc || w==Weapon::Burst || (w==Weapon::Spike && name!="charge") ||
             (w==Weapon::Sentry && (name=="sentry shot" || name=="impact"));
         if(arsenal.get(w).element==Affinity::Original && (!projectile || slashes.empty())){visual_event(w,part,0);return;}
         auto list=il2cpp::unity::get_components_in_children<app::Renderer>(go,types::Renderer::get_class());
@@ -92,6 +92,21 @@
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammerChargeable,SpawnEffects,app::MeleeComboMoveHammerChargeable* self){
         next::MeleeComboMoveHammerChargeable::SpawnEffects(self);
         hammer_effects(self);
+    }
+    IL2CPP_INTERCEPT(void,ChakramProjectile,Initialize,app::ChakramProjectile* self,app::SeinChakramSpell* owner){
+        if(enabled)projectiles.launch(arsenal,Weapon::Star,reinterpret_cast<std::uintptr_t>(self),U::Time::get_time());
+        next::ChakramProjectile::Initialize(self,owner);
+        color_component(Weapon::Star,self,"star",4.f);
+    }
+    IL2CPP_INTERCEPT(void,ChakramProjectile,OnTriggerEnter,app::ChakramProjectile* self,app::Collider* other){
+        auto flight=projectiles.resolve(arsenal,Weapon::Star,reinterpret_cast<std::uintptr_t>(self),enabled);
+        next::ChakramProjectile::OnTriggerEnter(self,other);
+    }
+    IL2CPP_INTERCEPT(void,SeinBlazeSpell,DealBlazeDamage,app::SeinBlazeSpell* self,float range,float amount,app::DamageWeight__Enum weight){
+        next::SeinBlazeSpell::DealBlazeDamage(self,range,amount,weight);
+        if(!enabled)return;
+        for(auto* timeline:{self->fields.BlazeReleaseTimelineGround,self->fields.BlazeReleaseTimelineAir,self->fields.BlazeFullTimeline})
+            color_component(Weapon::Blaze,timeline,"wave",.85f);
     }
     IL2CPP_INTERCEPT(void,SpiritGrenade,Start,app::SpiritGrenade* self){
         if(enabled)projectiles.launch(arsenal,Weapon::Burst,reinterpret_cast<std::uintptr_t>(self),U::Time::get_time());
@@ -217,7 +232,7 @@
         bool tracing=review::arsenalCheck && review::running && review::index%5==1;
         const bool checkArrow=review::running && review::bowTargets && review::issued==2;
         const bool checkSpike=review::running && review::spikeTalents && review::issued==2;
-        if(!tracing && !checkArrow && !checkSpike && !arsenal.slot[1] && !arsenal.slot[2] && !arsenal.slot[3] && !arsenal.slot[4] && !arsenal.slot[5] && !spikeRelease.active())return;
+        if(!tracing && !checkArrow && !checkSpike && !arsenal.slot[1] && !arsenal.slot[2] && !arsenal.slot[3] && !arsenal.slot[4] && !arsenal.slot[5] && !arsenal.slot[6] && !arsenal.slot[7] && !spikeRelease.active())return;
         auto name=il2cpp::unity::get_object_name(instance);
         const bool spikePart=name.starts_with("spiritSpearImpactEffect") || name.starts_with("spiritSpearTrail");
         std::optional<genesis::ProjectileVariants::Impact> visualFlight;
@@ -249,7 +264,11 @@
                 }
             }
         }
-        if(burstImpact || name.starts_with("spiritGrenade") || name.starts_with("lightBurst"))
+        if(name.starts_with("chakram") || name.starts_with("spiritStar"))
+            color_object(Weapon::Star,instance,"star trail",1.5f);
+        else if(name.starts_with("blaze") || name.starts_with("spiritBlaze"))
+            color_object(Weapon::Blaze,instance,"blaze",1.f);
+        else if(burstImpact || name.starts_with("spiritGrenade") || name.starts_with("lightBurst"))
             color_object(Weapon::Burst,instance,burstImpact?"burst":"orb trail",burstImpact?.8f:3.f);
         else if(name.starts_with("hammerAttack") || name.starts_with("hammerHitEffect"))
             color_object(Weapon::Hammer,instance,"slam",.72f);

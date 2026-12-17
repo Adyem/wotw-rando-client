@@ -4,7 +4,7 @@
 #include <string_view>
 
 namespace genesis {
-enum class Weapon { Edge, Spike, Sentry, Hammer, Arc, Burst, Count };
+enum class Weapon { Edge, Spike, Sentry, Hammer, Arc, Burst, Star, Blaze, Count };
 enum class Affinity { Original, Ember, Radiant, Umbral, Storm, Frost, Wind };
 struct Variant {
     Affinity element;
@@ -18,12 +18,16 @@ inline constexpr Variant weapons[][6]{
     {{Original,"Sentry","Original sentry"},{Wind,"Tempest Sentry","Wind shots reach 20% farther."},{Ember,"Ember Sentry","Two hits in 2s apply Frenzy."},{Frost,"Frost Sentry","Periodically plants slowing ice crystals."},{Storm,"Storm Sentry","Shots help maintain Storm Tempo."}},
     {{Original,"Spirit Smash","Original hammer"},{Ember,"Ember Maul","Slams apply Frenzy."},{Frost,"Frost Hammer","Slow wind-up. Ice explodes after 2s."},{Storm,"Thunder Hammer","Faster slams. High tempo adds shock."},{Radiant,"Radiant Hammer","Seal for 3s. Hammer breaks for 2.5x + burst, others 4x."}},
     {{Original,"Spirit Arc","Original bow"},{Wind,"Tempest Arc","Hits send a gust past the target."},{Ember,"Ember Arc","The first foe hit gains Frenzy."},{Frost,"Frost Arc","Arrows plant slowing crystals."},{Radiant,"Radiant Arc","Seal for 3s. Hammer breaks for 2.5x + burst, others 4x."}},
-    {{Original,"Light Burst","Original throwable orb"},{Ember,"Ember Burst","Foes deal and take 25% more damage."},{Frost,"Glacier Burst","Leaves a crystal that bursts and slows."},{Radiant,"Dawn Burst","Seal for 3s. Hammer breaks for 2.5x + burst, others 4x."},{Umbral,"Dusk Burst","Foes deal and take 25% less damage."}}
+    {{Original,"Light Burst","Original throwable orb"},{Ember,"Ember Burst","Foes deal and take 25% more damage."},{Frost,"Glacier Burst","Leaves a crystal that bursts and slows."},{Radiant,"Dawn Burst","Seal for 3s. Hammer breaks for 2.5x + burst, others 4x."},{Umbral,"Dusk Burst","Foes deal and take 25% less damage."}},
+    {{Original,"Spirit Star","Original returning star"},{Wind,"Gale Star","Hits send a cutting gust past the target."},{Frost,"Ice Star","Hits plant ice that shatters after 2s."},{Storm,"Volt Star","Each hit within 1.2s adds 7.5% damage, up to 30%."},{Umbral,"Dusk Star","Foes deal and take 25% less damage."}},
+    {{Original,"Blaze","Original flame wave"},{Ember,"Wildfire","Foes deal and take 25% more damage."},{Frost,"Ice Bloom","Plants ice under each foe. It shatters after 2s."},{Radiant,"Sunburst","Seal for 3s. Hammer breaks for 2.5x + burst, others 4x."},{Umbral,"Eclipse","Foes deal and take 25% less damage."}}
 };
+inline constexpr int weaponTree(Weapon w){return w==Weapon::Star?15:w==Weapon::Blaze?16:w==Weapon::Burst || w==Weapon::Count?-1:int(w);}
+inline constexpr Weapon treeWeapon(int tree){return tree==15?Weapon::Star:tree==16?Weapon::Blaze:tree>=0 && tree<5?Weapon(tree):Weapon::Count;}
 inline constexpr int variants(int w){return w==int(Weapon::Edge)?5:4;}
-inline constexpr int variantCount=25;
-inline constexpr int rewardWeapon(int i){return i==20?0:i>20?5:i/4;}
-inline constexpr int rewardVariant(int i){return i==20?5:i>20?i-20:i%4+1;}
+inline constexpr int variantCount=33;
+inline constexpr int rewardWeapon(int i){return i==20?0:i>20?(i-1)/4:i/4;}
+inline constexpr int rewardVariant(int i){return i==20?5:i>20?(i-21)%4+1:i%4+1;}
 static_assert(std::size(weapons)==int(Weapon::Count));
 struct Arsenal {
     static constexpr float windRange(bool linger){return linger?1.35f:1.2f;}
@@ -47,7 +51,7 @@ struct Arsenal {
         if(remaining==0)tempo=0;
     }
     double damage(Weapon w) const {
-        return w==Weapon::Edge && get(w).element==Storm?1.+tempo*.075:1.;
+        return (w==Weapon::Edge || w==Weapon::Star) && get(w).element==Storm?1.+tempo*.075:1.;
     }
     float rate(Weapon w)const{
         if(get(w).element!=Storm)return 1.f;

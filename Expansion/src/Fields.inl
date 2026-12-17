@@ -1,5 +1,6 @@
     bool lingering(Weapon w){
-        return w!=Weapon::Count && w!=Weapon::Burst && talents.has(int(w),8) && talent_bound(int(w));
+        const int tree=genesis::weaponTree(w);
+        return tree>=0 && talents.has(tree,8) && talent_bound(tree);
     }
     using Field=genesis::Field;
     std::vector<Field> fields;
@@ -146,6 +147,8 @@
     }
     void record_contact(Weapon w,Affinity a,app::Vector3 at,app::Vector2 force,app::EnemyEntity* enemy,bool burst){
         if(burst)emit_field(Weapon::Hammer,Affinity::Radiant,at,{},enemy);
+        if((w==Weapon::Star || w==Weapon::Blaze) && a==Affinity::Frost)emit_field(w,a,at);
+        if(w==Weapon::Star && a==Affinity::Wind)emit_field(w,a,at,force,enemy);
         if(w==Weapon::Hammer)hammer_contact(at);
         if(w==Weapon::Spike)spear_contact(at);
         if(w==Weapon::Arc && (a==Affinity::Frost || a==Affinity::Wind)){

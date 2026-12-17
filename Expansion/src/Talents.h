@@ -8,7 +8,7 @@
 #include <cstdint>
 namespace genesis {
 struct Talent { const char* name; const char* tip; };
-inline constexpr const char* treeNames[]={"Spirit Edge","Spike","Sentry","Spirit Smash","Spirit Arc","Regenerate","Launch","Seeker","Double Jump","Bash","Dash","Grapple","Offense","General Utility","General Movement"};
+inline constexpr const char* treeNames[]={"Spirit Edge","Spike","Sentry","Spirit Smash","Spirit Arc","Regenerate","Launch","Seeker","Double Jump","Bash","Dash","Grapple","Offense","General Utility","General Movement","Spirit Star","Blaze"};
 // Each weapon has its own four triggers. The response is defined alongside
 // the description so the controller UI and combat use the same thresholds.
 struct Contact {float gap=100,range=0; bool air=false,charged=false,marked=false,elemental=false,baseOnly=false;};
@@ -46,7 +46,7 @@ inline constexpr Talent recovery[]={
     {"Afterglow","When a Regenerate aura ends naturally,\nrestore 5% of maximum life."}
 };
 inline constexpr const char* groups[]={"Offense","Utility","Movement","Seeker"};
-inline constexpr int group(int tree){return tree<5||tree==12?0:tree==13?1:tree>=8?2:tree-4;}
+inline constexpr int group(int tree){return tree<5||tree>=15||tree==12?0:tree==13?1:tree>=8?2:tree-4;}
 inline constexpr Talent launch[]={
     {"Quick Start","Reduce Launch cooldown by 10%."},{"Soft Landing","Take 15% less damage for 1s after Launch."},
     {"Updraft","Gain 0.1 energy when launching up."},{"Breeze","Recover 0.3 life per launch."},
@@ -62,9 +62,10 @@ inline constexpr Talent seeker[]={
     {"Prospector","Each new Gorlek Ore pickup restores 1 energy."},{"Treasure Chain","Find Gorlek Ore within 90s of the last pickup\nto gain 50 Spirit Light."}
 };
 // Seeker stays at index 7 in existing saves and in the merchant inventory.
-inline constexpr int branchOrder[]={12,0,4,3,1,2,13,5,14,8,10,9,11,6,7};
+inline constexpr int branchOrder[]={12,0,4,3,1,2,15,16,13,5,14,8,10,9,11,6,7};
 inline constexpr int adjacentBranch(int tree,int dir){
-    for(int i=0;i<15;i++)if(branchOrder[i]==tree)return branchOrder[(i+15+dir)%15];
+    constexpr int count=int(std::size(branchOrder));
+    for(int i=0;i<count;i++)if(branchOrder[i]==tree)return branchOrder[(i+count+dir)%count];
     return 0;
 }
 struct TreeSelector {
@@ -156,7 +157,7 @@ inline Talent node(int tree,int i,bool elements=true){
                 {"Surge","Your first hit adds 40% knockback."},
                 {"Current","Your first hit restores 0.2 energy."}
             };
-            if(tree<5)return strikes[i-8];
+            if(tree<5 || tree>=15)return strikes[i-8];
             if(tree==6)return afterLaunch[i-8];
             if(tree>=8 && tree<=11)return afterMove[i-8];
         }
@@ -166,6 +167,21 @@ inline Talent node(int tree,int i,bool elements=true){
         if(tree==13 && i==10)return {"Reclaim","Hit again with the same weapon in under 1s\nto restore 0.1 energy."};
         if(tree==14 && i==8)return {"Updraft","Airborne hits add 0.16s of stun."};
         if(tree==14 && i==9)return {"Conduit","Grounded hits restore 0.1 energy."};
+    }
+    if(tree==15 || tree==16){
+        static constexpr Talent special[][7]={
+            {{"Orbit","Hit again within 1.3s for 20% more damage."},{"Far Arc","Hits beyond 4m from Ori add 0.2s of stun."},
+             {"Catch","Hits within 3m of Ori restore 0.12 energy."},{"Sky Loop","Airborne hits restore 0.35 life."},
+             {"Twin Pass","Repeat hits within 1.3s deal 40% more damage.\nOther hits deal 15% less damage."},
+             {"Wide Orbit","Deal 35% more damage beyond 4m from Ori\nand 15% less at closer range."},
+             {"Returning Light","Each hit restores 0.25 energy\nbut deals 20% less damage."}},
+            {{"Flashpoint","Direct hits within 3m of Ori deal 20% more damage."},{"Heat Wave","Direct hits beyond 3m add 0.25s of stun."},
+             {"Backdraft","Hit again within 0.4s to restore 0.15 energy."},{"Warmth","Grounded direct hits restore 0.4 life."},
+             {"Firestorm","Direct hits within 0.4s of another Blaze hit deal\n45% more damage. Other hits deal 15% less."},
+             {"Core Heat","Deal 40% more direct damage within 3m of Ori\nand 20% less beyond 3m."},
+             {"Cinders","Each direct hit restores 1 life\nbut deals 20% less damage."}}
+        };
+        return i<4?comfort[i]:i<8?special[tree-15][i-4]:i<12?affinityNodes[i-8]:special[tree-15][i-8];
     }
     if(tree>=12)return general[tree-12][i];
     if(tree>=8)return i<4?motionBase[i]:i<8?motionSkill[tree-8][i-4]:motionFinish[i-8];
@@ -189,7 +205,7 @@ inline constexpr Talent lessons[]={
 };
 struct Talents {
     Skulls skulls; // Independent of the talent system toggle.
-    static constexpr int trees=14, choices=15, limit=5;
+    static constexpr int trees=16, choices=15, limit=5;
     bool enabled=false;
     std::array<unsigned,trees+1> selected{};
     std::set<std::string> shrines,discoveries;
@@ -422,7 +438,7 @@ struct Talents {
     }
     Response contact(int tree,Contact c,bool full)const{
         Response r;
-        if(!enabled || tree<0 || tree>=5)return r;
+        if(!enabled || tree<0 || (tree>=5 && tree!=15 && tree!=16))return r;
         auto on=[&](int i){return has(tree,i);};
         if(on(4) && trained(tree)){
             if(tree==0 && c.gap<=.55f)r.energy+=.1f;
@@ -481,6 +497,24 @@ struct Talents {
                 if(on(12)){r.life+=1.5f;r.power-=.2f;}
                 if(on(13))r.power+=c.charged?.6f:-.15f;
                 if(on(14)){if(c.gap>=1.2f)r.force*=2;else r.power-=.15f;}
+                break;
+            case 15:
+                if(on(4)&&c.gap<=1.3f)r.power+=.2f;
+                if(on(5)&&c.range>4)r.stun+=.2f;
+                if(on(6)&&c.range<=3)r.energy+=.12f;
+                if(on(7)&&c.air)r.life+=.35f;
+                if(on(12))r.power+=c.gap<=1.3f?.4f:-.15f;
+                if(on(13))r.power+=c.range>4?.35f:-.15f;
+                if(on(14)){r.energy+=.25f;r.power-=.2f;}
+                break;
+            case 16:
+                if(on(4)&&c.range<=3)r.power+=.2f;
+                if(on(5)&&c.range>3)r.stun+=.25f;
+                if(on(6)&&c.gap<=.4f)r.energy+=.15f;
+                if(on(7)&&!c.air)r.life+=.4f;
+                if(on(12))r.power+=c.gap<=.4f?.45f:-.15f;
+                if(on(13))r.power+=c.range<=3?.4f:-.2f;
+                if(on(14)){r.life+=1;r.power-=.2f;}
                 break;
             case 4:
                 if(on(4)&&c.gap<=.6f)r.energy+=.1f;

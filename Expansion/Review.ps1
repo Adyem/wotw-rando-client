@@ -622,7 +622,7 @@ if($TalentCheck){
         if([int](Get-Content "$run\shop-checkpoint.txt") -ne [int](Get-Content "$run\shop-wallet.txt")){throw 'Wrong balance at checkpoint'}
         $saveRoot=if($Unified){Split-Path $run -Parent}else{$run}
         if((Get-FileHash "$saveRoot\SandboxSaves\saveFile0.uberstate").Hash -eq $hash){throw 'Native save did not change'}
-        foreach($shot in 'OreGate','TempestPreview','TempestBought','Affinities','LockedWeapon','Recovery'){
+        foreach($shot in 'OreGate','TempestPreview','TempestBought','VoltBought','EclipseBought','Affinities','LockedWeapon','Recovery'){
             if(!(Test-Path "$run\$shot.png")){throw "Missing shop capture $shot"}
         }
     }
@@ -630,7 +630,7 @@ if($TalentCheck){
         if(!(Test-Path "$run\allocation-result.txt")){throw 'Controller allocation check timed out'}
         $result=Get-Content "$run\allocation-result.txt"
         if($result -ne 'pass'){throw "Talent navigation failed at $result"}
-        foreach($screen in 'Allocated','Required','ArcBranch','SpikeBranch','TreeSelector','Offense','Utility','GeneralUtility','Movement','DoubleJump','GeneralMovement','Seeker'){
+        foreach($screen in 'Allocated','Required','ArcBranch','SpikeBranch','SpiritStarBranch','BlazeBranch','TreeSelector','Offense','Utility','GeneralUtility','Movement','DoubleJump','GeneralMovement','Seeker'){
             if(!(Test-Path "$run\$screen.png")){throw "Missing $screen screenshot"}
         }
         foreach($screen in 'Tailwind','Mastery','UtilityOnly'){

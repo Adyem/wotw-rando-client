@@ -11,16 +11,16 @@
 namespace genesis {
 // Shard ids from loc_data.csv (Resource and Quest rows excluded), in map order.
 inline constexpr std::array<int,22> mapShards={18,27,13,44,8,39,14,9,47,4,33,23,35,32,25,34,46,36,43,41,28,38};
-// Custom integer states 46..97 are unused by the installed header set.
+// Custom integer states 38..97 are unused by the installed header set.
 // Version 1 worlds used booleans 100..146, which overlap several headers.
 inline constexpr int rewardBase=50;
 inline constexpr int pointCount=22, buildCount=5, weaponStart=pointCount+buildCount;
 inline constexpr int rewardCount=weaponStart+variantCount;
 // Preserve existing ids 50..97, including Tempest Fang at 97.
-inline constexpr int rewardState(int index){return index<48?rewardBase+index:46+index-48;}
+inline constexpr int rewardState(int index){return index<48?rewardBase+index:index<52?46+index-48:38+index-52;}
 inline constexpr int rewardIndex(int state){
-    if(state<46 || state>97)return -1;
-    return state<50?state+2:state-rewardBase;
+    if(state<38 || state>97)return -1;
+    return state<46?state+14:state<50?state+2:state-rewardBase;
 }
 inline std::string rewardName(int index){
     if(index<pointCount)return "Talent Point";
@@ -74,12 +74,12 @@ inline std::string_view shopRewardIcon(std::string_view description,std::string_
     if(index<pointCount)return "file:assets/icons/game/save.png";
     if(index<weaponStart)return "file:assets/icons/game/shardslot.png";
     // EquipmentType ids in weapon order. Use the same artwork as the wheel.
-    constexpr std::string_view icons[]={"spell:1002","spell:2012","spell:2017","spell:1000","spell:1001","spell:2010"};
+    constexpr std::string_view icons[]={"spell:1002","spell:2012","spell:2017","spell:1000","spell:1001","spell:2010","spell:2015","spell:2016"};
     static_assert(std::size(icons)==int(Weapon::Count));
     return icons[rewardWeapon(index-weaponStart)];
 }
 inline bool rewardEnabled(const Campaign& c,int index){
-    return index<weaponStart?c.talents:c.elements;
+    return index<weaponStart?c.talents:c.elements && (!c.legacyRoute || index<52);
 }
 inline nlohmann::json savedSeed(const SeedValue& c){
     return c.textSeed.empty()?nlohmann::json(c.seed):nlohmann::json(c.textSeed);
@@ -100,7 +100,7 @@ inline int worldRewardVersion(const nlohmann::json& metadata,int slot){
        metadata["slot"]!=slot)return 0;
     if(!metadata.contains("rewardVersion"))return 1;
     auto& version=metadata["rewardVersion"];
-    if(!version.is_number_integer() || version<1 || version>4)return 0;
+    if(!version.is_number_integer() || version<1 || version>5)return 0;
     return version.get<int>();
 }
 inline nlohmann::json clientPreferences(const Campaign& c){
@@ -290,7 +290,7 @@ inline SeedResult adaptSeed(const Campaign& c,const std::string& raw){
                 descriptions+=prefix+shopRewardDescription(i)+"\n";
         }
     }
-    if(seen.size()!=size_t((c.talents?weaponStart:0)+(c.elements?variantCount:0)))
+    if(seen.size()!=size_t((c.talents?weaponStart:0)+(c.elements?(c.legacyRoute?25:variantCount):0)))
         throw std::runtime_error("Incomplete expansion reward pool");
     if(!descriptions.empty()){
         auto footer=raw.rfind("\n// This World:");

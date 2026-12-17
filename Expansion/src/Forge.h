@@ -1,18 +1,19 @@
 #pragma once
 #include "Arsenal.h"
+#include <cstdint>
 #include "Regen.h"
 #include <array>
 namespace genesis {
 struct Forge {
     bool enabled=true;
     bool randomized=false;
-    unsigned owned=0;
+    std::uint64_t owned=0;
     std::array<int,int(Weapon::Count)> equipped{};
     Regen::Element recovery=Regen::Fire;
     static constexpr int weaponCount=int(Weapon::Count);
-    static_assert(weaponCount==6);
-    static constexpr unsigned bit(int w,int variant){
-        if(w==int(Weapon::Burst) && variant>0 && variant<=4)return 1u<<(20+variant);
+    static_assert(weaponCount==8);
+    static constexpr std::uint64_t bit(int w,int variant){
+        if(w>=int(Weapon::Burst) && w<weaponCount && variant>0 && variant<=4)return 1ull<<(4*w+variant);
         if(w==0 && variant==5)return 1u<<20;
         return w>=0 && w<weaponCount && variant>0 && variant<=4?1u<<(w*4+variant-1):0u;
     }

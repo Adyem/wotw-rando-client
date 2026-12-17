@@ -3,9 +3,9 @@
             label(649,26,std::format("{} Spirit Light      /      {} ore finds",light_balance(),talents.discoveries.size()),gold);
             int first=merchant && talents.enabled?0:1;
             for(int i=first;i<=(forge.enabled?Forge::weaponCount:0);i++){
-                float x=57+(i-first)*(first?152:130);
-                label(x,82,i==0?"Lessons":i==6?"Light Burst":genesis::treeNames[i-1],i==shopTab?white:dim);
-                filament(x,110,first?140:120,i==shopTab?cyan:dim);
+                float x=57+(i-first)*(first?115:102);
+                label(x,82,i==0?"Lessons":genesis::weapons[i-1][0].name,i==shopTab?white:dim);
+                filament(x,110,first?109:96,i==shopTab?cyan:dim);
             }
             int cost=0;
             if(shopTab==0){

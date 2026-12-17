@@ -132,6 +132,8 @@
 #include <Modloader/app/methods/SeinSpiritSpearSpell.h>
 #include <Modloader/app/methods/BowArrow.h>
 #include <Modloader/app/methods/SpiritGrenade.h>
+#include <Modloader/app/methods/ChakramProjectile.h>
+#include <Modloader/app/methods/SeinBlazeSpell.h>
 #include <Modloader/app/methods/SpiritTurret.h>
 #include <Modloader/app/methods/SpiritFlameProjectile.h>
 #include <Modloader/app/methods/SpiritSentry.h>
@@ -176,6 +178,8 @@ namespace {
         using D=app::DamageType__Enum;
         using A=app::AbilityType__Enum;
         switch(hit->fields.m_damageType){
+            case D::Chakram:return Weapon::Star;
+            case D::Blaze:return Weapon::Blaze;
             case D::Sword:return Weapon::Edge;
             case D::Hammer:return Weapon::Hammer;
             case D::ChargeShot:case D::Bow:return Weapon::Arc;
@@ -747,8 +751,8 @@ namespace {
         effects.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime(), menu && menu->fields.m_isPaused);
     }
 
-    // Spirit Star and Blaze have independent hit timers but no affinity slots.
-    std::array<float,Forge::weaponCount+2> lastContact{-100,-100,-100,-100,-100,-100,-100,-100};
+    // Each weapon keeps its own timing window.
+    std::array<float,Forge::weaponCount> lastContact{-100,-100,-100,-100,-100,-100,-100,-100};
     // Floating text reads the original damage object after ResolveDamage has
     // returned. Keep the resolved value scoped to this receiver's current tick.
     struct ResolvedDisplay {app::Damage* hit=nullptr;float amount=0;};
@@ -816,17 +820,19 @@ namespace {
         const auto weapon=attack_source(hit);
         if(review::running && review::arsenalCheck)
             review::note(std::format("damage,{},{},{},{:.2f},{}",int(kind),int(hit->fields.m_abilityType),int(weapon),hit->fields.m_amount,sentryImpact));
-        const bool generalOnly=weapon==Weapon::Count && (kind==Type::Chakram || kind==Type::Blaze);
-        if(weapon==Weapon::Count && !generalOnly){
-            if(!effects.sealed(enemy) && !talents.skulls.has(Skull::BloodPact))return next::Moon::DamageReceiver::ResolveDamage(self,hit);
+
+        if(weapon==Weapon::Count){
+            // Blaze's periodic burn is not a new strike. Leave the seal for the next weapon.
+            const bool burn=kind==Type::Heat && hit->fields.m_abilityType==app::AbilityType__Enum::Blaze;
+            if(!burn && !effects.sealed(enemy) && !talents.skulls.has(Skull::BloodPact))return next::Moon::DamageReceiver::ResolveDamage(self,hit);
             auto* ori=regen_player();
             const bool owned=ori && hit->fields.DamageOwner &&
                 hit->fields.DamageOwner==app::classes::SeinCharacter::get_DamageOwner(ori);
-            if(!owned && kind!=Type::Chakram && kind!=Type::Blaze && kind!=Type::SpiritCresent &&
+            if(!owned && !burn && kind!=Type::SpiritCresent &&
                 kind!=Type::SpiritSlash && kind!=Type::HeavySpiritSlash)
                 return next::Moon::DamageReceiver::ResolveDamage(self,hit);
             const float base=hit->fields.m_amount;
-            const float seal=float(effects.sealFactor(enemy,weapon));
+            const float seal=burn?1.f:float(effects.sealFactor(enemy,weapon));
             hit->fields.m_amount*=float(effects.markFactor(enemy))*talents.skulls.outgoing(false);
             resolving=enemy;
             auto result=resolve_seal_hit(hit,seal,[&]{return next::Moon::DamageReceiver::ResolveDamage(self,hit);});
@@ -835,7 +841,7 @@ namespace {
             hit->fields.m_amount=base;
             resolving=nullptr;
             if(result.AmountReceived>0){
-                if(effects.resolveSeal(enemy))seals.erase(enemy);
+                if(!burn && effects.resolveSeal(enemy))seals.erase(enemy);
             }
             return result;
         }
@@ -846,7 +852,7 @@ namespace {
         }
         auto flight=projectiles.resolve(arsenal,weapon,identity,weapon==Weapon::Arc || weapon==Weapon::Spike);
         auto amount = hit->fields.m_amount;
-        auto element=generalOnly?Affinity::Original:arsenal.get(weapon).element;
+        auto element=arsenal.get(weapon).element;
         auto force=hit->fields.m_force;
         auto charged=hit->fields._Charged_k__BackingField || kind==Type::ChargeShot ||
             (weapon==Weapon::Spike && spikeRelease.active() && spikeRelease.charged && identity==spikeRelease.id) ||
@@ -860,9 +866,9 @@ namespace {
         const bool readyBefore=effects.ready(enemy);
         const float effectFactor=static_cast<float>(effects.markFactor(enemy)*arsenal.damage(weapon));
         hit->fields.m_amount*=effectFactor;
-        int tree=int(weapon);
-        const int contactIndex=generalOnly?Forge::weaponCount+int(kind==Type::Blaze):tree;
-        bool boundWeapon=!generalOnly && weapon!=Weapon::Burst && talent_bound(tree);
+        const int tree=genesis::weaponTree(weapon);
+        const int contactIndex=int(weapon);
+        bool boundWeapon=tree>=0 && talent_bound(tree);
         auto* player=talents.enabled?regen_player():nullptr;
         auto now=Unity::Time::get_time();
         auto stun=hit->fields.m_stunDuration;
@@ -948,7 +954,7 @@ namespace {
             if(review::running && review::sentryCheck && review::armedShot && weapon==Weapon::Sentry)++review::hits;
             if(arrow)element=arrow->contact(element);
             record_contact(weapon,element,at,force,enemy,hammerSeal);
-            if(!generalOnly && (weapon!=Weapon::Hammer || !hammerTempo)){
+            if(weapon!=Weapon::Hammer || !hammerTempo){
                 arsenal.landed(weapon,linger);
                 if(weapon==Weapon::Hammer)hammerTempo=true;
             }
@@ -956,7 +962,7 @@ namespace {
         }
         if(measure){
             review::combatLog<<std::format("{:.3f},{},{},{},{},{},{},",
-                U::Time::get_unscaledTime()-review::origin,review::index,contactIndex,generalOnly?0:arsenal.slot[tree],
+                U::Time::get_unscaledTime()-review::origin,review::index,contactIndex,arsenal.slot[contactIndex],
                 int(charged),int(practiceHit),talents.skulls.mask)
                 <<std::format("{},{},{},{},{},{},{},{},",amount,effectFactor,skullFactor,
                     bonus.power,launchFactor,modified,sent,result.AmountReceived)
@@ -2001,6 +2007,7 @@ namespace {
                 {0,4,2,Up,nullptr},{0,0,2,Up,nullptr},{0,0,2,Right,nullptr},
                 {4,0,0,Down,nullptr},{4,0,0,Up,"ArcBranch"},
                 {4,0,0,Right,nullptr},{3,0,0,Right,nullptr},{1,0,0,Right,"SpikeBranch"},{2,0,0,Right,nullptr},
+                {15,0,0,Right,"SpiritStarBranch"},{16,0,0,Right,"BlazeBranch"},
                 {12,0,0,Right,"Offense"},{0,0,2,Up,nullptr},{0,0,2,Right,"TreeSelector"},
                 {13,0,0,Down,"GeneralUtility"},{13,0,0,Right,nullptr},{5,0,0,Up,"Utility"},
                 {5,0,0,Right,nullptr},{14,0,0,Down,"GeneralMovement"},{14,0,0,Right,nullptr},
@@ -2015,8 +2022,8 @@ namespace {
             if(step<std::size(steps) && now>=due){
                 auto check=steps[step];
                 bool ok=talentTree==check.tree && talentNode==check.node && talents.spent(check.tree)==check.spent &&
-                        talents.unspent()==5-talents.spent(0) && talents.valid() && branchFocus==(step>=8 && step!=10 && step!=31 && step<37) &&
-                        treeSelector.top==((step>=17 && step<=18) || (step>=21 && step<=22) || (step>=29 && step<=30) || (step>=32 && step<=35));
+                        talents.unspent()==5-talents.spent(0) && talents.valid() && branchFocus==(step>=8 && step!=10 && step!=33 && step<39) &&
+                        treeSelector.top==((step>=19 && step<=20) || (step>=23 && step<=24) || (step>=31 && step<=32) || (step>=34 && step<=37));
                 if(step==3)ok=ok && feedback==talents.hint(0,4);
                 if(check.picture)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(std::string(check.picture)+".png")).wstring()));
                 if(!ok || !check.button){
@@ -2176,9 +2183,9 @@ namespace {
                 break;
             }
             case Affinity::Storm:
-                if(w==Weapon::Edge){
+                if(w==Weapon::Edge || w==Weapon::Star){
                     first=std::format("Hit again within {} to keep Storm Tempo.",linger?"1.6s":"1.2s");
-                    second="Each stack adds 7.5% sword damage, up to 30%.";
+                    second="Each stack adds 7.5% weapon damage, up to 30%.";
                 }else if(w==Weapon::Sentry)second="Storm Tempo decays 55% slower while firing.";
                 else if(w==Weapon::Hammer)second="At 3 Tempo, slams add a shockwave.";
                 else if(w==Weapon::Spike)second="Each spear hit adds 2/3 Tempo, up to 4.";
@@ -2197,7 +2204,7 @@ namespace {
 void genesis_title_entered(){
     trainingEnemy.dismiss();
     worldSlot=-1;highlightedSlot=-1;
-    legacyRewards=fangReward=burstRewards=false;
+    extendedRewards=legacyRewards=fangReward=burstRewards=false;
     setWorldRules(true);
 }
 
@@ -2391,8 +2398,8 @@ void draw_genesis(bool title) {
             review::issued?regen.name():"Preparing",review::index<Regen::Count?"Low HP":"Full HP"));
     }else if(review::running && review::arsenalCheck && review::index<30){
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
-        label(27,22,std::format("{:02} / {}    {}    {}    {:.2f}s",review::index+1-(review::sentryCheck?25:0),review::sentryCheck?5:26,
-            genesis::weapons[int(review::testWeapon)][0].name,(review::index%5 || (!review::sentryCheck && review::index==25))?arsenal.get(review::testWeapon).name:"Original",
+        label(27,22,std::format("{:02} / {}    {}    {}    {:.2f}s",review::index+1-(review::sentryCheck?25:0),review::sentryCheck?5:review::meleeTalents?23:26,
+            genesis::weapons[int(review::testWeapon)][0].name,(review::meleeTalents || review::index%5 || (!review::sentryCheck && review::index==25))?arsenal.get(review::testWeapon).name:"Original",
             U::Time::get_unscaledTime()-review::origin));
     }else if(review::running && review::index<int(review::takes.size())){
         auto take=review::takes[review::index];
