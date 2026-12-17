@@ -1,16 +1,19 @@
     // Original line glyphs, rasterized once per session. Grid coordinates run from 0 to 9.
     app::Texture* wheel_glyph(int id){
         static GCHandleId cache[14]{};
-        if(id>=0 && id<Wheel::count){
+        // The permanent Torch is the thirteenth skill on a twelve-slot wheel.
+        if(id>=0 && id<std::ssize(wheelSkills)){
             using namespace app::classes;
-            static app::Texture* icons[Wheel::count]{};
+            static app::Texture* icons[std::size(wheelSkills)]{};
             if(il2cpp::unity::is_valid(icons[id]))return icons[id];
             auto* settings=types::SpellSettings::get_class()->static_fields->Instance;
             auto item=wheelSkills[id].item;
             if(settings && settings->fields.Icons){
                 auto* data=il2cpp::invoke<app::SpellIconsCollection_Icons__Boxed>(settings->fields.Icons,"GetValue",&item);
-                if(data && data->fields.InventoryIcon && data->fields.InventoryIcon!=settings->fields.Icons->fields._.Missing.InventoryIcon)
+                if(data && data->fields.InventoryIcon && data->fields.InventoryIcon!=settings->fields.Icons->fields._.Missing.InventoryIcon){
+                    if(id==Wheel::torch && review::running)review::note("native Torch inventory icon loaded");
                     return icons[id]=reinterpret_cast<app::Texture*>(data->fields.InventoryIcon);
+                }
             }
         }
         auto& handle=cache[id];
