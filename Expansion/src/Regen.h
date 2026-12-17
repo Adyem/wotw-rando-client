@@ -11,9 +11,34 @@ struct Regen {
     static float presetLife(float maxHealth){return std::max(1.f,.25f*maxHealth);}
     static float presetEnergy(float maxEnergy){return maxEnergy;}
     double age=0, gap=0, shield=0, gain=0, heal=0;
-    const char* name() const {
+    static constexpr Element fromColumn(int column){return column==0?Base:Element(column-1);}
+    int column()const{return kind==Base?0:int(kind)+1;}
+    static const char* nameOf(Element element){
         constexpr const char* names[]={"Fire","Radiant","Frost","Lightning","Wind","Base"};
-        return names[kind];
+        return names[element];
+    }
+    const char* name() const {return nameOf(kind);}
+    // Radiant releases immediately, so it never enters the Aura phase.
+    bool supportsTalent(int node) const {
+        switch(node){
+            case 5: case 14:return kind!=Radiant;
+            case 8:return kind==Fire;
+            case 9:return kind==Frost;
+            case 10:return kind==Lightning;
+            case 11:return kind==Radiant;
+            default:return true;
+        }
+    }
+    static const char* description(Element element){
+        constexpr const char* descriptions[]={
+            "Heal 8% of maximum life per second for 5s.",
+            "Hold 1–4s to heal 10–25% of maximum life.",
+            "Shield 10% of maximum life for up to 5s.",
+            "Attack for energy. A 1.5s pause ends the aura.",
+            "Cast in 0.7s. Restore 1 energy over 5s.",
+            "Restore 1 energy over 5s."
+        };
+        return descriptions[element];
     }
     void reset(){*this=Regen{kind};}
     // One fresh press can land during the tail of the native heal animation.
@@ -58,7 +83,7 @@ struct Regen {
     // Apply this tick's rewards once. The caller pays the returned energy cost.
     float applyTalents(const Talents& talents,Phase prev,bool fullyCharged,float life,float cap,float energy){
         float cost=0;
-        auto on=[&](int n){return talents.has(5,n);};
+        auto on=[&](int n){return talents.has(5,n) && supportsTalent(n);};
         const bool released=releasedFrom(prev);
         if(released){
             if(on(0)) heal+=1;
@@ -67,12 +92,12 @@ struct Regen {
                 cost=.25f;heal+=3;
             }
             if(on(7) && life>=cap) gain+=.5;
-            if(on(9) && kind==Frost) shield+=cap*.05;
-            if(on(11) && kind==Radiant && fullyCharged) heal+=cap*.05;
+            if(on(9)) shield+=cap*.05;
+            if(on(11) && fullyCharged) heal+=cap*.05;
             if(on(12)) gain+=1;
         }
         if(on(14) && prev==Aura && phase==Release) heal+=cap*.05;
-        if(on(8) && kind==Fire) heal*=1.2;
+        if(on(8)) heal*=1.2;
         if(on(3)) heal*=1.1;
         // Multiplying by .3f rounds the threshold above 30 for a cap of 100.
         if(on(4) && 10.0*life<3.0*cap){

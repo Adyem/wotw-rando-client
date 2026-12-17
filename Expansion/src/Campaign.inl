@@ -1,5 +1,6 @@
     genesis::Generator generator;
     int sourceToken=0;
+    bool localSeedVerified=false;
     float sourceRequested=0;
     bool queueWorld(int slot){
         try{
@@ -15,7 +16,11 @@
                 std::filesystem::rename(temp,path);
             };
             write(".newgameseedsource","file:"+(folder/"world.wotwr").string());
-            write("source-request.txt",std::to_string(token));
+            const auto loaded=genesis::loadLocalSeed(folder/"world.wotwr");
+            if(loaded==genesis::SeedLoad::Failed)return false;
+            localSeedVerified=loaded==genesis::SeedLoad::Verified;
+            if(localSeedVerified)modloader::info("Genesis",std::format("Local seed contents verified for slot {}",slot));
+            else write("source-request.txt",std::to_string(token));
             sourceToken=token;sourceRequested=U::Time::get_unscaledTime();
             campaignHint="Loading the new seed...";
             return true;
@@ -50,12 +55,13 @@
         }
         if(sourceToken){
             int response=0;
-            std::ifstream(modloader::base_path()/"source-ready.txt")>>response;
+            if(localSeedVerified)response=sourceToken;
+            else std::ifstream(modloader::base_path()/"source-ready.txt")>>response;
             if(response!=sourceToken){
-                if(U::Time::get_unscaledTime()-sourceRequested<12)return;
+                if(U::Time::get_unscaledTime()-sourceRequested<45)return;
                 sourceToken=0;campaignHint="No seed confirmation. Try Start again.";return;
             }
-            sourceToken=0;
+            sourceToken=0;localSeedVerified=false;
             if(!setupUI || !il2cpp::unity::is_valid(setupUI) || !setupUI->fields.Active)return;
             auto* slot=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
             if(!slot || slot->fields.SaveSlotIndex!=campaignSlot || SaveSlotUI::get_HasSave(slot) ||
@@ -149,6 +155,10 @@
             }else if(generate){
                 if(step==0){
                     c.seed=review::secondSeed?67897:12345;
+                    if(review::fragmentCheck){
+                        static_assert(std::string_view(genesis::headers[9])=="fragment_overflow");
+                        c.header[9]=true;
+                    }
                     if(review::secondSeed){c.difficulty=2;c.talents=false;}
                 }
                 // In the combined client, try Start with conflicting settings
@@ -161,6 +171,14 @@
                     return buttons;
                 }();
                 static size_t conflictStep=0;
+                static size_t goalStep=0;
+                static const auto utilityKeys=[]{
+                    std::vector<unsigned> buttons{Up,Up,Accept,Next,Next};
+                    buttons.insert(buttons.end(),std::size(genesis::headers)-genesis::utilityHeader,Up);
+                    buttons.insert(buttons.end(),{Accept,0,Back,Down,Down});
+                    return buttons;
+                }();
+                constexpr unsigned setGoals[]={Up,Up,Accept,Down,Down,Down,Accept,Down,Accept,Down,Accept,Down,Down,Left,Left,0,Back,Down,Down};
                 const auto n=editQuests.size();
                 if(genesis::unified() && step==21 && conflictStep<2*n+3){
                     const auto action=conflictStep++;
@@ -186,6 +204,24 @@
                         k=0;
                     }else k=editQuests[action<n?action:action-n-2];
                     start+=action==n+1?1.2f:.14f;
+                }else if(review::utilityCheck && step==21 && goalStep<utilityKeys.size()){
+                    k=utilityKeys[goalStep++];
+                    if(!k){
+                        if(c.page!=3 || c.option!=genesis::utilityHeader || !genesis::talentShop(c) || *c.setupWarning()){
+                            review::finish("utility selection failed");return;
+                        }
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"UtilityHeader.png").wstring()));
+                    }
+                    start+=k?.18f:1.f;
+                }else if(review::goalCheck && step==21 && goalStep<std::size(setGoals)){
+                    k=setGoals[goalStep++];
+                    if(!k){
+                        if(c.page!=1 || !c.wisps || !c.trees || !c.quests || c.relicChance!=99){
+                            review::finish("goal selection failed");return;
+                        }
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Goals.png").wstring()));
+                    }
+                    start+=k?.18f:1.f;
                 }else{
                 if(step==20 && review::secondSeed){c.mapValues[0]=0;c.playValues[0]=65;}
                 if(step==14 || step==17)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(step==14?"Controls.png":"Map.png")).wstring()));

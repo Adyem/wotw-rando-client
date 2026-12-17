@@ -1,5 +1,6 @@
 #pragma once
 #include "Arsenal.h"
+#include "Regen.h"
 #include <array>
 namespace genesis {
 struct Forge {
@@ -7,6 +8,7 @@ struct Forge {
     bool randomized=false;
     unsigned owned=0;
     std::array<int,int(Weapon::Count)> equipped{};
+    Regen::Element recovery=Regen::Fire;
     static constexpr int weaponCount=int(Weapon::Count);
     static_assert(weaponCount==6);
     static constexpr unsigned bit(int w,int variant){
@@ -18,7 +20,7 @@ struct Forge {
         return w>=0 && w<weaponCount && (!variant || (owned & bit(w,variant)));
     }
     bool valid()const{
-        if(owned>>variantCount)return false;
+        if(owned>>variantCount || recovery<Regen::Fire || recovery>=Regen::Count)return false;
         for(int w=0;w<weaponCount;++w)if(!unlocked(w,equipped[w]))return false;
         return true;
     }

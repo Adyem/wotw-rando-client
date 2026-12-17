@@ -42,11 +42,41 @@ inline std::string shopRewardDescription(int index){
         if(!effect.empty())effect+=" ";
         effect+="Foes deal and take 25% more damage.";
     }else if(variant.element==Affinity::Radiant){
-        effect=w==int(Weapon::Hammer)?"Seal a foe. After 3s the next hit deals 2.5x damage and bursts.":
-            "Seal a foe. After 3s the next hit deals 4x damage.";
+        effect="Seal for 3s. Hammer breaks for 2.5x damage and a burst. Other weapons deal 4x.";
         effect+=" Early hits restart the timer.";
     }
     return std::format("{} for {}. {} Requires the base ability to equip.",variant.name,weapons[w][0].name,effect);
+}
+inline std::string currentShopDescription(const std::string& text){
+    if(text.find(". Seal a foe. After 3s the next hit deals ")==std::string::npos)return text;
+    for(int i=0;i<variantCount;++i){
+        int w=rewardWeapon(i);
+        const auto& variant=weapons[w][rewardVariant(i)];
+        if(variant.element!=Affinity::Radiant)continue;
+        auto legacy=std::format("{} for {}. Seal a foe. After 3s the next hit deals {} Early hits restart the timer. Requires the base ability to equip.",
+            variant.name,weapons[w][0].name,w==int(Weapon::Hammer)?"2.5x damage and bursts.":"4x damage.");
+        if(text==legacy)return shopRewardDescription(weaponStart+i);
+    }
+    return text;
+}
+// Existing worlds already contain these descriptions. Match the complete
+// text so unrelated offers and seed-defined artwork are left untouched.
+inline std::string_view shopRewardIcon(std::string_view description,std::string_view current){
+    if(current!="shard:0" || description.empty())return {};
+    static const auto descriptions=[]{
+        std::array<std::string,rewardCount> result;
+        for(int i=0;i<rewardCount;++i)result[i]=shopRewardDescription(i);
+        return result;
+    }();
+    const auto found=std::find(descriptions.begin(),descriptions.end(),description);
+    if(found==descriptions.end())return {};
+    const auto index=int(found-descriptions.begin());
+    if(index<pointCount)return "file:assets/icons/game/save.png";
+    if(index<weaponStart)return "file:assets/icons/game/shardslot.png";
+    // EquipmentType ids in weapon order. Use the same artwork as the wheel.
+    constexpr std::string_view icons[]={"spell:1002","spell:2012","spell:2017","spell:1000","spell:1001","spell:2010"};
+    static_assert(std::size(icons)==int(Weapon::Count));
+    return icons[rewardWeapon(index-weaponStart)];
 }
 inline bool rewardEnabled(const Campaign& c,int index){
     return index<weaponStart?c.talents:c.elements;
@@ -87,6 +117,104 @@ inline nlohmann::json clientPreferences(const Campaign& c){
     if(c.disableFilter)settings["Flags"]["SelectInLogicFilterByDefault"]=false;
     return settings;
 }
+inline std::string optionValue(const Campaign& c,size_t i){
+    auto kind=parameters[i].kind;
+    if(kind==Kind::Switch)return c.values[i]?"true":"false";
+    if(kind==Kind::Chance)return std::format("{:.2f}",c.values[i]/100.);
+    return std::to_string(c.values[i]);
+}
+// Goal headers are stored separately from the World tab's goal list.
+inline nlohmann::json effectiveGoals(const nlohmann::json& world){
+    using J=nlohmann::json;
+    auto goals=world.value("goals",J::array());
+    for(const auto& header:world.value("headers",J::array())){
+        if(header=="relics"){
+            if(std::any_of(goals.begin(),goals.end(),[](const auto& g){return g.contains("Relics") || g.contains("RelicChance");}))continue;
+            int count=0;
+            double chance=.6;
+            for(const auto& option:world.value("headerConfig",J::array())){
+                if(option.at("headerName")!="relics")continue;
+                auto value=option.at("configValue").get<std::string>();
+                if(option.at("configName")=="relic_count")count=std::stoi(value);
+                if(option.at("configName")=="relic_chance")chance=std::stod(value);
+            }
+            goals.push_back(count>0?J{{"Relics",std::min(count,11)}}:J{{"RelicChance",chance}});
+        }else{
+            const char* goal=header=="wisps"?"Wisps":header=="trees"?"Trees":header=="quests"?"Quests":nullptr;
+            if(goal && std::find(goals.begin(),goals.end(),goal)==goals.end())goals.push_back(goal);
+        }
+    }
+    return goals;
+}
+inline std::vector<std::string> goalLines(const nlohmann::json& goals){
+    std::vector<std::string> lines;
+    for(const auto& goal:goals){
+        std::string name="Unknown";
+        if(goal.is_string())name=goal.get<std::string>();
+        else if(goal.contains("Relics") && goal["Relics"].is_number_integer()){
+            int count=goal["Relics"].get<int>();
+            name=std::format("{} relic{}",count,count==1?"":"s");
+        }else if(goal.contains("RelicChance") && goal["RelicChance"].is_number())
+            name=std::format("Relics: {:.0f}% per area",100*goal["RelicChance"].get<double>());
+        if(lines.empty() || lines.back().size()+2+name.size()>22)lines.push_back(name);
+        else lines.back()+=", "+name;
+    }
+    if(lines.empty())lines.emplace_back("None");
+    return lines;
+}
+// Compare the generator's actual settings with the requested world. The
+// generator serializes sets in arbitrary order, including tricks and goals.
+inline constexpr int utilityHeader=46;
+static_assert(std::string_view(headers[utilityHeader])=="util_twillen");
+inline bool talentShop(const Campaign& c){return c.talents && c.header[utilityHeader];}
+inline std::string utilityRules(){
+    // Reserve the same six offers before the generator solves progression.
+    // Fixed placements consume the corresponding items from the pool.
+    constexpr int slots[]={22,40,26,1,5},prices[]={100,200,300,300,400};
+    std::string rules="Flags: Utility Twillen\n";
+    for(int i=0;i<5;++i){
+        rules+=std::format("2|{}|8|9|{}|int|1\n2|{}|6|Talent Point\n3|1|8|2|{}|int|{}\n",
+            slots[i],rewardState(i),slots[i],100+slots[i],prices[i]);
+    }
+    return rules+"2|19|2|23\n3|1|8|2|119|int|375\n3|1|17|0|2|19|shard:23\n";
+}
+inline bool inlineUtility(const nlohmann::json& world){
+    if(!world.contains("inlineHeaders"))return false;
+    for(const auto& item:world.at("inlineHeaders"))
+        if(item.at("content").get_ref<const std::string&>().ends_with(utilityRules()))return true;
+    return false;
+}
+inline void verifyGeneratedWorld(const Campaign& c,const nlohmann::json& config){
+    using J=nlohmann::json;
+    const auto& worlds=config.at("worldSettings");
+    if(!worlds.is_array() || worlds.size()!=1 || config.at("online")!=false ||
+       config.at("seed")!=c.seedValue() || config.at("disableLogicFilter")!=c.disableFilter)
+        throw std::runtime_error("Generated seed or session options differ from selection");
+    const auto& world=worlds.at(0);
+    if(world.at("spawn")!=c.spawnName() || world.at("difficulty")!=logicNames[c.logic] ||
+       world.at("randomizeDoors")!=c.doors || world.at("hard")!=(c.difficulty==2))
+        throw std::runtime_error("Generated spawn, difficulty or doors differ from selection");
+    auto check=[&](const char* key,const J& expected){
+        const auto& actual=world.at(key);
+        if(!actual.is_array() || !std::is_permutation(actual.begin(),actual.end(),expected.begin(),expected.end()))
+            throw std::runtime_error(std::format("Generated {} differ from selection",key));
+    };
+    J goals=J::array(),moves=J::array(),enabled=J::array(),options=J::array();
+    if(c.trees)goals.push_back("Trees");
+    if(c.wisps)goals.push_back("Wisps");
+    if(c.quests)goals.push_back("Quests");
+    if(c.relics)goals.push_back(J{{"Relics",c.relics}});
+    if(c.relicChance)goals.push_back(J{{"RelicChance",c.relicChance/100.}});
+    for(size_t i=0;i<c.trick.size();++i)if(c.trick[i])moves.push_back(tricks[i]);
+    if(inlineUtility(world)!=talentShop(c))throw std::runtime_error("Utility Twillen settings differ from selection");
+    for(size_t i=0;i<c.header.size();++i)if(c.header[i] && !(i==utilityHeader && c.talents))enabled.push_back(headers[i]);
+    for(size_t i=0;i<c.values.size();++i){
+        auto p=parameters[i];
+        if(c.header[p.header] && c.values[i]!=p.initial)
+            options.push_back(J{{"headerName",headers[p.header]},{"configName",p.key},{"configValue",optionValue(c,i)}});
+    }
+    check("goals",goals);check("tricks",moves);check("headers",enabled);check("headerConfig",options);
+}
 inline std::vector<std::string> arguments(const Campaign& c){
     std::vector<std::string> args={"seed","--json","--tostdout","--seed="+c.seedValue(),
         "--difficulty",logicNames[c.logic],"--hard",c.difficulty==2?"true":"false",
@@ -97,16 +225,14 @@ inline std::vector<std::string> arguments(const Campaign& c){
     for(int i=0;i<int(c.values.size());i++){
         auto p=parameters[i];
         if(!c.header[p.header] || c.values[i]==p.initial)continue;
-        std::string value=p.kind==Kind::Switch?(c.values[i]?"true":"false"):p.kind==Kind::Chance?
-            std::format("{:.2f}",c.values[i]/100.):std::to_string(c.values[i]);
-        pair("--config",std::format("{}.{}={}",headers[p.header],p.key,value));
+        pair("--config",std::format("{}.{}={}",headers[p.header],p.key,optionValue(c,i)));
     }
     if(c.wisps)pair("--goals","wisps");
     if(c.trees)pair("--goals","trees");
     if(c.quests)pair("--goals","quests");
     if(c.relics)pair("--goals",std::format("relics:{}",c.relics));
     for(size_t i=0;i<c.trick.size();i++)if(c.trick[i])pair("--tricks",tricks[i]);
-    for(size_t i=0;i<c.header.size();i++)if(c.header[i])pair("--headers",headers[i]);
+    for(size_t i=0;i<c.header.size();i++)if(c.header[i] && !(i==utilityHeader && c.talents))pair("--headers",headers[i]);
     // Remove shard capabilities before reachability is calculated. Let the
     // generator place each named reward, including shops and map icons.
     std::string rules;
@@ -122,6 +248,7 @@ inline std::vector<std::string> arguments(const Campaign& c){
         rule("!!name "+item+" "+rewardName(i));
         rule("!!mapicon "+item+" BonusItem");
     }
+    if(talentShop(c))rules+=utilityRules();
     if(!rules.empty())pair("--inline",rules);
     return args;
 }
@@ -132,6 +259,8 @@ struct SeedResult{
 inline SeedResult adaptSeed(const Campaign& c,const std::string& raw){
     if(!raw.starts_with("Flags:") || raw.find("// Config: ")==std::string::npos)
         throw std::runtime_error("Unrecognized seed format");
+    const auto begin=raw.rfind("// Config: ")+11;
+    verifyGeneratedWorld(c,nlohmann::json::parse(raw.substr(begin,raw.find('\n',begin)-begin)));
     SeedResult result;
     result.text=raw;
     std::istringstream input(raw);

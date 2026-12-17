@@ -6,7 +6,8 @@
     // A hit can break a hammer seal while tick_fields is iterating the vector.
     // Emit secondary bursts after the current pass so no iterator is invalidated.
     std::vector<std::pair<app::Vector3,const void*>> sealBursts;
-    std::unordered_map<int,float> fieldDamage;
+    struct FieldHit {float until; Weapon source;};
+    std::unordered_map<int,FieldHit> fieldDamage;
     bool hammerTempo=false,hammerPlaced=false;
     float sentryIce=0,spikeTime=-1;
     struct Flight {genesis::ArrowRule rule;float expires;};
@@ -42,6 +43,7 @@
     float refreshTargets=0;
     void clear_fields(){
         projectiles.clear();
+        spikeRelease={};
         fieldTargets.clear();refreshTargets=0;fieldDamage.clear();
         fields.clear();sealBursts.clear();arrows.clear();slows.clear();sentryIce=0;spikeTime=-1;
     }
@@ -113,6 +115,17 @@
         auto [it,inserted]=arrows.try_emplace(hit->fields.ID,Flight{{},U::Time::get_time()+5.f});
         return &it->second.rule;
     }
+    // Enemy triggers can spawn the impact before ResolveDamage and outside OnCollisionEnter.
+    IL2CPP_INTERCEPT(void,BowArrow,OnTriggerEnterByRaycast,app::BowArrow* self,app::Collider* col,app::Vector3 n,app::Vector3 point){
+        auto* hit=self->fields.m_damage;
+        auto flight=projectiles.resolve(arsenal,Weapon::Arc,hit?hit->fields.ID:0,enabled && hit);
+        next::BowArrow::OnTriggerEnterByRaycast(self,col,n,point);
+    }
+    IL2CPP_INTERCEPT(void,BowArrow,Disperse,app::BowArrow* self,app::Vector3 point){
+        auto* hit=self->fields.m_damage;
+        auto flight=projectiles.resolve(arsenal,Weapon::Arc,hit?hit->fields.ID:0,enabled && hit);
+        next::BowArrow::Disperse(self,point);
+    }
     IL2CPP_INTERCEPT(void,BowArrow,OnCollisionEnter_2,app::BowArrow* self,app::Collider* col,app::Vector3 n,app::Vector3 point){
         auto* old=collidingArrow;collidingArrow=self;
         auto* hit=self->fields.m_damage;
@@ -154,12 +167,12 @@
         }
         auto* damage=types::Damage::create();
         auto type=f.kind==Affinity::Wind?app::DamageType__Enum::Sword:app::DamageType__Enum::Hammer;
-        Damage::ctor(damage,f.power*float(effects.multiplier(enemy))*talents.skulls.outgoing(false),{f.dx*.06f,f.dy*.06f},{f.x,f.y,f.z},type,
+        Damage::ctor(damage,f.power*float(effects.markFactor(enemy))*talents.skulls.outgoing(false),{f.dx*.06f,f.dy*.06f},{f.x,f.y,f.z},type,
             app::AbilityType__Enum::None,il2cpp::unity::get_game_object(p),Damage::GetNewDamageID(),
             SeinCharacter::get_DamageOwner(p),app::SpiritShardType__Enum::None,true,app::DamageWeight__Enum::Light,0.f,false);
         damage->fields.DamageLayerMask=app::DamageLayerMask__Enum::Enemy;
         if(f.kind==Affinity::Radiant || f.kind==Affinity::Storm)Damage::SetStunDuration(damage,.4f);
-        fieldDamage[damage->fields.ID]=U::Time::get_time()+3.f;
+        fieldDamage[damage->fields.ID]={U::Time::get_time()+3.f,f.source};
         Damage::DealToComponents_3(damage,reinterpret_cast<app::IDamageReciever*>(receiver));
         if(review::running)review::note(std::format("field-contact,{},{}",int(f.kind),f.power));
     }
@@ -167,7 +180,7 @@
         using namespace app::classes;
         if(dt<=0)return;
         float now=U::Time::get_time();
-        std::erase_if(fieldDamage,[now](auto& it){return it.second<=now;});
+        std::erase_if(fieldDamage,[now](auto& it){return it.second.until<=now;});
         std::erase_if(arrows,[now](auto& it){return it.second.expires<=now;});
         projectiles.expire(now);
         sentryIce=std::max(0.f,sentryIce-dt);

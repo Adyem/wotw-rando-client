@@ -23,7 +23,28 @@ using namespace genesis;
 
 int main(int argc, char** argv) {
     if(argc==2 && std::string(argv[1])=="--menu-catalog"){
+        CHECK(shopRewardIcon("Talent Point","shard:0").empty());
+        const std::string oldHammer="Radiant Hammer for Spirit Smash. Seal a foe. After 3s the next hit deals 2.5x damage and bursts. Early hits restart the timer. Requires the base ability to equip.";
+        CHECK(currentShopDescription(oldHammer)==shopRewardDescription(42));
+        CHECK(currentShopDescription(oldHammer+" custom")==oldHammer+" custom");
+        for(int i=0;i<rewardCount;++i){
+            const auto description=shopRewardDescription(i);
+            const auto icon=shopRewardIcon(description,"shard:0");
+            CHECK(shopRewardIcon(description,"shard:39").empty());
+            CHECK(shopRewardIcon(description+" custom","shard:0").empty());
+            if(i<pointCount)CHECK(icon=="file:assets/icons/game/save.png");
+            else if(i<weaponStart)CHECK(icon=="file:assets/icons/game/shardslot.png");
+            else{
+                constexpr int equipment[]={1002,2012,2017,1000,1001,2010};
+                CHECK(icon==std::format("spell:{}",equipment[rewardWeapon(i-weaponStart)]));
+            }
+        }
         Json catalog={{"presets",presets},{"logic",logicNames},{"tricks",tricks},{"headers",headers}};
+        std::set<std::string> labels;
+        for(const auto& info:headerInfo){
+            CHECK(labels.insert(info.label).second && *info.label && *info.hint);
+            CHECK(std::string_view(info.label).size()<=32 && std::string_view(info.hint).size()<=96);
+        }
         for(int page:{2,3}){
             Campaign menu;
             menu.shuffle=true;menu.page=page;
@@ -33,7 +54,9 @@ int main(int argc, char** argv) {
                 const auto flag=page==2?"--tricks":"--headers";
                 const auto name=page==2?tricks[option]:headers[option];
                 auto it=std::find(args.begin(),args.end(),flag);
-                CHECK(it!=args.end() && it+1!=args.end() && it[1]==name);
+                if(page==3 && option==utilityHeader){
+                    CHECK(it==args.end() && args.back().ends_with(utilityRules()));
+                }else CHECK(it!=args.end() && it+1!=args.end() && it[1]==name);
                 menu.configure(-1);
                 CHECK(arguments(menu)==arguments(Campaign{}));
             }
@@ -45,6 +68,7 @@ int main(int argc, char** argv) {
             int i=menu.parameterIndex(row);
             CHECK(i>=0);
             const auto& p=parameters[i];
+            CHECK(*p.label && std::string_view(p.label).size()<=32);
             std::string key=std::string(headers[p.header])+"."+p.key;
             CHECK(!catalog["parameters"].contains(key));
             menu.configure(1);
@@ -346,13 +370,20 @@ int main(int argc, char** argv) {
             extraSeed=std::stoul(digits);
             std::cout<<"Timed seed "<<extraSeed<<std::endl;
         }
-        for(int i=0;i<(batch?28:20);i++){
+        for(int i=0;i<34;i++){
+            if(!batch && i>=20 && i<28)continue;
             if(i>=3){
                 c=Campaign{};c.shuffle=true;c.seed=12345;
                 c.talents=i!=3 && i!=4;
                 c.elements=i!=3 && i!=5;
                 if(i==6){c.logic=2;c.header[12]=true;c.header[14]=true;}
                 if(i==7){c.logic=3;c.header[10]=true;CHECK(c.applyPreset(0));CHECK(c.values[8]==4 && c.values[9]==2);}
+            }
+            if(i==6 || i==7){
+                c.page=1;
+                for(int row:{3,4,5}){c.option=row;c.configure(1);}
+                c.option=i==6?6:7;
+                for(int j=0;j<(i==6?6:75);++j)c.configure(1);
             }
             if(i>=8 && i<14){CHECK(c.applyPreset(i-8));}
             if(i==14){CHECK(c.applyPreset(2));c.selectSpawn("MarshSpawn.OpherBarrier");}
@@ -363,7 +394,22 @@ int main(int argc, char** argv) {
             }
             if(i==2){c.difficulty=2;c.seed=56789;c.logic=1;c.wisps=true;c.trees=true;c.trick[0]=true;c.trick[1]=true;c.doors=true;c.header[1]=true;c.values[0]=0;c.disableFilter=true;}
             if(i>=17 && i<20)c.textSeed=i==19?"-00 Nibel":"00 Nibel";
-            if(i>=20){
+            if(i==33){
+                c.header[9]=true;
+            }else if(i>=31){
+                c.header[30]=c.header[34]=c.header[43]=c.header[48]=true;
+                c.page=5;c.option=i==31?1:0;c.configure(-1);
+                CHECK(!*c.setupWarning());
+            }else if(i>=28){
+                c.header[utilityHeader]=true;
+                c.talents=i!=30;c.elements=i!=29;
+                if(i==29){
+                    c.seed=67897;CHECK(c.applyPreset(2));
+                    CHECK(*c.setupWarning());
+                    c.values[4]=0; // Keep Opher's keystones. Twillen's ore slot holds Water Breath.
+                }
+                CHECK(!*c.setupWarning());
+            }else if(i>=20){
                 const int features=(i-20)/2;
                 c.seed=extraSeed;c.talents=features&1;c.elements=features&2;
                 c.difficulty=int(extraSeed%3);
@@ -392,12 +438,81 @@ int main(int argc, char** argv) {
             CHECK(config.at("seed")==c.seedValue());
             auto world=config.at("worldSettings").at(0);
             CHECK(world.at("spawn")==c.spawnName() && world.at("difficulty")==logicNames[c.logic]);
+            if(i==6 || i==7){
+                const auto lines=goalLines(world.at("goals"));
+                CHECK(lines.size()>=2);
+                std::string text;
+                for(auto& line:lines){CHECK(line.size()<=22);text+=line;}
+                for(auto name:{"Trees","Wisps","Quests",i==6?"6 relics":"Relics: 75% per area"})
+                    CHECK(text.find(name)!=std::string::npos);
+            }
+            if(i==2){
+                auto rejects=[&](Json changed){
+                    try{verifyGeneratedWorld(c,changed);}catch(const std::runtime_error&){return true;}
+                    return false;
+                };
+                for(auto key:{"goals","headers","tricks","headerConfig"}){
+                    auto altered=config;
+                    altered["worldSettings"][0][key]=Json::array();
+                    CHECK(rejects(altered));
+                }
+                for(auto key:{"hard","randomizeDoors","spawn","difficulty"}){
+                    auto altered=config;
+                    altered["worldSettings"][0][key]=false;
+                    CHECK(rejects(altered));
+                }
+                auto altered=config;altered["seed"]="another world";CHECK(rejects(altered));
+                altered=config;altered["disableLogicFilter"]=false;CHECK(rejects(altered));
+            }
             if(i==9)CHECK(world.at("tricks").size()==31);
             if(i==10 || i==14)CHECK(c.logic==1 && c.header[1] && c.header[14]);
             if(i==11)CHECK(c.logic==0 && c.header[39] && c.header[22]);
             if(i==12)CHECK(c.header[1] && c.header[19]);
             if(i==13)CHECK(c.spawn==1 && c.header[0]);
             auto result=adaptSeed(c,raw);
+            if(i==33){
+                for(const auto* placement:{"3|0|8|4|150|bool|true","9593|61304|1|0","21786|64677|8|9|64|int|1",
+                    "21786|22068|8|9|51|int|1","21786|25761|1|0","23987|62973|1|1","24922|46311|1|0"})
+                    CHECK(result.text.find(std::format("\n{}\n",placement))!=std::string::npos);
+                Talents utility;utility.enabled=true;
+                utility.pickups={mapShards[14],mapShards[1]};
+                CHECK(utility.toggle(13,0) && utility.toggle(13,4) && !utility.unspent());
+                utility.shrines.insert("seed-0");
+                CHECK(utility.nextBuild() && !utility.has(13,4));
+                CHECK(utility.nextBuild() && utility.has(13,4));
+                CHECK(utility.toggle(13,4) && !utility.has(13,4) && utility.unspent()==1);
+            }else if(i>=31){
+                auto goals=effectiveGoals(world);
+                CHECK(goals.size()==4);
+                auto rendered=goalLines(goals);
+                std::string summary;
+                for(const auto& line:rendered){CHECK(line.size()<=22);summary+=line;}
+                for(auto name:{"Trees","Wisps","Quests"})CHECK(summary.find(name)!=std::string::npos);
+                CHECK(summary.find(i==31?"11 relics":"59% per area")!=std::string::npos);
+                auto duplicate=world;
+                duplicate["goals"]=Json::array({"Trees","Wisps","Quests"});
+                CHECK(effectiveGoals(duplicate).size()==4);
+                c.configure(1);
+                CHECK(c.values[c.parameterIndex(c.option)]==parameters[c.parameterIndex(c.option)].initial);
+                c.configure(-1);
+                c.relics=1;CHECK(*c.setupWarning());
+                c.relics=0;c.relicChance=1;CHECK(*c.setupWarning());
+                c.relicChance=0;
+            }else if(i>=28){
+                CHECK(inlineUtility(world)==c.talents);
+                CHECK(raw.find("\n2|19|2|23\n")!=std::string::npos);
+                CHECK(raw.find("\n2|19|8|2|19|bool|false")==std::string::npos);
+                CHECK(raw.find("\n2|19|6|Black Market Ore")==std::string::npos);
+                CHECK(raw.find("\n3|1|8|2|119|int|375\n")!=std::string::npos);
+                CHECK((raw.find("\n2|22|3|39\n")!=std::string::npos)==!c.talents);
+                if(c.talents){
+                    for(int n=0;n<5;++n){
+                        constexpr int slots[]={22,40,26,1,5};
+                        const auto grant=std::format("\n2|{}|8|9|{}|int|1\n",slots[n],rewardState(n));
+                        CHECK(raw.find(grant)!=std::string::npos);
+                    }
+                }
+            }
             // Removing just the new normal shop descriptions must recover
             // the generator output byte for byte, including hidden slots.
             auto original=result.text;
@@ -436,7 +551,7 @@ int main(int argc, char** argv) {
             CHECK(original==raw);
             CHECK(adaptSeed(c,result.text).text==result.text);
             CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?variantCount:0)));
-            if(i>=20){
+            if(i>=20 && i<28){
                 // Play through the generated flags in both directions. Reload
                 // after every pickup so that partial inventories are covered.
                 auto items=Json::parse(std::ifstream(job.directory/"rewards.json"));
@@ -717,6 +832,28 @@ int main(int argc, char** argv) {
     setup.digit=8;setup.adjust(1);CHECK(setup.seed==900000001);
     Forge forge;
     CHECK(forge.valid() && Forge::lesson(8)==0 && Forge::lesson(7)==450);
+    for(int col=0;col<Regen::Count;++col){
+        Forge gear,loaded;
+        gear.recovery=Regen::fromColumn(col);
+        CHECK(Regen{gear.recovery}.column()==col);
+        const Regen spell{gear.recovery};
+        for(int node=0;node<15;++node){
+            const bool compatible=node==8?spell.kind==Regen::Fire:
+                node==9?spell.kind==Regen::Frost:node==10?spell.kind==Regen::Lightning:
+                node==11?spell.kind==Regen::Radiant:
+                (node!=5 && node!=14) || spell.kind!=Regen::Radiant;
+            CHECK(spell.supportsTalent(node)==compatible);
+        }
+        Talents t;SeedValue seed;
+        auto data=encodeProgress(t,gear,seed);
+        CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==gear.recovery);
+        data.erase("regenerate");
+        CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Fire);
+        for(auto bad:{Json(-1),Json(int(Regen::Count)),Json(1.5),Json("Fire")}){
+            data["regenerate"]=bad;
+            CHECK(!decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Fire);
+        }
+    }
     for(int w=0;w<Forge::weaponCount;w++){
         CHECK(forge.quote(w,0,false,0,0,false)==Forge::NeedsWeapon);
         CHECK(forge.quote(w,0,true,0,0,false)==Forge::Equip);
@@ -881,7 +1018,16 @@ int main(int argc, char** argv) {
             CHECK(!tip.empty() && tip.find("element")==std::string::npos && tip.find("marked")==std::string::npos);
             CHECK(tip.find('\n')==tip.rfind('\n'));
         }
-        CHECK(replacements==46);
+        CHECK(replacements==47);
+        CHECK(std::string(node(6,7,false).tip).find("Storm")==std::string::npos);
+        t.selected[6]=1u<<7;
+        for(float vertical:{-1.f,0.f,1.f}){
+            auto reward=t.launchReward(vertical,true,true);
+            CHECK(reward.energy==(vertical<=0?.1f:0.f) && !reward.tempo);
+            CHECK(!t.launchReward(vertical,false).energy && t.launchReward(vertical,true).tempo==.6f);
+        }
+        t.selected[6]|=1u<<2;
+        CHECK(t.launchReward(1,false,true).energy==.1f && t.launchReward(0,false,true).energy==.1f);
         Contact opening;opening.baseOnly=true;opening.gap=1;opening.range=4;
         Contact repeat=opening;repeat.gap=.999f;repeat.range=4.01f;repeat.air=true;
         for(int tree=0;tree<5;++tree){
@@ -909,7 +1055,7 @@ int main(int argc, char** argv) {
         CHECK(a.power==1.08f && a.energy==.1f && a.stun==0);
         CHECK(b.power==1.12f && std::abs(b.energy-.16f)<.00001f && b.stun==.16f);
         CHECK(t.weaponHit(5,{},false,false).power==1);
-        std::cout<<"46 talent replacements for worlds without elemental weapons passed.\n";
+        std::cout<<"47 talent replacements for worlds without elemental weapons passed.\n";
     }
     TreeSelector selector;
     CHECK(selector.move(0,-1)==12 && selector.move(12,1)==0);
@@ -1167,6 +1313,17 @@ int main(int argc, char** argv) {
         glow.applyTalents(t,Regen::Aura,false,50,100,1);
         CHECK(near(glow.heal,5));
         CHECK(!cast(16384,Regen::Radiant,.7).first.heal);
+        for(int col=0;col<Regen::Count;++col){
+            const auto mode=Regen::fromColumn(col);
+            auto spell=cast(16384,mode,1).first;
+            CHECK((spell.phase==Regen::Aura)==spell.supportsTalent(5));
+            const auto before=spell.phase;
+            spell.heal=0;
+            spell.advance(5,false,100);
+            const auto baseHeal=spell.heal;
+            spell.applyTalents(t,before,false,50,100,1);
+            CHECK(near(spell.heal-baseHeal,spell.supportsTalent(14)?5:0));
+        }
         t.selected[5]=2|32;
         CHECK(near(t.regenGuard(false),.04) && near(t.regenGuard(true),.19));
         t.selected[6]=2|16|64|256|4096;t.upgrades=1u<<6;
@@ -1229,7 +1386,7 @@ int main(int argc, char** argv) {
     CHECK(!castCheck.releasedFrom(Regen::Casting));
     Effects<int> linger;
     linger.hit(7,Weapon::Edge,Ember,true);
-    linger.advance(4.5,false);CHECK(linger.multiplier(7)>1);
+    linger.advance(4.5,false);CHECK(linger.markFactor(7)>1);
     linger.advance(.51,false);CHECK(linger.empty());
     points.enabled=false;
     CHECK(points.contact(0,{},true).power==1);
@@ -1248,7 +1405,17 @@ int main(int argc, char** argv) {
     CHECK(Field::make(Weapon::Spike,Frost,0,0,0).radius>Field::make(Weapon::Arc,Frost,0,0,0).radius);
     auto gust=Field::make(Weapon::Edge,Wind,0,0,0,-1,0);
     CHECK(!gust.advance(.2f) && gust.x<-4 && gust.advance(.2f) && gust.x<-9);
-    for(auto caster:{Weapon::Hammer,Weapon::Edge,Weapon::Arc}){
+    for(auto weapon:{Weapon::Arc,Weapon::Edge})for(bool linger:{false,true}){
+        const float reach=weapon==Weapon::Arc?(linger?9.2f:7.36f):(linger?11.5f:9.2f);
+        auto wave=Field::make(weapon,Wind,3,7,0,3,-4,linger);
+        // The last tick can overshoot the lifetime. Movement must stop at maximum range.
+        while(!wave.spent && wave.age<1.f)wave.advance(.017f);
+        CHECK(wave.spent && std::abs(wave.x-3-.6f*reach)<.0001f && std::abs(wave.y-7+.8f*reach)<.0001f);
+        const float end=wave.x;
+        wave.advance(.13f);
+        CHECK(wave.expired() && end==wave.x);
+    }
+    for(auto caster:{Weapon::Hammer,Weapon::Edge,Weapon::Arc,Weapon::Burst}){
         for(int w=0;w<int(Weapon::Count);++w)for(int slot=0;slot<=variants(w);++slot){
             Effects<int> mixed;
             mixed.hit(1,caster,Radiant);
@@ -1261,9 +1428,9 @@ int main(int argc, char** argv) {
             mixed.advance(2.97,false);
             CHECK(!mixed.ready(1));
             mixed.advance(.01,false);
-            CHECK(mixed.ready(1) && mixed.hammerBurst(1)==(caster==Weapon::Hammer));
-            CHECK(mixed.sealFactor(1)==(caster==Weapon::Hammer?2.5:4.));
-            mixed.hit(1,Weapon::Edge,Original);
+            CHECK(mixed.ready(1));
+            CHECK(mixed.sealFactor(1,Weapon(w))==(Weapon(w)==Weapon::Hammer?2.5:4.));
+            mixed.hit(1,Weapon(w),element);
             CHECK(!mixed.sealed(1) && mixed.ready(2));
         }
     }
@@ -1272,9 +1439,9 @@ int main(int argc, char** argv) {
     coexist.advance(1,false);
     coexist.hit(1,Weapon::Edge,Ember);
     coexist.advance(3,false);
-    CHECK(coexist.hammerBurst(1) && coexist.multiplier(1)==3.125 && coexist.multiplier(1,true)==1.25);
+    CHECK(coexist.sealFactor(1,Weapon::Hammer)*coexist.markFactor(1)==3.125 && coexist.markFactor(1)==1.25);
     coexist.hit(1,Weapon::Spike,Umbral);
-    CHECK(!coexist.sealed(1) && coexist.multiplier(1)==.75);
+    CHECK(!coexist.sealed(1) && coexist.markFactor(1)==.75);
     coexist.hit(1,Weapon::Edge,Radiant);
     coexist.advance(2.9,false);
     coexist.debuff(1,Ember);
@@ -1283,21 +1450,21 @@ int main(int argc, char** argv) {
     coexist.forget(1);CHECK(coexist.empty());
     Effects<int> hammer;
     hammer.hit(1,Weapon::Hammer,Radiant);hammer.advance(2,false);hammer.hit(1,Weapon::Edge,Original);
-    hammer.advance(2,false);CHECK(!hammer.ready(1));hammer.advance(1,false);CHECK(hammer.multiplier(1)==2.5);
+    hammer.advance(2,false);CHECK(!hammer.ready(1));hammer.advance(1,false);CHECK(hammer.sealFactor(1,Weapon::Edge)==4);
     hammer.hit(1,Weapon::Edge,Original);CHECK(hammer.empty());
-    for(auto weapon:{Weapon::Hammer,Weapon::Edge,Weapon::Arc}){
+    for(auto weapon:{Weapon::Hammer,Weapon::Edge,Weapon::Arc,Weapon::Burst}){
         Effects<int> marks;
         marks.hit(7,weapon,Radiant,true);
         marks.advance(2.6,false);
         CHECK(!marks.resolveSeal(7));
         marks.advance(2.6,false);
-        CHECK(!marks.ready(7) && !marks.hammerBurst(7));
+        CHECK(!marks.ready(7) && marks.sealFactor(7,Weapon::Hammer)==1);
         marks.advance(.05,false);
-        CHECK(marks.ready(7) && marks.hammerBurst(7)==(weapon==Weapon::Hammer));
+        CHECK(marks.ready(7) && marks.sealFactor(7,Weapon::Hammer)==2.5);
         CHECK(marks.resolveSeal(7) && !marks.resolveSeal(7) && marks.empty());
         marks.hit(7,weapon,Ember,true);
         marks.advance(4.5,false);
-        CHECK(!marks.resolveSeal(7) && marks.remaining(7)>.49 && marks.multiplier(7)==1.25);
+        CHECK(!marks.resolveSeal(7) && marks.remaining(7)>.49 && marks.markFactor(7)==1.25);
         marks.advance(.5,false);
         CHECK(marks.remaining(7)==0 && marks.empty());
     }
@@ -1363,8 +1530,8 @@ int main(int argc, char** argv) {
             if(a==Ember && weapon==Weapon::Sentry){
                 CHECK(target.empty());target.hit(4,weapon,a);
             }
-            if(a==Ember) CHECK(target.multiplier(4,true)==1.25);
-            if(a==Umbral) CHECK(target.multiplier(4)==.75);
+            if(a==Ember) CHECK(target.markFactor(4)==1.25);
+            if(a==Umbral) CHECK(target.markFactor(4)==.75);
             if(weapon!=Weapon::Burst){
                 Effects<int> extended;
                 extended.hit(4,weapon,a,true);
@@ -1396,7 +1563,7 @@ int main(int argc, char** argv) {
                 }
             }
             if(a==Frost)CHECK(target.empty());
-            if(a==Radiant){target.advance(3,false);CHECK(target.multiplier(4)==(weapon==Weapon::Hammer?2.5:4.));}
+            if(a==Radiant){target.advance(3,false);CHECK(target.sealFactor(4,weapon)==(weapon==Weapon::Hammer?2.5:4.));}
             if(a==Storm){
                 gear.landed(weapon);
                 CHECK((gear.damage(weapon)>1)==(weapon==Weapon::Edge));
@@ -1444,26 +1611,26 @@ int main(int argc, char** argv) {
     e.landed(1,first,true);
     e.landed(2,first,true);
     e.advance(2.9,false);
-    CHECK(e.multiplier(1)==1);
+    CHECK(e.markFactor(1)*e.sealFactor(1,Weapon::Edge)==1);
     e.landed(1, first, false);
     e.advance(10,true);
-    CHECK(e.multiplier(2)==1);
+    CHECK(e.markFactor(2)*e.sealFactor(2,Weapon::Edge)==1);
     e.advance(.11,false);
-    CHECK(e.multiplier(2)*10==40 && e.multiplier(1)==1);
+    CHECK(e.markFactor(2)*e.sealFactor(2,Weapon::Edge)*10==40 && e.markFactor(1)*e.sealFactor(1,Weapon::Edge)==1);
     e.landed(2,first,true);
-    CHECK(e.multiplier(2)==1);
+    CHECK(e.markFactor(2)*e.sealFactor(2,Weapon::Edge)==1);
     e.advance(3,false);
-    CHECK(e.multiplier(2)==1 && e.multiplier(1)==4);
+    CHECK(e.markFactor(2)*e.sealFactor(2,Weapon::Edge)==1 && e.markFactor(1)*e.sealFactor(1,Weapon::Edge)==4);
     e.forget(1);
-    CHECK(e.multiplier(1)==1);
+    CHECK(e.markFactor(1)*e.sealFactor(1,Weapon::Edge)==1);
     e.landed(1,active,true);
     e.advance(3,false);
-    CHECK(e.multiplier(1)==1);
+    CHECK(e.markFactor(1)*e.sealFactor(1,Weapon::Edge)==1);
     e.clear();
     Effects<int> exact;
     exact.landed(3,first,true);
     exact.advance(3,false);
-    CHECK(exact.multiplier(3)==4 && exact.multiplier(3,true)==1);
+    CHECK(exact.markFactor(3)*exact.sealFactor(3,Weapon::Edge)==4 && exact.markFactor(3)==1);
     int visible=0;
     exact.visit([&](int id,const std::string& kind,double age,bool ready){
         if(id==3 && kind=="radiant" && ready && age==3) ++visible;
@@ -1472,12 +1639,12 @@ int main(int argc, char** argv) {
     exact.landed(3,first,true);
     CHECK(exact.empty());
     exact.clear();
-    CHECK(exact.multiplier(3)==1);
+    CHECK(exact.markFactor(3)*exact.sealFactor(3,Weapon::Edge)==1);
     for (auto kind : {"ember","umbral"}) {
         first.affinity=kind;
         e.landed(1,first,true);
         const double factor = first.affinity=="ember" ? 1.25 : .75;
-        CHECK(e.multiplier(1)==factor && e.multiplier(1,true)==factor);
+        CHECK(e.markFactor(1)*e.sealFactor(1,Weapon::Edge)==factor && e.markFactor(1)==factor);
         e.advance(3.9,false);
         e.advance(8,true);
         CHECK(!e.empty());
@@ -1486,7 +1653,7 @@ int main(int argc, char** argv) {
         CHECK(!e.empty());
         e.advance(3.89,false);
         CHECK(e.empty());
-        CHECK(e.multiplier(1)==1);
+        CHECK(e.markFactor(1)*e.sealFactor(1,Weapon::Edge)==1);
     }
     CHECK(Regen::presetLife(90)==22.5f && Regen::presetEnergy(9)==9);
     CHECK(Regen::presetLife(1)==1 && Regen::presetEnergy(3)==3);

@@ -41,6 +41,8 @@
                 }
             }else label(57,106,"Exploration    /    1 point per 3 unique ore finds",cyan);
             auto selected=genesis::node(talentTree,talentNode,forge.enabled);
+            if(talentTree==13 && talentNode==4 && fragment_overflow_enabled())
+                selected.tip="At full energy, hits restore 0.3 life.\nLife or energy fragments refill both.";
             if(forge.enabled && talentTree<5 && talentNode==8){
                 auto w=Weapon(talentTree);
                 switch(arsenal.get(w).element){
@@ -113,10 +115,13 @@
                 if(split!=std::string::npos)label(59,573,tip.substr(split+1),cyan);
                 bool owned=talents.has(talentTree,talentNode);
                 bool needsElement=forge.enabled && talentTree<5 && talentNode>=8 && talentNode<12 && arsenal.get(Weapon(talentTree)).element==Affinity::Original;
+                const bool incompatible=talentTree==5 && !regen.supportsTalent(talentNode);
                 const char* status=seeker?(owned?"Exploration bonus active":"Exploration bonus"):
                     talentTree>=12?(owned?"Always active":"General talent"):
                     talentTree>=8?(owned?"Active when you use this move":"Requires the movement skill"):
                     !talent_bound(talentTree)?"Bind this skill to activate talents":
+                    incompatible && (talentNode==5 || talentNode==14)?"Radiant has no aura. Switch modes.":
+                    incompatible?"Inactive. Change mode in Affinities.":
                     needsElement?"On hotbar    /    Needs an element":
                     owned?"On hotbar    /    Active":"On hotbar    /    Unspent";
                 label(555,510,status,gold);
@@ -129,7 +134,7 @@
             label(555,612,"LB / RB   Screens     B   Close",white);
             if(!tabShot){screenshot();tabShot=true;}
         } else if(!open){
-            if((forge.enabled || (at_twillen() && talents.enabled)) && (at_twillen() || app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory)){
+            if((forge.enabled || talents.enabled) && (at_twillen() || app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory)){
                 rect(781,87,222,31,{.012f,.06f,.11f,.88f});
                 label(795,91,at_twillen()?"LS   /   F7      FORGE":"RB    /    LS     AFFINITIES",gold);
             }
@@ -142,7 +147,7 @@
             auto* p=regen_player();
             moonwell(width,height,scale,true);
             label(58,21,"G E N E S I S     /     PRACTICE",cyan);
-            label(400,21,forge.enabled?
+            label(400,21,(forge.enabled || talents.enabled)?
                 (talents.enabled?"MAP       TALENTS       INVENTORY       AFFINITIES":"MAP       SHARDS       INVENTORY       AFFINITIES"):
                 (talents.enabled?"MAP           TALENTS           INVENTORY":"MAP           SHARDS           INVENTORY"),dim);
             label(844,21,"DEBUGGER",white);
@@ -212,12 +217,11 @@
             sparks(911,247,elapsed,35,34);
             burst(911,247,elapsed-contact,tone(),.48f);
             label(597,281,std::format("{} regeneration    /    {}",regen.name(),regen.phase==Regen::Idle?"Ready":regen.phase==Regen::Casting?"Charging":regen.phase==Regen::Aura?"Active":"Releasing"),regen_color());
-            const char* tips[]={"Heal 8% per second for five seconds.","Hold Regenerate for 1 to 4 seconds.","Absorb up to 10% of maximum health.","Keep hitting enemies to recover energy.","Cast 30% faster.","Restore one energy over five seconds."};
-            label(597,306,tips[regen.kind],dim);
+            label(597,306,Regen::description(regen.kind),dim);
             label(597,330,std::format("Time  {:.1f} s      Barrier  {:.1f}",regen.age,regen.shield),dim);
             label(597,368,"TRAINING TARGETS",cyan);
             for(int i=0;i<2;i++){
-                auto m=practice.multiplier(i);
+                auto m=practice.markFactor(i)*practice.sealFactor(i,Weapon::Edge);
                 auto status=m==4?std::string("Seal ready"):m>1?std::string("Frenzy"):m<1?std::string("Veil"):std::string("Unmarked");
                 if(!stock && active.affinity=="radiant" && targets[i].stamp>=0 && m!=4)
                     status=std::format("Seal in {:.1f}s",std::max(0.f,3-elapsed+targets[i].stamp));

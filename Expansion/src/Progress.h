@@ -31,6 +31,7 @@ bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasF
 
 inline nlohmann::json encodeProgress(const Talents& talents,const Forge& forge,const SeedValue& savedCampaign){
     return {{"schema",7},{"profile",talents.profile},{"builds",talents.builds},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
+        {"regenerate",int(forge.recovery)},
         {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
         {"pickups",talents.pickups},{"upgrades",talents.upgrades},{"skulls",talents.skulls.mask},
         {"lastWell",talents.skulls.wellSaved?nlohmann::json::array({talents.skulls.x,talents.skulls.y,talents.skulls.z}):nlohmann::json(nullptr)}};
@@ -107,6 +108,11 @@ inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& fo
             data.at("elements").get_to(stored.enabled);
             data.at("randomized").get_to(stored.randomized);
             data.at("variants").get_to(stored.owned);
+            if(data.contains("regenerate")){
+                const auto& mode=data.at("regenerate");
+                if(!mode.is_number_integer() || mode<0 || mode>=int(Regen::Count))return false;
+                stored.recovery=Regen::Element(mode.get<int>());
+            }
             const auto& equipped=data.at("equipped");
             if(!equipped.is_array() || equipped.size()!=(version<7?5:Forge::weaponCount))return false;
             if(version<7 && (stored.owned>>21))return false;

@@ -1,4 +1,5 @@
     bool shopPage=false,shopConfirm=false,merchant=false;
+    std::filesystem::path paidShopSave;
     int shopTab=0,shopRow=0;
     bool at_twillen(){
         if(!enabled || !inWorld)return false;
@@ -36,7 +37,7 @@
         if(!wallet || !il2cpp::unity::is_valid(wallet) || !SpellUIExperience::CanSpend(wallet,price))return false;
         auto* spent=worldClient?randomized_stat(4):nullptr; // RandoStats.spiritLightSpent
         if(worldClient && !spent)return false;
-        return genesis::checkout(price,
+        const bool paid=genesis::checkout(price,
             [&]{return genesis::LightAccount{light_balance(),spent?Moon::SerializedIntUberState::get_Value(spent):0};},
             [&](int amount){return SpellUIExperience::Spend(wallet,amount);},
             [&](genesis::LightAccount prior){
@@ -47,6 +48,8 @@
                     Moon::uberSerializationWisp::PlayerUberStateInventory::RunSetDirtyCallback(inv);
                 }
             },save_talents);
+        if(paid)paidShopSave=talentFile;
+        return paid;
     }
     std::string lesson_status(int tree){
         if(!talents.has(tree,talents.lessonNode(tree)))
@@ -96,10 +99,17 @@
         feedback=!merchant?"Switch between unlocked variants.":!talents.enabled?"Choose a weapon affinity.":
             !forge.enabled?"Choose a talent lesson.":"Choose a lesson or an affinity.";
     }
+    constexpr int recoveryTab=Forge::weaponCount+1;
+    bool owns_regenerate(){
+        auto* p=regen_player();
+        return p && p->fields.PlayerAbilities && active.equipped("regen") &&
+            app::classes::PlayerAbilities::HasAbility(p->fields.PlayerAbilities,app::AbilityType__Enum::MeditateSpell);
+    }
     void enter_affinities(int from){
         enter_shop(false);
         enteredFrom=from;
-        shopRow=arsenal.slot[0];
+        if(!forge.enabled)shopTab=recoveryTab;
+        shopRow=forge.enabled?arsenal.slot[0]:regen.column();
         feedback.clear();
     }
     void affinity_update(unsigned keys){
@@ -115,13 +125,26 @@
         if(keys&(Up|Down|Left|Right)){
             feedback.clear();
             if(keys&(Up|Down)){
-                shopTab=1+(shopTab-1+Forge::weaponCount+((keys&Down)?1:-1))%Forge::weaponCount;
-                shopRow=std::min(shopRow,genesis::variants(shopTab-1));
+                if(forge.enabled)shopTab=1+(shopTab-1+recoveryTab+((keys&Down)?1:-1))%recoveryTab;
+                shopRow=std::min(shopRow,shopTab==recoveryTab?int(Regen::Count)-1:genesis::variants(shopTab-1));
             }else{
-                int count=1+genesis::variants(shopTab-1);
+                int count=shopTab==recoveryTab?int(Regen::Count):1+genesis::variants(shopTab-1);
                 shopRow=(shopRow+count+((keys&Right)?1:-1))%count;
             }
         }else if(keys&Accept){
+            if(shopTab==recoveryTab){
+                if(!owns_regenerate()){feedback="Unlock Regenerate first.";return;}
+                if(playingRegen || regen.phase==Regen::Casting){feedback="Finish casting Regenerate first.";return;}
+                auto previousMode=forge.recovery;
+                forge.recovery=Regen::fromColumn(shopRow);
+                if(!save_talents()){forge.recovery=previousMode;feedback="Unable to save Regenerate.";return;}
+                if(regen.kind!=forge.recovery){
+                    reset_regen_player();queuedCast=false;
+                    regen.kind=forge.recovery;
+                }
+                feedback=std::format("Equipped {} Regenerate.",regen.name());
+                return;
+            }
             if(!owns_weapon(shopTab-1)){feedback="Unlock the original ability first.";return;}
             shop_action();
         }

@@ -64,8 +64,17 @@
         constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_Meditate,E::Spell_ChargeJump};
         return p && p->fields.PlayerSpells && app::classes::SpellInventory::IsItemBound(p->fields.PlayerSpells,items[tree]);
     }
+    void sync_overflow(){
+#ifdef GENESIS_WORLD_CLIENT
+        using Source=genesis::OverflowSource;
+        genesis::setOverflowSource(!worldClient || !talents.enabled || talentFile.empty()?Source::Shard:
+            talents.has(13,4)?Source::Learned:Source::Unspent);
+#endif
+    }
     bool save_talents(){
-        return progressWriter.save(talentFile,talents,forge,savedCampaign);
+        if(!progressWriter.save(talentFile,talents,forge,savedCampaign))return false;
+        sync_overflow();
+        return true;
     }
     bool save_collected(){
         const bool retry=progressWriter.pending;
@@ -82,6 +91,7 @@
                 modloader::info("Genesis","Unsaved rewards on world exit "+talentFile.string());
             progressWriter={};oreBaseline=false;movement={};savedCampaign.seed=0;savedCampaign.textSeed.clear();
             foundUntil=combatUntil=0;forge={};restoreGear=false;talentFile.clear();talents={};
+            sync_overflow();
             talentPage=false;lastLaunch=lastOre=-100;followUp=false;return;
         }
         if(!talentFile.empty() || (review::requested && !review::talentCheck && !review::switchCheck && !worldCheck && !pickupCheck && !standardCheck) || app::classes::Grdk::Wrapper::get_InitializedOk() || !regen_player())return;
@@ -140,6 +150,7 @@
             }
             confirmed=false;campaignSlot=-1;
             talentFile=path;
+            sync_overflow();
             restoreGear=true;
         }catch(...){talents={};}
     }
@@ -235,7 +246,7 @@
         auto* p=regen_player();
         if(!p)return;
         using namespace app::classes;
-        const auto reward=talents.launchReward(direction.y,arsenal.tempo!=0);
+        const auto reward=talents.launchReward(direction.y,arsenal.tempo!=0,!forge.enabled);
         if(reward.energy>0)SeinEnergy::Gain(p->fields.Energy,reward.energy);
         if(reward.life>0){
             auto* hp=p->fields.Mortality->fields.Health;
@@ -256,6 +267,20 @@
         }
         if(reinterpret_cast<void*>(raw->klass)!=reinterpret_cast<void*>(types::SerializedBooleanUberState::get_class()))return false;
         return Moon::SerializedBooleanUberState::get_Value(reinterpret_cast<app::SerializedBooleanUberState*>(raw));
+    }
+    bool fragment_overflow_enabled(){
+#ifdef GENESIS_WORLD_CLIENT
+        using namespace app::classes;
+        if(!worldClient || !talents.enabled || talentFile.empty())return false;
+        app::UberID group{},id{};
+        group.klass=id.klass=types::UberID::get_class();
+        group.fields.m_id=4;id.fields.m_id=150;
+        auto* raw=Moon::UberStateCollection::GetState(&group,&id);
+        return raw && reinterpret_cast<void*>(raw->klass)==reinterpret_cast<void*>(types::SerializedBooleanUberState::get_class()) &&
+            Moon::SerializedBooleanUberState::get_Value(reinterpret_cast<app::SerializedBooleanUberState*>(raw));
+#else
+        return false;
+#endif
     }
     void sync_world(){
         if(talentFile.empty() || (!worldClient && !progressWriter.pending))return;

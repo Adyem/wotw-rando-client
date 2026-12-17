@@ -103,22 +103,51 @@
         arrow_release(self,charged);
         color_component(Weapon::Arc,self,"arrow",1.5f);
         color_object(Weapon::Arc,self->fields.m_trail,"arrow trail",1.5f);
+        if(review::running && review::bowTargets && review::holdBow && charged && review::switchedBow<0 && self->fields.m_damage){
+            review::switchedBow=(review::index-10+1)%5;
+            arsenal.select(Weapon::Arc,review::switchedBow);
+            review::note(std::format("switched after release,{}",review::switchedBow));
+        }
     }
+    // The impact prefab and native damage object can be created independently
+    // of the FlyingSpear. Keep the release identity through the impact tick.
+    struct SpikeRelease {
+        int id=0;
+        float until=-1;
+        bool charged=false;
+        bool active()const{return enabled && until>=U::Time::get_time();}
+    } spikeRelease;
     IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,EnterShootSpear,app::SeinSpiritSpearSpell* self){
         if(review::arsenalCheck && review::running && review::testWeapon==Weapon::Spike){
             auto target=review::home;target.x+=12.f;target.y+=.8f;
+            if(review::spikeTalents)target=review::spikeTarget;
             app::classes::SeinSpiritSpearSpell::set_AttackTargetPosition(self,target);
         }
         combat_action();
         arsenal.spikeLanded=false;
+        const auto* previous=self->fields.m_spears;
+        const int count=previous?previous->fields._size:0;
+        const bool held=enabled && app::classes::SeinSpiritSpearSpell::get_IsAttackButtonDown(self);
         next::SeinSpiritSpearSpell::EnterShootSpear(self);
         if(!enabled)return;
         auto* flying=self->fields.m_spears;
         if(flying && flying->fields._items)for(int i=0;i<flying->fields._size;i++){
             const auto& spear=flying->fields._items->vector[i];
-            projectiles.launch(arsenal,Weapon::Spike,spear.DamageID,U::Time::get_time(),true);
+            const auto now=U::Time::get_time();
+            projectiles.launch(arsenal,Weapon::Spike,spear.DamageID,now,i<count);
+            if(i>=count){
+                spikeRelease={spear.DamageID,now+std::max(.25f,spear.m_duration)+.15f,held};
+                if(review::running)review::note(std::format("spike release id,{},duration,{}",spear.DamageID,spear.m_duration));
+            }
             auto flight=projectiles.resolve(arsenal,Weapon::Spike,spear.DamageID);
             color_component(Weapon::Spike,spear.SpearTransform,"spear",1.f);
+        }
+        if(review::running && review::spikeTalents && review::switchedSpike<0 && flying && flying->fields._size){
+            review::attackUntil=-1;
+            review::note(std::format("spike held at release,{}",held));
+            review::switchedSpike=(review::index-14)%5;
+            arsenal.select(Weapon::Spike,review::switchedSpike);
+            review::note(std::format("spear switched after release,{}",review::switchedSpike));
         }
     }
     IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,UpdateCharge,app::SeinSpiritSpearSpell* self){
@@ -186,8 +215,27 @@
             return;
         }
         bool tracing=review::arsenalCheck && review::running && review::index%5==1;
-        if(!tracing && !arsenal.slot[1] && !arsenal.slot[2] && !arsenal.slot[3] && !arsenal.slot[4] && !arsenal.slot[5])return;
+        const bool checkArrow=review::running && review::bowTargets && review::issued==2;
+        const bool checkSpike=review::running && review::spikeTalents && review::issued==2;
+        if(!tracing && !checkArrow && !checkSpike && !arsenal.slot[1] && !arsenal.slot[2] && !arsenal.slot[3] && !arsenal.slot[4] && !arsenal.slot[5] && !spikeRelease.active())return;
         auto name=il2cpp::unity::get_object_name(instance);
+        const bool spikePart=name.starts_with("spiritSpearImpactEffect") || name.starts_with("spiritSpearTrail");
+        std::optional<genesis::ProjectileVariants::Impact> visualFlight;
+        if(spikePart && spikeRelease.active()){
+            const auto& shots=projectiles.shots[int(Weapon::Spike)];
+            if(auto it=shots.find(spikeRelease.id);it!=shots.end())
+                visualFlight.emplace(arsenal.slot[int(Weapon::Spike)],it->second.variant);
+        }
+        if(checkSpike && name.starts_with("spiritSpearImpactEffect")){
+            const int slot=arsenal.slot[int(Weapon::Spike)];
+            if(review::impactVariant==-1 || slot!=review::index-15)review::impactVariant=slot;
+            review::note(std::format("spear visual slot,{},expected,{}",slot,review::index-15));
+        }
+        if(checkArrow && name.starts_with("arrowHitEffect")){
+            const int slot=arsenal.slot[int(Weapon::Arc)];
+            if(review::impactVariant==-1 || slot!=review::index-10)review::impactVariant=slot;
+            review::note(std::format("arrow impact variant,{},expected,{}",slot,review::index-10));
+        }
         if(tracing)review::note("spawn,"+name);
         // Some animation tracks spawn detached objects after the weapon has been released.
         if(name.starts_with("spiritSpearImpactEffect") || name.starts_with("hammerHitEffect")){
@@ -205,7 +253,7 @@
             color_object(Weapon::Burst,instance,burstImpact?"burst":"orb trail",burstImpact?.8f:3.f);
         else if(name.starts_with("hammerAttack") || name.starts_with("hammerHitEffect"))
             color_object(Weapon::Hammer,instance,"slam",.72f);
-        else if(name.starts_with("spiritSpearImpactEffect") || name.starts_with("spiritSpearTrail"))
+        else if(spikePart)
             color_object(Weapon::Spike,instance,"spear trail or impact",.9f);
         else if(name.starts_with("arrowHitEffect") || name=="arrowTrail(Clone)")
             color_object(Weapon::Arc,instance,"arrow trail or impact",.7f);

@@ -5,6 +5,19 @@
 #include <iostream>
 
 int main(){
+    using Source=genesis::OverflowSource;
+    for(auto mode:{Source::Learned,Source::Unspent,Source::Shard}){
+        genesis::setRandomizerRules(true);
+        genesis::setOverflowSource(mode);
+        for(bool header:{false,true})for(bool shard:{false,true}){
+            const bool expected=header && (mode==Source::Learned || (mode==Source::Shard && shard));
+            if(genesis::refillBoth(header,shard)!=expected)return 8;
+        }
+        genesis::setRandomizerRules(false);
+        if(genesis::refillBoth(true,true))return 9;
+        genesis::setRandomizerRules(true);
+        if(genesis::refillBoth(true,false) || !genesis::refillBoth(true,true))return 10;
+    }
     genesis::initializeControllerMode(false);
     if(genesis::useNativeController())return 4;
     for(bool enabled : {true,false,true,false,true}){

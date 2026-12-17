@@ -86,6 +86,27 @@ for path in (projects / "Randomizer").rglob("*"):
         continue
     rel = path.relative_to(projects)
     source = read(rel)
+    if rel.as_posix() == "Randomizer/seed/items/refill.cpp":
+        start = source.index("        const auto refill_both =")
+        end = source.index("        const auto actual_type", start)
+        source = '#include "WorldRules.h"\n' + source[:start] + '''        const bool header = core::api::uber_states::UberState(4, 150).get<bool>();
+        const auto refill_both = header && genesis::refillBoth(header,
+            core::api::game::player::is_shard_equipped(app::SpiritShardType__Enum::Recycler));
+''' + source[end:]
+    if rel.as_posix() == "Randomizer/seed/legacy_parser/parser.cpp":
+        # Only the normal offer. parse_shop_icon also changes locked artwork.
+        original = "slot->normal.description.set(description);"
+        assert source.count(original) == 1
+        source = '#include "Seed.h"\n' + source.replace(original, '''
+                const auto display = genesis::currentShopDescription(description);
+                slot->normal.description.set(display);
+                if (slot->normal.icon) {
+                    const auto path = genesis::shopRewardIcon(display, slot->normal.icon->get_path());
+                    if (!path.empty()) {
+                        auto icon = core::api::graphics::textures::get_texture(path);
+                        if (icon && icon->get()) slot->normal.icon = std::move(icon);
+                    }
+                }''')
     if rel.as_posix() == "Randomizer/input/sdl_input.cpp":
         # Keep SDL lifetime separate from the selected slot. Only the polling
         # thread opens devices, including when the first slot had SDL disabled.
@@ -130,6 +151,21 @@ for path in (projects / "Randomizer").rglob("*"):
                         if (il2cpp::unity::is_valid(step)) il2cpp::unity::destroy_object(step);
                     }''')
     if path.name == "randomizer.cpp":
+        # Called from the game's menu update. A local file source reads its
+        # content synchronously, so verify the selected file before starting.
+        source += '''
+extern "C" __declspec(dllexport) bool GenesisLoadLocalSeed(const char* expected, size_t length) {
+    try {
+        if (!expected || !length) return false;
+        randomizer::load_new_game_source();
+        const auto source = randomizer::get_new_game_seed_source();
+        if (!source) return false;
+        const auto [status, content] = source->poll();
+        return status == randomizer::seed::SourceStatus::Ready && content &&
+               *content == std::string_view(expected, length);
+    } catch (...) { return false; }
+}
+'''
         source = '#include "ControllerMode.h"\n#include <nlohmann/json.hpp>\n' + source
         # A restored world has no parsed seed until FinishedLoadingSave.
         check = "if (reach_check_in_progress || !core::api::game::in_game())"
@@ -189,6 +225,17 @@ for path in (projects / "Randomizer").rglob("*"):
                     return;
                 }
             }''')
+        # Local worlds already list the actual seed, logic and goals in the
+        # fading Continue panel. Keep the slug, network details and errors.
+        original = "                const auto meta = seed_metadata.value();"
+        assert source.count(original) == 1
+        source = source.replace(original, original + '''
+                if (genesis::unified() && current_seed_source &&
+                    !current_seed_source->get_server_connection().has_value()) {
+                    description_property.set(meta.slug.empty() ? std::string{} :
+                        std::format("Slug: <hex_9ee2f7ff>{}</>", meta.slug));
+                    return;
+                }''')
     if path.suffix == ".cpp":
         expected = len(re.findall(r"(?m)^[ \t]*IL2CPP_INTERCEPT", source))
         source, n = signature.subn(standard_branch, source)

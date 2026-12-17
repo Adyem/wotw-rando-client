@@ -37,6 +37,66 @@
             SeinCharacter::set_Speed(p,{0,0,0});
             InstantLoadScenesController::LoadScenesAtPosition(loader,nullptr,false,false);
         }
+        // Seed 12345, Fragment Overflow only. Use actual world pickups and
+        // spend the two collected points through the usual allocation rules.
+        void test_fragments(app::SeinCharacter* player,float now,app::Vector3 home){
+            using namespace app::classes;
+            struct Site {float x,y;int point;bool energy;};
+            constexpr Site route[]={
+                {-569.7f,-4454.1f,-1,false}, // HowlsDen.LeftHC
+                {-851.8f,-4403.2f,14,false}, // MarshSpawn.CaveKS
+                {-439.5f,-4461.4f,1,false}, // HowlsDen.AboveDoorKS
+                {-718.5f,-4277.9f,-1,false}, // MarshSpawn.GrappleHC
+                {216.18f,-4306.31f,-1,true}, // EastHollow.SplinterShard
+                {-773.63f,-4526.53f,-1,false} // MidnightBurrows.DeflectorShard
+            };
+            static size_t step=0;
+            static float started=-1,lifeCap=0,manaCap=0;
+            auto* loader=types::InstantLoadScenesController::get_class()->static_fields->Instance;
+            if(!loader || InstantLoadScenesController::get_IsLoading(loader))return;
+            if(step==std::size(route)){
+                if(now-started>3)finish(talents.unspent()==1?"world ready":"fragment refund mismatch");
+                return;
+            }
+            const auto site=route[step];
+            const app::Vector3 target{site.x,site.y,home.z};
+            auto* hp=player->fields.Mortality->fields.Health;
+            auto* mp=player->fields.Energy;
+            if(started<0){
+                if(!fragment_overflow_enabled()){finish("fragment header missing");return;}
+                if(step==3 && (!talents.toggle(13,0) || !talents.toggle(13,4) || !save_talents())){
+                    finish("fragment allocation failed");return;
+                }
+                if(step==5 && (!talents.toggle(13,4) || !save_talents())){
+                    finish("fragment refund failed");return;
+                }
+                lifeCap=SeinHealthController::get_MaxHealth(hp);
+                manaCap=SeinEnergy::get_MaxEnergy(mp);
+                SeinHealthController::set_Amount(hp,lifeCap*.5f);
+                SeinEnergy::set_Current(mp,0.f);
+                started=now;
+                visit_point(player,target);
+                return;
+            }
+            const auto elapsed=now-started;
+            SeinCharacter::set_Position(player,target);
+            SeinCharacter::set_Speed(player,{0,0,0});
+            const float hpMax=SeinHealthController::get_MaxHealth(hp),mpMax=SeinEnergy::get_MaxEnergy(mp);
+            const bool gained=site.point>=0?world_flag(site.point) && talents.budget()==int(step):
+                site.energy?mpMax>manaCap:hpMax>lifeCap;
+            if(!gained && elapsed<6)return;
+            if(elapsed<1.6f)return;
+            const float life=SeinHealthController::get_Amount(hp),mana=SeinEnergy::get_Current(mp);
+            const bool both=step==3 || step==4;
+            note(std::format("fragment step {} gained {} Overflow {} life {}/{} energy {}/{}",step,gained,talents.has(13,4),life,hpMax,mana,mpMax));
+            if(!gained || talents.has(13,4)!=both || (site.point<0 &&
+                (std::abs(life-hpMax)>.01f || std::abs(mana-(both?mpMax:0.f))>.01f))){
+                finish("fragment refill mismatch");return;
+            }
+            U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/std::format("Fragment-{}.png",step)).wstring()));
+            started=-1;
+            if(++step==std::size(route)){visit_point(player,home);started=now;}
+        }
         // Only the disposable shrine run invokes the reward handler directly.
         // Stream actual reward objects, but do not simulate entire arena waves.
         void test_shrines(app::SeinCharacter* p){
@@ -178,11 +238,12 @@
         void run(app::GameController* game){
             using namespace app::classes;
             if(!playing()) return;
+            static const bool bowTalents=bowTargets && std::filesystem::exists(modloader::base_path()/"bow-talents.flag");
             if(U::Input::GetKeyDown_1(Key::Escape) || std::filesystem::exists(modloader::base_path()/"stop.flag")){finish("stopped");return;}
             if(!inWorld || !loaded) return;
             auto* p=regen_player();
             static float waiting=-1;
-            if((pickupCheck || arsenalCheck) && running && !Grdk::Wrapper::get_InitializedOk() &&
+            if((pickupCheck || arsenalCheck || regenCheck) && running && !Grdk::Wrapper::get_InitializedOk() &&
                 (!p || GameController::get_IsSuspended(game) || GameController::get_InputLocked(game))){
                 float t=U::Time::get_unscaledTime();
                 if(waiting<0)waiting=t;
@@ -198,12 +259,14 @@
             auto* hp=p->fields.Mortality->fields.Health;
             auto* mp=p->fields.Energy;
             if(SeinHealthController::get_Amount(hp)<=0){finish("dead");return;}
+            static const auto reloadFile=modloader::base_path()/"shop-reload.flag";
+            static const bool shopReload=std::filesystem::exists(reloadFile);
             if(!running){
                 if(!SeinCharacter::get_IsOnGround(p) || !SeinCharacter::get_CanMove(p)) {readySince=-1;return;}
                 if(readySince<0) readySince=now;
                 if(now-readySince<1.2f) return;
                 static bool preparedInventory=false;
-                if(!preparedInventory){
+                if(!preparedInventory && !shopReload){
                     home=SeinCharacter::get_Position(p);
                     auto* spells=p->fields.PlayerSpells;
                     auto* abilities=p->fields.PlayerAbilities;
@@ -227,21 +290,78 @@
                 if(!std::filesystem::exists(modloader::base_path()/"record.flag")) return;
                 if(std::filesystem::exists(modloader::base_path()/"retry.flag")) index=20;
                 talentCheck=std::filesystem::exists(modloader::base_path()/"talent.flag");
-                if(sentryCheck)index=25;
+                if(sentryCheck){
+                    index=25;
+                    talents.enabled=true;
+                    talents.pickups.insert(genesis::mapShards[0]);
+                    talents.pickups.insert(genesis::mapShards[1]);
+                    if(!talents.toggle(2,0) || !talents.toggle(2,4) || !talents.has(2,4)){
+                        finish("Crossfire setup failed");return;
+                    }
+                }
                 else if(burstCheck)index=26;
                 else if(radiantCheck){index=2;holdBow=true;}
-                else if(bowCheck)index=bowTargets?11:10;
+                else if(bowCheck)index=10;
+                else if(spikeTalents)index=15;
+                if(meleeTalents){
+                    talents.enabled=forge.enabled=true;
+                    for(int i=0;i<12;++i)talents.pickups.insert(genesis::mapShards[i]);
+                    for(int node:{0,6,10,12})
+                        if(!talents.toggle(0,node)){finish("Edge setup failed");return;}
+                    for(int node:{0,4,5,10,13})
+                        if(!talents.toggle(3,node)){finish("Smash setup failed");return;}
+                    for(int node:{0,4,8})
+                        if(!talents.toggle(12,node)){finish("melee offense setup failed");return;}
+                }
+                if(spikeTalents){
+                    talents.enabled=forge.enabled=true;
+                    for(int i=0;i<6;++i)talents.pickups.insert(genesis::mapShards[i]);
+                    for(int node:{0,4,5,10,12})
+                        if(!talents.toggle(1,node)){finish("Spike talent setup failed");return;}
+                    if(!talents.toggle(12,0)){finish("Focus setup failed");return;}
+                }
+                if(bowTalents){
+                    talents.enabled=true;
+                    forge.enabled=true;
+                    for(int i=0;i<10;++i)talents.pickups.insert(genesis::mapShards[i]);
+                    for(int node:{0,5,6,10,13})
+                        if(!talents.toggle(4,node)){finish("bow talent setup failed");return;}
+                    for(int node:{0,6,8,9,11})
+                        if(!talents.toggle(12,node)){finish("offense talent setup failed");return;}
+                }
                 running=true;
                 origin=U::Time::get_unscaledTime();
                 log.open(modloader::base_path()/"timeline.csv");
                 if(arsenalCheck){
                     combatLog.open(modloader::base_path()/"combat.csv");
                     if(!combatLog){finish("combat report unavailable");return;}
-                    combatLog<<"seconds,take,weapon,variant,charged,practice,skulls,base,effects,skull_factor,talents,launch,modified,sent,received,force_requested,force_sent,stun_sent,life_gained,energy_gained"<<std::endl;
+                    combatLog<<"seconds,take,weapon,variant,charged,practice,skulls,base,effects,skull_factor,talents,launch,modified,sent,received,force_requested,force_sent,stun_sent,life_gained,energy_gained,ori_x,ori_y,enemy_x,enemy_y,native,seal"<<std::endl;
                 }
                 log<<"seconds,take,event,mode,context,expected,ground,air,hits,marks,ready,cast"<<std::endl;
                 note("recording");
                 start=now+1.f;
+            }
+            if(shopReload){
+                if(now<start+1.f)return;
+                if(issued){
+                    if(now<start+3.2f)return;
+                    const float cap=SeinHealthController::get_MaxHealth(hp);
+                    note(std::format("restored-cast,{},{},{}",regen.name(),regen.shield,cap));
+                    const bool shield=cast && !playingRegen && regen.kind==Regen::Frost &&
+                        regen.phase==Regen::Aura && std::abs(regen.shield-cap*.1)<.001;
+                    finish(shield?"shop restored":"restored cast failed");return;
+                }
+                int expected=-1;
+                std::ifstream(reloadFile)>>expected;
+                load_talents(true);
+                restore_loadout();
+                note(std::format("shop-reload,{},{},{},{},{}",expected,light_balance(),forge.owned,forge.equipped[0],talents.upgrades));
+                const bool ok=expected>=0 && light_balance()==expected && !worldClient && !talentFile.empty() &&
+                    talents.enabled && talents.upgrades==1 && talents.has(0,4) && talents.unspent()==3 &&
+                    talents.discoveries.size()==8 && forge.enabled && forge.equipped[0]==1 && forge.recovery==Regen::Frost &&
+                    forge.owned==(Forge::bit(0,1)|Forge::bit(0,5));
+                if(!ok || regen.kind!=Regen::Frost || arsenal.slot[0]!=1){finish("shop reload mismatch");return;}
+                healUntil=now+.25f;issued=1;return;
             }
             if(pickupCheck){
                 load_talents(true);
@@ -253,7 +373,7 @@
                 if(shrineCheck)test_shrines(p);else test_pickups(p);
                 return;
             }
-            if(arsenalCheck){
+            if(arsenalCheck || regenCheck){
                 // Stream a clear firing lane in the disposable run before taking comparisons.
                 static auto checkpoint=home;
                 static float arrival=-1;
@@ -270,7 +390,8 @@
                 if(findEnemy && stage>=std::size(hunting)){finish("no live target");return;}
                 if(!findEnemy && stage>=std::size(spots)){finish("no attack site");return;}
                 auto site=sentryCheck?hunting[stage]:spots[radiantCheck?(stage+1)%std::size(spots):stage];
-                if(bowTargets && stage>0){finish("sand practice area unavailable");return;}
+                const bool stationary=bowTargets || spikeTalents || sealCheck;
+                if((stationary || regenCheck) && stage>0){finish("sand practice area unavailable");return;}
                 if(arrival<0){
                     checkpoint={site.x,site.y+1.5f,home.z};
                     visit_point(p,checkpoint);
@@ -283,7 +404,7 @@
                     float wait=U::Time::get_unscaledTime()-arrival;
                     if(wait>8){stage++;arrival=-1;return;}
                     if(wait<2.8f || !SeinCharacter::get_IsOnGround(p) || !SeinCharacter::get_CanMove(p))return;
-                    if(bowTargets && !trainingEnemy.ready())return;
+                    if(stationary && !trainingEnemy.ready())return;
                     home=SeinCharacter::get_Position(p);
                     auto mask=SeinAbilityRestrictZone::GetCurrentRestrictMask();
                     note(std::format("restrictions,{}",int(mask)));
@@ -293,12 +414,45 @@
                     note(std::format("framed,{:.1f},{:.1f}",home.x,home.y));
                     U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Overlook.png").wstring()));
                     start=now+.8f;
-                    if(bowTargets){
-                        auto at=home;at.x+=3.5f;at.y+=.25f;
+                    if(stationary){
+                        auto at=home;at.x+=sealCheck?1.45f:3.5f;at.y+=.25f;
                         if(!trainingEnemy.spawn(at)){finish("missing practice enemy");return;}
                         start=now+1.6f;
                     }
                     framed=true;
+                }
+                if(regenCheck){
+                    const float t=now-start;
+                    if(t<0)return;
+                    if(t>12){finish("regen timeout");return;}
+                    static float completed=-1;
+                    if(issued==0){
+                        regen.reset();regen.kind=Regen::Element(index%Regen::Count);
+                        const float cap=SeinHealthController::get_MaxHealth(hp);
+                        const bool full=index>=Regen::Count;
+                        SeinHealthController::set_Amount(hp,full?cap:Regen::presetLife(cap));
+                        SeinEnergy::set_Current(mp,SeinEnergy::get_MaxEnergy(mp));
+                        note(std::format("regen-start,{},{}",regen.name(),full?"full":"low"));
+                        issued=1;
+                    }
+                    const bool radiant=regen.kind==Regen::Radiant;
+                    if(issued==1 && t>.2f){
+                        healUntil=now+(radiant?1.45f:.2f);issued=2;
+                    }else if(issued==2 && playingRegen && now>healUntil+.06f &&
+                             (regen.phase==Regen::Aura || regen.phase==Regen::Release)){
+                        note("recast-press");
+                        healUntil=now+(radiant?2.1f:.18f);cast=false;issued=3;
+                    }else if(issued==3 && cast && !playingRegen && regen.phase!=Regen::Casting){
+                        completed=now;issued=4;
+                    }else if(issued==4 && now>completed+.25f){
+                        note("fresh-press");
+                        healUntil=now+(radiant?1.4f:.18f);cast=false;issued=5;
+                    }else if(issued==5 && cast && !playingRegen && regen.phase!=Regen::Casting){
+                        note(std::format("regen-end,{},{}",regen.name(),SeinHealthController::get_Amount(hp)));
+                        if(++index==2*Regen::Count){finish("regen ready");return;}
+                        issued=0;start=now+.35f;
+                    }
+                    return;
                 }
                 constexpr Weapon sequence[]={Weapon::Edge,Weapon::Hammer,Weapon::Arc,Weapon::Spike,Weapon::Sentry};
                 using A=app::AbilityType__Enum;
@@ -306,10 +460,40 @@
                 constexpr A skills[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade};
                 constexpr E items[]={E::Weapon_Sword,E::Spell_Spear,E::Spell_Turret,E::Weapon_Hammer,E::Weapon_Bow,E::Spell_StickyMine};
                 static int passed=0;
-                if(index>=(bowCheck?15:sentryCheck?30:36)){
-                    int count=bowTargets?8:radiantCheck || sentryCheck?5:burstCheck || bowCheck?10:41;
+                constexpr int meleeEnd=int(std::size(meleeTakes));
+                const int meleeCount=meleeTalents?meleeEnd+2:6;
+                if(meleeTalents && index>=meleeEnd && index<meleeCount){
+                    if(now<start)return;
+                    const bool star=index==meleeEnd;
+                    const auto ability=star?A::ChakramSpell:A::Blaze;
+                    const auto item=star?E::Spell_Chakram:E::Spell_Blaze;
+                    if(!issued){
+                        talents.selected.fill(0);
+                        if(!talents.toggle(12,0) || !talents.toggle(13,1)){finish("general setup failed");return;}
+                        auto* spells=p->fields.PlayerSpells;
+                        if(!PlayerAbilities::HasAbility(p->fields.PlayerAbilities,ability)){
+                            PlayerAbilities::SetAbility(p->fields.PlayerAbilities,ability,true);
+                            SpellInventory::AddNewSpellToInventory(spells,item,true);
+                        }
+                        SpellInventory::UpdateBinding_2(spells,Slot::ButtonX,item);
+                        SeinCharacter::set_Position(p,home);
+                        SeinCharacter::set_Speed(p,{0,0,0});
+                        SeinEnergy::set_Current(mp,SeinEnergy::get_MaxEnergy(mp)-1.f);
+                        hits=0;testWeapon=Weapon::Count;issued=1;
+                        note(star?"prepare,Spirit Star":"prepare,Blaze");
+                    }else if(issued==1 && now-start>.5f){
+                        attackUntil=now+.16f;issued=2;
+                    }else if(issued==2 && now-start>3.f){
+                        if(hits)++passed;
+                        note(std::format("result,{},{},{}",star?"Spirit Star":"Blaze",hits>0,hits));
+                        ++index;issued=0;start=now+.2f;
+                    }
+                    return;
+                }
+                if(index>=(sealCheck?meleeCount:bowCheck?15:spikeTalents?20:sentryCheck?30:36)){
+                    int count=sealCheck?meleeCount:radiantCheck || sentryCheck?5:burstCheck || bowCheck || spikeTalents?10:41;
                     note(std::format("observed {} of {}",passed,count));
-                    if(bowTargets){
+                    if(stationary){
                         bool valid=trainingEnemy.started && trainingEnemy.get() && trainingEnemy.hits>=count;
                         trainingEnemy.dismiss();
                         if(!valid || trainingEnemy.get() || trainingEnemy.pendingScene){finish("target cleanup failed");return;}
@@ -319,9 +503,38 @@
                 }
                 if(findEnemy)SeinHealthController::set_Amount(hp,SeinHealthController::get_MaxHealth(hp));
                 if(now<start)return;
+                // Wait out Frenzy on the practice target. Only the charged
+                // Radiant follow-up intentionally uses a previous shot's mark.
+                static float healthBefore=0;
+                if((sealCheck || spikeTalents) && !issued){
+                    auto* target=trainingEnemy.get();
+                    if(!target){finish("missing seal target");return;}
+                    healthBefore=Moon::Vitals::get_Health(Moon::Entity::get_Vitals(reinterpret_cast<app::Entity*>(target)));
+                    if(sealCheck && (meleeTalents?meleeTakes[index].breaks:(index==3 || index==5))!=effects.ready(target)){finish("unexpected seal readiness");return;}
+                }
+                if(stationary && !sealCheck && !issued && !(index==14 && holdBow)){
+                    auto* target=trainingEnemy.get();
+                    if(!target){finish("practice target missing");return;}
+                    if(effects.sealed(target)){finish("unexpected seal before bow test");return;}
+                    if(effects.marked(target)){
+                        note("waiting for previous weapon effect to expire");
+                        start=now+.25f;return;
+                    }
+                }
                 float t=now-start;
+                const bool distant=(bowTalents || spikeTalents) && index%2 && index!=15;
+                const bool elevated=distant || spikeTalents;
+                if(elevated && t<2.6f){
+                    // Clear terrain and avoid Spike's ground jump shifting the measured range.
+                    auto raised=home;raised.y+=3.f;
+                    trainingEnemy.anchor={raised.x+(distant?8.f:3.5f),raised.y+.25f,raised.z};
+                    SeinCharacter::set_Position(p,raised);
+                    SeinCharacter::set_Speed(p,{0,0,0});
+                }
                 if(issued==0){
                     testWeapon=(!sentryCheck && index>=26)?Weapon::Burst:(!sentryCheck && index==25)?Weapon::Edge:sequence[std::min(index/5,4)];
+                    if(meleeTalents)testWeapon=meleeTakes[index].weapon;
+                    else if(sealCheck)testWeapon=(index==1 || index==3 || index==4)?Weapon::Hammer:Weapon::Edge;
                     int w=int(testWeapon);
                     auto* spells=p->fields.PlayerSpells;
                     auto* abilities=p->fields.PlayerAbilities;
@@ -332,8 +545,16 @@
                     if(testWeapon==Weapon::Arc && !PlayerAbilities::HasAbility(abilities,A::BowCharge))
                         PlayerAbilities::SetAbility(abilities,A::BowCharge,true);
                     SpellInventory::UpdateBinding_2(spells,Slot::ButtonX,items[w]);
-                    if(w==0)change(index==25?5:index%5);else arsenal.select(testWeapon,testWeapon==Weapon::Burst?(index-26)/2:sentryCheck && index==26?3:sentryCheck && index==28?1:index%5);
+                    if(meleeTalents){
+                        auto slot=meleeTakes[index].slot;
+                        if(w==0)change(slot);else arsenal.select(testWeapon,slot);
+                        SeinHealthController::set_Amount(hp,SeinHealthController::get_MaxHealth(hp)-1.f);
+                    }else if(sealCheck){
+                        if(w==0)change(index==2?2:0);
+                        else arsenal.select(testWeapon,index==4?4:0);
+                    }else if(w==0)change(index==25?5:index%5);else arsenal.select(testWeapon,testWeapon==Weapon::Burst?(index-26)/2:sentryCheck && index==26?3:sentryCheck && index==28?1:index%5);
                     if(findEnemy){
+                        const float offset=index==26 || index==28?6.25f:3.5f;
                         auto* live=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::DamageReceiver::get_class()));
 
                         float nearest=70.f;
@@ -353,7 +574,7 @@
                             mobile=walks;
                             note(std::format("candidate,{},{}",il2cpp::unity::get_object_name(r->fields.m_enemyEntity),walks));
                             nearest=d;
-                            home={b.x-3.5f,b.y+.4f,checkpoint.z};
+                            home={b.x-offset,b.y+.4f,checkpoint.z};
                         }
 
                         if(nearest==70.f){
@@ -365,20 +586,27 @@
                                 float d=std::hypot(b.x-checkpoint.x,b.y-checkpoint.y);
                                 if(d>=nearest)continue;
                                 nearest=d;
-                                home={b.x-3.5f,b.y+.4f,checkpoint.z};
+                                home={b.x-offset,b.y+.4f,checkpoint.z};
                             }
                         }
                         if(nearest==70.f || nearest>45.f){
                             note(std::format("skip site,receivers {},nearest {:.1f}",live?live->max_length:0,nearest));
                             arrival=-1;stage++;return;
                         }
-                        note(std::format("target,{:.1f},{:.1f}",home.x+3.5f,home.y-.4f));
+                        note(std::format("target,{:.1f},{:.1f}",home.x+offset,home.y-.4f));
                     }
-                    SeinCharacter::set_Position(p,home);
+                    auto firingPoint=home;
+                    if(bowTalents || spikeTalents){
+                        if(elevated)firingPoint.y+=3.f;
+                        else trainingEnemy.anchor={home.x+3.5f,home.y+.25f,home.z};
+                        if(spikeTalents){spikeTarget=trainingEnemy.anchor;spikeTarget.y+=.55f;}
+                        note(std::format("target range,{}",trainingEnemy.anchor.x-firingPoint.x));
+                    }
+                    SeinCharacter::set_Position(p,firingPoint);
                     SeinCharacter::set_Speed(p,{0,0,0});
                     SeinEnergy::set_Current(mp,SeinEnergy::get_MaxEnergy(mp));
                     hits=fieldsSeen=visuals=layers=shots=0;armedShot=false;burstConfirmed=false;
-                    bowConfirmed=false;
+                    bowConfirmed=false;switchedBow=switchedSpike=impactVariant=-1;
                     if(testWeapon==Weapon::Arc)note(holdBow?"expect,charged":"expect,quick");
                     if(testWeapon==Weapon::Burst)note(index%2?"expect,charged":"expect,quick");
                     note(std::format("prepare,{}",arsenal.get(testWeapon).name));
@@ -386,49 +614,72 @@
                 }
                 if(issued==1 && t>.48f){
                     attackUntil=now+(testWeapon==Weapon::Burst?(index%2?1.4f:.065f):testWeapon==Weapon::Spike?.72f:testWeapon==Weapon::Arc?(holdBow?1.32f:.26f):.11f);
+                    if(spikeTalents){
+                        attackUntil=now+(holdSpike?1.8f:.11f);
+                        note(holdSpike?"expect,held":"expect,tap");
+                    }
                     note(std::format("press,{}",arsenal.get(testWeapon).name));
                     issued=2;
                 }
-                if(t>(testWeapon==Weapon::Burst?5.f:testWeapon==Weapon::Sentry?4.f:testWeapon==Weapon::Arc?4.7f:testWeapon==Weapon::Spike || testWeapon==Weapon::Hammer?3.6f:2.5f)){
+                if(t>(sealCheck?4.9f:testWeapon==Weapon::Burst?5.f:testWeapon==Weapon::Sentry?4.f:testWeapon==Weapon::Arc?4.7f:testWeapon==Weapon::Spike || testWeapon==Weapon::Hammer?3.6f:2.5f)){
                     bool seen=(index%5 || (!sentryCheck && index==25))?layers>0:visuals>0 || (testWeapon==Weapon::Edge && ground>0);
                     if(testWeapon==Weapon::Arc)seen=seen && bowConfirmed;
                     if(testWeapon==Weapon::Burst)seen=burstConfirmed && (index<28?visuals>0:layers>0) && ((index-26)/2!=2 || fieldsSeen>0);
-                    if(findEnemy || bowTargets){
-                        if(bowTargets){
+                    if(findEnemy || stationary){
+                        if(stationary){
+                            if(sealCheck){
+                                seen=hits>0 && effects.sealed(trainingEnemy.get())==(meleeTalents?arsenal.get(testWeapon).element==Affinity::Radiant:(index==2 || index==4));
+                            }else if(spikeTalents){
+                                const bool restored=switchedSpike==(index-15+1)%5 && arsenal.slot[int(Weapon::Spike)]==switchedSpike;
+                                note(std::format("spike impact variant,{},selection restored,{}",impactVariant,restored));
+                                seen=seen && restored && impactVariant==index-15 && (index==16 || index==17 || !fieldsSeen);
+                            }else seen=seen && impactVariant==index-10;
+                            if(holdBow){
+                                const bool restored=switchedBow==(index-10+1)%5 && arsenal.slot[int(Weapon::Arc)]==switchedBow;
+                                note(std::format("post-impact selection,{},{}",switchedBow,restored));
+                                seen=seen && restored;
+                            }
                             auto* target=trainingEnemy.get();
                             if(!target){finish("practice target missing");return;}
+                            if(sealCheck || spikeTalents){
+                                const float health=Moon::Vitals::get_Health(Moon::Entity::get_Vitals(reinterpret_cast<app::Entity*>(target)));
+                                note(std::format("target health loss,{}",healthBefore-health));
+                            }
                             auto at=U::Transform::get_position(U::Component::get_transform(reinterpret_cast<app::Component_1*>(target)));
                             float dx=at.x-trainingEnemy.anchor.x,dy=at.y-trainingEnemy.anchor.y;
                             note(std::format("target displacement,{:.4f},{:.4f}",dx,dy));
                             if(std::hypot(dx,dy)>.05f){finish("practice target moved");return;}
                         }
-                        seen=seen && hits>0 && (bowTargets || (shots>0 && (index!=26 || fieldsSeen>0)));
+                        seen=seen && hits>0 && (stationary || (shots>0 && (index!=26 || fieldsSeen>0)));
                         static int misses=0;
                         if(bowTargets && !seen && misses++<2){
                             note("no confirmed hit,realigning");
                             issued=0;start=now+.2f;return;
                         }
                         misses=0;
-                        if(!seen && !bowTargets && stage+1<std::size(hunting)){
+                        if(!seen && !stationary && stage+1<std::size(hunting)){
                             note("no confirmed shot damage,trying next site");
                             stage++;arrival=-1;issued=0;return;
                         }
                     }
-                    if(!sentryCheck && (index==6 || index==7 || index==13 || index==16 || index==17 || index==25))
+                    if(!sentryCheck && !meleeTalents && (index==6 || index==7 || index==13 || index==16 || index==17 || index==25))
                         seen=seen && fieldsSeen>0;
-                    if(!index && !seen){
+                    if(!index && !seen && !sealCheck){
                         note("no baseline swing,relocating");
                         stage++;arrival=-1;issued=0;framed=false;return;
                     }
                     if(seen)++passed;
-                    note(std::format("result,{},{},{}",arsenal.get(testWeapon).name,seen,layers));
+                    note(std::format("result,{},{},{}",stationary && !sealCheck?genesis::weapons[int(testWeapon)][index%5].name:arsenal.get(testWeapon).name,seen,layers));
                     if(radiantCheck){
                         constexpr int lightTakes[]={2,9,14,32,33,36};
                         static int takeNumber=0;
                         index=lightTakes[++takeNumber];
+                    }else if(spikeTalents && !holdSpike){
+                        holdSpike=true;
                     }else if(testWeapon==Weapon::Arc && !holdBow){
                         holdBow=true;
                     }else{
+                        holdSpike=false;
                         holdBow=false;
                         ++index;
                     }

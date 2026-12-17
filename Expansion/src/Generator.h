@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <string>
 namespace genesis {
+enum class SeedLoad {Legacy,Verified,Failed};
+SeedLoad loadLocalSeed(const std::filesystem::path& path);
 bool applyWorldSettings(const std::filesystem::path& session,const std::filesystem::path& world);
 struct Generator {
     void* process=nullptr;

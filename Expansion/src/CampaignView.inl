@@ -97,12 +97,12 @@
                     int index=c.parameterIndex(i);
                     if(index<0){label(83,y+8,"Enable a configurable header first.",dim);continue;}
                     auto p=genesis::parameters[index];
-                    label(83,y+8,genesis::headers[p.header],dim);
-                    label(416,y+8,p.key,white);
+                    label(83,y+8,genesis::headerInfo[p.header].label,dim);
+                    label(416,y+8,p.label,white);
                     label(834,y+8,p.kind==genesis::Kind::Switch?(c.values[index]?"On":"Off"):std::to_string(c.values[index])+(p.kind==genesis::Kind::Chance?"%":""),cyan);
                     continue;
                 }
-                label(83,y+8,c.page==1?world[i]:c.page==2?genesis::tricks[i]:genesis::headers[i],white);
+                label(83,y+8,c.page==1?world[i]:c.page==2?genesis::tricks[i]:genesis::headerInfo[i].label,white);
                 auto toggle=[](bool on){return on?"On":"Off";};
                 std::string value;
                 if(c.page==1){
@@ -127,6 +127,18 @@
             if(c.page==1 || c.page==3 || c.page==5){
                 const char* warning=c.setupWarning();
                 if(*warning)label(83,531,warning,gold);
+                else if(c.page==3 || c.page==5){
+                    const int param=c.page==5?c.parameterIndex(c.option):-1;
+                    if(c.page==3 || param>=0){
+                        const int index=param<0?c.option:genesis::parameters[param].header;
+                        const std::string_view key=genesis::headers[index];
+                        const char* hint=genesis::headerInfo[index].hint;
+                        if(c.talents && index==genesis::utilityHeader)hint="Twillen sells 5 of the 22 talent points and Water Breath.";
+                        if(c.talents && key=="fragment_overflow")hint="With General Utility's Overflow, life and energy fragments refill both resources.";
+                        if(param>=0 && key=="relics")hint="Choose 1 to 11 relics, or set the count to 0 to use the chance per region.";
+                        label(83,531,hint,dim);
+                    }
+                }
                 else if(c.page==1 && c.option==0)
                     label(83,531,"Sets which moves the seed can require to reach items.",dim);
             }

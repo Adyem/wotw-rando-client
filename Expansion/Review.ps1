@@ -1,4 +1,50 @@
-param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck)
+param([int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck,[switch]$BowTalents,[switch]$SpikeTalents,[switch]$SealCheck,[switch]$MeleeTalents,[switch]$RegenCheck,[string]$ShopReloadRun,[switch]$GoalCheck,[switch]$UtilityCheck,[switch]$FragmentCheck)
+if($FragmentCheck){
+    if($SecondSeed -or $SecondRun -or $ProfilesRun -or $GoalCheck -or $UtilityCheck -or $ShopReloadRun){throw 'Use a separate fragment test.'}
+    $Unified=$true
+    $LiveCheck=$true
+}
+if($UtilityCheck){
+    if($SecondSeed -or $SecondRun -or $GoalCheck -or $ShopReloadRun){throw 'Use a separate Utility Twillen run.'}
+    if($ProfilesRun){$SwitchCheck=$true;$VendorCheck=$true}
+    else{$Unified=$true;$LiveCheck=$true}
+}
+function Assert-UtilityOffers([string]$folder){
+    $lines=Get-Content -LiteralPath "$folder\world.wotwr" -Encoding UTF8
+    $points=@(Get-Content -Raw -LiteralPath "$folder\rewards.json" | ConvertFrom-Json | ForEach-Object {$_} | Where-Object name -eq 'Talent Point')
+    if($points.Count -ne 22 -or $lines -cnotcontains '2|19|2|23' -or $lines -cnotcontains '3|1|8|2|119|int|375'){
+        throw 'Expected 22 points and Water Breath at 375 Spirit Light.'
+    }
+    $slots=22,40,26,1,5
+    $prices=100,200,300,300,400
+    for($i=0;$i -lt 5;$i++){
+        $slotId=$slots[$i]
+        $grant="2|$slotId|8|9|$(50+$i)|int|1"
+        if($lines -cnotcontains $grant -or $lines -cnotcontains "2|$slotId|6|Talent Point" -or
+           $lines -cnotcontains "3|1|8|2|$(100+$slotId)|int|$($prices[$i])"){
+            throw "Unexpected Utility Twillen offer in slot $slotId"
+        }
+    }
+}
+if($GoalCheck){
+    if($SecondSeed -or $ProfilesRun -or $ShopReloadRun){throw 'Run the goal selection check separately'}
+    $Unified=$true
+    $LiveCheck=$true
+}
+if($ShopReloadRun){
+    if($ShopCheck -or $RegenCheck -or $Retry -or $TalentCheck -or $ShopReloadRun -notmatch '^review-[0-9-]+$'){throw 'Choose a completed shop run separately'}
+    $Unified=$true
+    $TalentCheck=$true
+}
+if($RegenCheck){
+    if($ShopCheck -or $TalentCheck -or $Retry){throw 'Run the Regeneration batch separately'}
+    $TalentCheck=$true
+    $Unified=$true
+}
+if($MeleeTalents){$ArsenalCheck=$true;$Unified=$true}
+if($SealCheck){$ArsenalCheck=$true;$Unified=$true}
+if($SpikeTalents){$ArsenalCheck=$true;$Unified=$true}
+if($BowTalents){$BowTargets=$true;$Unified=$true}
 if($SkullCheck){
     if($ProfilesRun -or $WorldCheck -or $LiveCheck -or $TalentCheck -or $ShopCheck -or $ShrineCheck){throw 'Run the skull scenario separately.'}
     $Unified=$true
@@ -17,13 +63,14 @@ if($ProfilesRun){
     if($ProfilesRun -notmatch '^review-[0-9-]+$'){throw 'Invalid profile source'}
     $Unified=$true
 }
-if($Unified -and !$ProfilesRun -and !$LiveCheck -and !$StandardCheck -and !$BowTargets -and !$ShopCheck -and !$TalentCheck -and !$PickupCheck){throw 'Choose a unified world, pickup, talent, shop or bow target check'}
 if($LiveCheck){
     if($HandoffCheck -or $ResumeRun -or $WorldCheck -or $StandardCheck -or $GeneratedRun){throw 'Run the preloaded world check separately'}
     $GenerateCheck=$true
 }
-if(@($BurstCheck,$BowCheck,$BowTargets,$SentryCheck,$RadiantCheck | Where-Object {$_}).Count -gt 1){throw 'Choose one comparison set'}
+if(@($BurstCheck,$BowCheck,$BowTargets,$SentryCheck,$RadiantCheck,$SpikeTalents,$SealCheck,$MeleeTalents | Where-Object {$_}).Count -gt 1){throw 'Choose one comparison set'}
 if($BowTargets -or $SentryCheck -or $BurstCheck -or $RadiantCheck -or $BowCheck){$ArsenalCheck=$true}
+if($Unified -and !$ProfilesRun -and !$LiveCheck -and !$StandardCheck -and !$ArsenalCheck -and !$ShopCheck -and !$TalentCheck -and !$PickupCheck){throw 'Choose a unified world, pickup, talent, shop or weapon check'}
+if($ArsenalCheck -and $ProfilesRun){throw 'Run the arsenal check separately from profile switches'}
 if($ArsenalCheck -and ($StandardCheck -or $PickupCheck -or $SetupCheck -or $GenerateCheck -or $ResumeRun -or $HandoffCheck -or $WorldCheck -or $TalentCheck -or $ShopCheck -or $Retry)){throw 'Run the arsenal check separately'}
 if($StandardCheck){
     if($GenerateCheck -or $ResumeRun -or $HandoffCheck){throw 'Run standard and randomized starts separately'}
@@ -41,6 +88,13 @@ $root=Join-Path $PSScriptRoot 'build\phase1\runtime'
 $id='review-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')
 $run=Join-Path $root $id
 $source=Join-Path $root "Practice\SandboxSaves\saveFile$Slot.uberstate"
+if($ShopReloadRun){
+    $previousShop="$root\$ShopReloadRun"
+    $source="$previousShop\SandboxSaves\saveFile0.uberstate"
+    if((Get-Content "$previousShop\WorldSession\shop-result.txt") -ne 'pass'){throw 'Shop test failed'}
+    $expectedLight=[int](Get-Content "$previousShop\WorldSession\shop-wallet.txt")
+    if([int](Get-Content "$previousShop\WorldSession\shop-checkpoint.txt") -ne $expectedLight){throw 'Wallet mismatch at checkpoint'}
+}
 if($Slot -lt 0 -or $Slot -gt 9 -or !(Test-Path -LiteralPath $source -PathType Leaf)){throw 'Choose an existing practice slot.'}
 if(!(Test-Path -LiteralPath $Videos -PathType Container)){throw 'Set -Videos to the existing ShadowPlay game folder.'}
 
@@ -98,8 +152,9 @@ try {
     Start-Sleep -Seconds 2
     Set-Content "$run\record.flag" 'go'
     while(!(Test-Path "$run\done.txt")){
-        if($proc.HasExited -or [ReviewWindow]::Foreground() -ne $proc.Id -or ((Get-Date)-$started).TotalSeconds -gt 240){
-            Set-Content "$run\stop.flag" 'stopped'
+        $interruption=if($proc.HasExited){'game exited'}elseif([ReviewWindow]::Foreground() -ne $proc.Id){'game lost focus'}elseif(((Get-Date)-$started).TotalSeconds -gt 240){'capture exceeded 240 seconds'}
+        if($interruption){
+            Set-Content "$run\stop.flag" $interruption
             break
         }
         if(Test-Path "$run\resume-prompt.flag"){
@@ -113,11 +168,11 @@ try {
         }
         Start-Sleep -Milliseconds 200
     }
-    if($TalentCheck){
-        for($i=0;$i -lt 70;$i++){
+    if($TalentCheck -and !$RegenCheck -and !$ShopReloadRun){
+        for($i=0;$i -lt 120;$i++){
             if($proc.HasExited -or [ReviewWindow]::Foreground() -ne $proc.Id -or (Test-Path "$run\stop.flag")){break}
             Start-Sleep -Milliseconds 200
-            $resultFile=if($ShopCheck){'shop-result.txt'}else{'allocation-result.txt'}
+            $resultFile=if($ShopCheck){'shop-checkpoint.txt'}else{'allocation-result.txt'}
             if((Test-Path (Join-Path $run $resultFile)) -and $i -ge 10){
                 Start-Sleep -Milliseconds 1500
                 break
@@ -141,6 +196,7 @@ Copy-Item -LiteralPath $file.FullName -Destination "$run\review.mp4"
 if((Get-FileHash -LiteralPath $source).Hash -ne $hash){throw 'Practice source changed during this run.'}
 Write-Output "ShadowPlay original $($file.FullName)"
 Write-Output "Video $run\review.mp4  ($seconds seconds)"
+if($interruption){throw "Review interrupted ($interruption). Recording saved in $run"}
 
 }
 Assert-CaptureIdle
@@ -158,11 +214,22 @@ $hash | Set-Content "$run\source.sha256"
 Set-Content "$run\review.flag" $id
 if($RadiantCheck){Set-Content "$run\radiant.flag" 'Gold comparison'}
 if($BowTargets){Set-Content "$run\bow-targets.flag" 'Spirit Arc encounters'}
+if($BowTalents){Set-Content "$run\bow-talents.flag" 'Bow and general offense'}
+if($MeleeTalents){Set-Content "$run\melee-talents.flag" 'Sword and hammer'}
+if($SealCheck){Set-Content "$run\seals.flag" 'Cross-weapon seals'}
+if($SpikeTalents){Set-Content "$run\spike-talents.flag" 'Spike and general offense'}
 if($BowCheck){Set-Content "$run\bow.flag" 'Spirit Arc'}
 if($BurstCheck){Set-Content "$run\burst.flag" 'Light Burst'}
 if($SentryCheck){Set-Content "$run\sentry.flag" 'live'}
 if($ArsenalCheck){Set-Content "$run\arsenal.flag" 'weapon comparisons'}
-if($TalentCheck){Set-Content "$run\talent.flag" 'recast and menu'}
+if($RegenCheck){Set-Content "$run\regen.flag" 'repeated casts'}
+elseif($TalentCheck){Set-Content "$run\talent.flag" 'recast and menu'}
+if($ShopReloadRun){
+    $progress=@(Get-ChildItem "$previousShop\SandboxSaves" -Filter 'talents-0-*.json')
+    if($progress.Count -ne 1){throw 'Expected one expansion progress file'}
+    Copy-Item -LiteralPath $progress[0].FullName -Destination "$run\SandboxSaves"
+    Set-Content "$run\shop-reload.flag" $expectedLight -Encoding ASCII
+}
 if($ShopCheck){Set-Content "$run\shop.flag" "shop"}
 if($GenerateCheck){Set-Content "$run\generate.flag" 'generate'}
 if($SetupCheck){Set-Content "$run\setup.flag" 'empty slot'}
@@ -230,7 +297,11 @@ try {
             Set-Content "$session\second-seed.flag" 'compare'
         }
         if($SwitchCheck){Set-Content "$session\switch.flag" 'play both'}
-        if($VendorCheck){
+        if($UtilityCheck){
+            Assert-UtilityOffers $branch
+            Set-Content "$session\utility.flag" 'buy'
+            Set-Content "$session\vendor.flag" 100 -Encoding ASCII
+        }elseif($VendorCheck){
             $seedLines=Get-Content -LiteralPath "$branch\world.wotwr" -Encoding UTF8
             $prices=@($seedLines -cmatch '^3\|1\|8\|2\|102\|int\|[0-9]+$')
             if($prices.Count -ne 1 -or $seedLines -cnotcontains '2|2|8|9|92|int|1' -or
@@ -266,7 +337,9 @@ try {
         }
         if($VendorCheck){
             if(!(Test-Path "$session\TwillenRandom.png")){throw 'Missing randomized shop screenshot'}
-            Write-Output 'Verified Radiant Hammer purchase in the copied randomized world.'
+            if(!(Test-Path "$session\client-visit-3.json")){throw 'Missing post-purchase settings snapshot'}
+            if($UtilityCheck){Write-Output 'Verified one talent point and a 100 Spirit Light payment after switching to vanilla and back.'}
+            else{Write-Output 'Verified Radiant Hammer and Spirit Light after switching to vanilla and back.'}
         }elseif($SecondRun){
             if(!(Test-Path "$session\Continue2.png")){throw 'Missing second world screenshot'}
             & "$PSScriptRoot\CheckWorldCopies.ps1" -Run $run -FirstWorld $prior -SecondWorld $other
@@ -281,6 +354,9 @@ try {
         $session=Join-Path $run 'WorldSession'
         $null=New-Item -ItemType Directory -Path $session
         $scenario=if($StandardCheck){'standard'}else{'generate'}
+        if($GoalCheck){Set-Content "$session\goals.flag" 'mixed goals'}
+        if($UtilityCheck){Set-Content "$session\utility.flag" 'generate'}
+        if($FragmentCheck){Set-Content "$session\fragments.flag" 'real fragment pickups'}
         if($SkullCheck){Set-Content "$session\skulls.flag" 'stack and reload'}
         if($SecondSeed){Set-Content "$session\second-seed.flag" 'generate'}
         foreach($flag in 'review','setup',$scenario){
@@ -324,7 +400,11 @@ try {
             }
             if(!(Test-Path "$session\Conflict.png")){throw 'Missing conflicting settings screenshot'}
         }
-        if((Get-Content "$session\source-request.txt") -cne (Get-Content "$session\source-ready.txt")){throw 'No matching seed acknowledgment'}
+        if($Unified){
+            if(!(Select-String -Quiet -SimpleMatch 'Local seed contents verified for slot 1' -LiteralPath "$session\modloader_log.csv")){
+                throw 'No direct seed content verification'
+            }
+        }elseif(!(Test-Path "$session\source-request.txt") -or (Get-Content "$session\source-request.txt") -cne (Get-Content "$session\source-ready.txt")){throw 'No matching seed acknowledgment'}
         if((Get-FileHash -LiteralPath $standardCopy).Hash -cne $originalHash -or (Test-Path "$run\Worlds\0\campaign.json")){throw 'Standard slot was not preserved'}
         foreach($name in 'Campaign.png','Map.png','Controls.png','World.png','review.mp4'){
             if(!(Test-Path "$session\$name" -PathType Leaf)){throw "Missing $name"}
@@ -335,6 +415,31 @@ try {
             if($settings.Flags.EnableMinimap -or $settings.Values.CameraShakeIntensity -ne 0.65){throw 'Second seed preferences mismatch'}
         }elseif(!$settings.Flags.EnableMinimap -or $settings.Values.CameraShakeIntensity -ne 0.95){throw 'Live preferences mismatch'}
         if(!(Test-Path "$branch\SandboxSaves\saveFile1.uberstate") -or !(Test-Path "$branch\SandboxSaves\talents-1-*.json") -or (Test-Path "$session\SandboxSaves\saveFile1.uberstate")){throw 'Wrong randomized save folder'}
+        if($UtilityCheck){
+            Assert-UtilityOffers $branch
+            if(!(Test-Path "$session\UtilityHeader.png")){throw 'Missing Utility Twillen header capture'}
+            Write-Output "Verified Utility Twillen offers. Follow up with Review.cmd -UtilityCheck -ProfilesRun $id"
+            return
+        }
+        if($GoalCheck){
+            $line=Get-Content "$branch\world.wotwr" | Where-Object { $_.StartsWith('// Config: ') }
+            $goals=($line.Substring(11) | ConvertFrom-Json).worldSettings[0].goals
+            if($goals.Count -ne 4 -or 'Trees' -notin $goals -or 'Wisps' -notin $goals -or 'Quests' -notin $goals -or
+                !($goals | Where-Object { $_.RelicChance -eq .99 }) -or !(Test-Path "$session\Goals.png")){throw 'Wrong goals'}
+            Write-Output 'Verified three completion goals and 99% relic chance on a newly generated save.'
+            return
+        }
+        if($FragmentCheck){
+            $seed=Get-Content "$branch\world.wotwr"
+            foreach($line in '3|0|8|4|150|bool|true','9593|61304|1|0','21786|64677|8|9|64|int|1','21786|22068|8|9|51|int|1','21786|25761|1|0','23987|62973|1|1','24922|46311|1|0'){
+                if($seed -cnotcontains $line){throw "Missing fragment route placement $line"}
+            }
+            foreach($step in 0..5){
+                if(!(Test-Path "$session\Fragment-$step.png")){throw "Missing fragment capture $step"}
+            }
+            Write-Output 'Verified real fragment refills before allocation, with Overflow, and after refund.'
+            return
+        }
         Write-Output "Verified the menu, live seed, client options and shuffled rewards in one process (PID $($proc.Id))."
         return
     }
@@ -372,13 +477,13 @@ try {
         Write-Output "Verified $expected"
         return
     }
-    if($Unified -and ($BowTargets -or $TalentCheck -or $PickupCheck)){
+    if($Unified -and ($ArsenalCheck -or $TalentCheck -or $PickupCheck)){
         $session=Join-Path $run 'WorldSession'
         $null=New-Item -ItemType Directory -Path $session
-        $flags=if($BowTargets){'review','arsenal','bow-targets'}elseif($ShopCheck){'review','talent','shop'}elseif($PickupCheck){'review','pickups'}else{'review','talent'}
-        if($ShrineCheck){$flags+='shrines'}
-        foreach($flag in $flags){
-            Copy-Item -LiteralPath "$run\$flag.flag" -Destination $session
+        foreach($flag in 'review','arsenal','bow-targets','bow-talents','spike-talents','melee-talents','seals','bow','burst','sentry','radiant','regen','talent','shop-reload','shop','pickups','shrines'){
+            if(Test-Path -LiteralPath "$run\$flag.flag"){
+                Copy-Item -LiteralPath "$run\$flag.flag" -Destination $session
+            }
         }
         $game=& "$PSScriptRoot\Play.ps1" -PracticeBuild $profile -ReviewId $id -LiveReview -Unified
     }else{
@@ -397,8 +502,25 @@ if(!$SetupCheck -and !$WorldCheck -and !$StandardCheck -and !$GenerateCheck){
 if($ArsenalCheck){
     Get-Content "$session\timeline.csv" | Select-String ',result,|observed |seal before|target removed'
     if((Get-Content "$session\done.txt") -ne 'arsenal ready'){throw 'Missing native weapon effects. Review the timeline.'}
+    if($MeleeTalents){
+        & python.exe -E -B "$PSScriptRoot\CombatReport.py" --melee "$session\combat.csv"
+        if($LASTEXITCODE -ne 0){throw 'Melee combat measurements failed.'}
+    }
+    if($SpikeTalents){
+        & python.exe -E -B "$PSScriptRoot\CombatReport.py" --spikes "$session\combat.csv"
+        if($LASTEXITCODE -ne 0){throw 'Spike combat measurements failed.'}
+    }
+    if($SealCheck){
+        & python.exe -E -B "$PSScriptRoot\CombatReport.py" --seals "$session\combat.csv"
+        if($LASTEXITCODE -ne 0){throw 'Cross-weapon seal damage mismatch.'}
+    }
+    if($SentryCheck){
+        & python.exe -E -B "$PSScriptRoot\CombatReport.py" --sentry "$session\combat.csv"
+        if($LASTEXITCODE -ne 0){throw 'Sentry measurements failed. Inspect combat.csv.'}
+    }
     if($BowTargets){
-        & python.exe -E -B "$PSScriptRoot\CombatReport.py" "$session\combat.csv"
+        $reportArgs=@(if($BowTalents){'--bow-talents'};"$session\combat.csv")
+        & python.exe -E -B "$PSScriptRoot\CombatReport.py" @reportArgs
         if($LASTEXITCODE -ne 0){throw 'Bow target measurements failed. Inspect combat.csv.'}
     }
     return
@@ -443,6 +565,45 @@ if($SetupCheck){
     Write-Output 'Campaign settings opened and cancelled without creating a save.'
     return
 }
+if($ShopReloadRun){
+    Get-Content "$session\timeline.csv"
+    if((Get-Content "$session\done.txt") -ne 'shop restored'){throw 'Native balance or expansion unlocks did not persist'}
+    Write-Output "Verified $expectedLight Spirit Light and Twillen purchases in a fresh game process."
+    return
+}
+if($RegenCheck){
+    if((Get-Content "$session\done.txt") -ne 'regen ready'){throw "Incomplete Regeneration batch in $session"}
+    $timeline=Import-Csv "$session\timeline.csv"
+    $modes='Fire','Radiant','Frost','Lightning','Wind','Base'
+    $culture=[Globalization.CultureInfo]::InvariantCulture
+    foreach($i in 0..11){
+        $events=@($timeline | Where-Object { $_.take -eq "$i" -and $_.event -in 'regen-start','cast','recast-press','heal-complete','wheel-buffered','fresh-press','regen-end' })
+        $context=if($i -lt 6){'low'}else{'full'}
+        if(($events.event -join ',') -ne 'regen-start,cast,recast-press,heal-complete,wheel-buffered,cast,heal-complete,fresh-press,cast,heal-complete,regen-end' -or
+           $events[0].mode -ne $modes[$i%6] -or $events[0].context -ne $context -or $events[-1].mode -ne $events[0].mode){
+            throw "Unexpected Regeneration sequence for take $i in $session"
+        }
+        $animations=@($timeline | Where-Object { $_.take -eq "$i" -and $_.event -in 'cast','charge-rate','release-effect','heal-release','heal-complete' })
+        if(($animations.event -join ',') -ne ((@('cast,charge-rate,release-effect,heal-release,heal-complete') * 3) -join ',')){
+            throw "Incomplete native Regeneration animation on take $i"
+        }
+        $hp=[double]::Parse($events[-1].context,$culture)
+        if($i -ge 6){
+            $lowHP=[double]::Parse(($timeline | Where-Object { $_.take -eq "$($i-6)" -and $_.event -eq 'regen-end' }).context,$culture)
+            $preset=[Math]::Max(1.0,$hp*.25)
+            if($hp -le 0 -or ($i -lt 8 -and $lowHP -le $preset) -or ($i -ge 8 -and [Math]::Abs($lowHP-$preset) -gt .01)){
+                throw "Unexpected health after $($events[0].mode) casts"
+            }
+        }
+        foreach($n in 5,8){
+            $from=if($n -eq 5){3}else{7}
+            $delay=[double]::Parse($events[$n].seconds,$culture)-[double]::Parse($events[$from].seconds,$culture)
+            if($delay -lt 0 -or $delay -gt .15){throw "Recast delayed by $delay seconds on take $i"}
+        }
+    }
+    Write-Output 'Verified 36 Regeneration casts at low and full health.'
+    return
+}
 if($TalentCheck){
     $run=$session
     Get-Content "$run\timeline.csv"
@@ -458,6 +619,12 @@ if($TalentCheck){
         if(!(Test-Path "$run\shop-result.txt")){throw 'Shop timed out'}
         Get-Content "$run\shop-result.txt"
         if((Get-Content "$run\shop-result.txt") -ne 'pass'){throw 'Shop transaction failed'}
+        if([int](Get-Content "$run\shop-checkpoint.txt") -ne [int](Get-Content "$run\shop-wallet.txt")){throw 'Wrong balance at checkpoint'}
+        $saveRoot=if($Unified){Split-Path $run -Parent}else{$run}
+        if((Get-FileHash "$saveRoot\SandboxSaves\saveFile0.uberstate").Hash -eq $hash){throw 'Native save did not change'}
+        foreach($shot in 'OreGate','TempestPreview','TempestBought','Affinities','LockedWeapon','Recovery'){
+            if(!(Test-Path "$run\$shot.png")){throw "Missing shop capture $shot"}
+        }
     }
     if(!$ShopCheck){
         if(!(Test-Path "$run\allocation-result.txt")){throw 'Controller allocation check timed out'}
@@ -466,7 +633,10 @@ if($TalentCheck){
         foreach($screen in 'Allocated','Required','ArcBranch','SpikeBranch','TreeSelector','Offense','Utility','GeneralUtility','Movement','DoubleJump','GeneralMovement','Seeker'){
             if(!(Test-Path "$run\$screen.png")){throw "Missing $screen screenshot"}
         }
-        Write-Output 'Verified allocation, blocked refund, successful refund, weapon branches and all four tabs.'
+        foreach($screen in 'Tailwind','Mastery','UtilityOnly'){
+            if(!(Test-Path "$run\$screen.png")){throw "Missing $screen screenshot"}
+        }
+        Write-Output 'Verified allocation, refunds, four tabs, talents-only Launch and Regenerate selection.'
     }
     if(!(Get-ChildItem "$run\Genesis-*.png")){throw 'No menu screenshot'}
     return

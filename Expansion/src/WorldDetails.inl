@@ -100,15 +100,11 @@
                     add("Spawn",spawn);
                     add("Doors",setting(w,"randomizeDoors"));
                     if(w.contains("goals")){
-                        std::string names;
-                        for(auto& goal:w.at("goals")){
-                            if(!names.empty())names+=", ";
-                            names+=goal.is_string()?goal.get<std::string>():goal.dump();
-                        }
-                        add("Goals",names.empty()?"None":names);
+                        const auto goals=genesis::goalLines(genesis::effectiveGoals(w));
+                        for(size_t i=0;i<goals.size();++i)add(i?"":"Goals",goals[i]);
                     }
                     if(w.contains("tricks"))add("Tricks",std::to_string(w["tricks"].size()));
-                    if(w.contains("headers"))add("Headers",std::to_string(w["headers"].size()));
+                    if(w.contains("headers"))add("Headers",std::to_string(w["headers"].size()+genesis::inlineUtility(w)));
                     break;
                 }
             }catch(const std::exception&){modloader::info("Genesis","Some world details could not be read");}

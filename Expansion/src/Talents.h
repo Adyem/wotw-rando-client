@@ -19,7 +19,7 @@ inline constexpr Talent comfort[]={
 };
 inline constexpr Talent identity[][4]={
     {{"Follow Through","Hit again within 0.55s to deal 15% more damage."},{"Rising Cut","Hits while Ori is airborne add 0.2s of stun."},{"Inside Guard","Hits within 2m restore 0.5 life."},{"Crosscut","Hits within 0.55s of the last hit\nrestore 0.12 energy."}},
-    {{"Impale","Charged spikes gain 25% damage."},{"Pinning Point","Hits beyond 4m add 0.25s of stun."},{"Risky Throw","Hits within 4m restore 0.3 energy."},{"Sky Lance","Hits while Ori is airborne add 40% knockback."}},
+    {{"Impale","Hold until Spike leaves Ori's hand\nto deal 25% more damage."},{"Pinning Point","Hits beyond 4m add 0.25s of stun."},{"Risky Throw","Hits within 4m restore 0.3 energy."},{"Sky Lance","Hits while Ori is airborne add 40% knockback."}},
     {{"Crossfire","Sentry shots deal 20% more damage to\nenemies within 5m of Ori."},{"Suppress","Hits within 0.65s of the last hit\nadd 0.08s of stun."},{"Watchtower","Hits beyond 5m restore 0.08 energy."},{"Relay","Hits while Ori is airborne restore 0.25 life."}},
     {{"Fracture","Each hammer hit adds 0.2s of stun."},{"Aftershock","Wait at least 1s between hammer hits\nto deal 20% more damage."},{"Earthbound","Ground hits restore 0.5 life."},{"Launchpad","Air hits gain 60% knockback."}},
     {{"Quickshot","Hit again within 0.6s to restore 0.1 energy."},{"Draw Weight","Charged shots gain 25% damage."},{"Long Sight","Hits beyond 7m gain 15% damage."},{"Wingclip","Hits while Ori is airborne add 0.15s of stun."}}
@@ -136,6 +136,7 @@ inline constexpr Talent general[][15]={
 // Preserve the same node IDs and tier costs in worlds without affinities.
 inline Talent node(int tree,int i,bool elements=true){
     if(!elements){
+        if(tree==6 && i==7)return {"Tailwind","Gain 0.1 energy when launching sideways\nor downward."};
         if(i>=8 && i<12){
             static constexpr Talent strikes[]={
                 {"Opening Strike","Your first hit with this weapon deals 12% more\ndamage. Wait 1s between hits to repeat."},
@@ -243,8 +244,9 @@ struct Talents {
     float motionScale(int tree)const{return tree>=8 && tree<=11 && has(tree,4)?1.1f:1.f;}
     float launchCooldown(float base)const{return has(6,0)?base*.9f:base;}
     struct LaunchReward {float energy,life,tempo;};
-    LaunchReward launchReward(float vertical,bool activeTempo)const{
-        return {vertical>0 && has(6,2)?.1f:0.f,has(6,3)?.3f:0.f,activeTempo && has(6,7)?.6f:0.f};
+    LaunchReward launchReward(float vertical,bool activeTempo,bool baseOnly=false)const{
+        const bool energy=vertical>0?has(6,2):baseOnly && has(6,7);
+        return {energy?.1f:0.f,has(6,3)?.3f:0.f,!baseOnly && activeTempo && has(6,7)?.6f:0.f};
     }
     static bool valid_tree(unsigned v){
         if(v>0x7fff || std::popcount(v)>limit || std::popcount(v>>12)>1)return false;

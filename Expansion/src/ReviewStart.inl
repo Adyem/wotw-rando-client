@@ -68,11 +68,25 @@
     }
     namespace review {
         bool bowTargets=false,bowCheck=false,holdBow=false,bowConfirmed=false;
+        int impactVariant=-1;
+        bool spikeTalents=false;
+        bool sealCheck=false,meleeTalents=false,regenCheck=false;
+        struct MeleeTake {Weapon weapon; int slot; bool breaks=false;};
+        constexpr MeleeTake meleeTakes[]={
+            {Weapon::Edge,0},{Weapon::Edge,1},{Weapon::Edge,3},{Weapon::Edge,4},
+            {Weapon::Edge,5},{Weapon::Edge,2},{Weapon::Hammer,0,true},
+            {Weapon::Hammer,1},{Weapon::Hammer,2},{Weapon::Hammer,3},
+            {Weapon::Hammer,4},{Weapon::Edge,0,true},{Weapon::Hammer,0}
+        };
+        int switchedSpike=-1;
+        bool holdSpike=false;
+        app::Vector3 spikeTarget{};
+        int switchedBow=-1;
         bool armedShot=false,burstConfirmed=false;
         using namespace genesis::review;
         bool copiedSave=false,profiles=false;
         int profileIndex=0;
-        bool switchCheck=false,continuing=false,secondSeed=false;
+        bool switchCheck=false,continuing=false,secondSeed=false,goalCheck=false,utilityCheck=false,fragmentCheck=false;
         bool skullCheck=false;
         int visits=0;
         float profileSince=-1;
@@ -107,8 +121,12 @@
             seen=true;
             auto* flag=std::getenv("GENESIS_REVIEW");
             requested=enabled && flag && std::string(flag)=="1" && std::filesystem::exists(modloader::base_path()/"review.flag");
+            regenCheck=requested && std::filesystem::exists(modloader::base_path()/"regen.flag");
             arsenalCheck=requested && std::filesystem::exists(modloader::base_path()/"arsenal.flag");
             bowTargets=arsenalCheck && std::filesystem::exists(modloader::base_path()/"bow-targets.flag");
+            spikeTalents=arsenalCheck && std::filesystem::exists(modloader::base_path()/"spike-talents.flag");
+            meleeTalents=arsenalCheck && std::filesystem::exists(modloader::base_path()/"melee-talents.flag");
+            sealCheck=meleeTalents || (arsenalCheck && std::filesystem::exists(modloader::base_path()/"seals.flag"));
             bowCheck=bowTargets || arsenalCheck && std::filesystem::exists(modloader::base_path()/"bow.flag");
             radiantCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"radiant.flag");
             burstCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"burst.flag");
@@ -139,6 +157,9 @@
             }
             profiles=requested && genesis::unified() && std::filesystem::exists(modloader::base_path()/"profiles.flag");
             switchCheck=profiles && std::filesystem::exists(modloader::base_path()/"switch.flag");
+            goalCheck=requested && std::filesystem::exists(modloader::base_path()/"goals.flag");
+            utilityCheck=requested && std::filesystem::exists(modloader::base_path()/"utility.flag");
+            fragmentCheck=requested && std::filesystem::exists(modloader::base_path()/"fragments.flag");
             secondSeed=requested && std::filesystem::exists(modloader::base_path()/"second-seed.flag");
             if(requested){
                 setupCheck=std::filesystem::exists(modloader::base_path()/"setup.flag");

@@ -36,7 +36,7 @@
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenNextTab, app::MenuTabManager* self){
         if(book() && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory){
             tabs=self;
-            if(forge.enabled)enter_affinities(1);else enter_debug(1);
+            if(forge.enabled || talents.enabled)enter_affinities(1);else enter_debug(1);
             return;
         }
         next::MenuTabManager::OpenNextTab(self);
@@ -234,7 +234,7 @@
         bool forgeKey=U::Input::GetKeyDown_1(Key::F7)||U::Input::GetKeyDown_1(Key::JoystickButton8);
         if(shopPage){shop_update();return;}
         if(store && talents.enabled && !worldClient){enter_shop(true);return;}
-        if(inventory && forge.enabled && forgeKey && !open){enter_affinities(1);return;}
+        if(inventory && (forge.enabled || talents.enabled) && forgeKey && !open){enter_affinities(1);return;}
         if(store && (forge.enabled || talents.enabled) && forgeKey && !open){enter_shop(true);return;}
         if(store)return;
         bool onShards=talents.enabled && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Shards;
@@ -323,7 +323,7 @@
             else if((k&Accept) && add_debug_light(lightGrant))lightGrant.editing=false;
             return;
         }
-        if(!toggle && (k&Prev) && enteredFrom && forge.enabled){
+        if(!toggle && (k&Prev) && enteredFrom && (forge.enabled || talents.enabled)){
             lightGrant.editing=false;
             enter_affinities(enteredFrom);return;
         }
@@ -350,6 +350,59 @@
         }
         else if((k&Accept)||((k&(Left|Right)) && ((cursor>=Life&&cursor<=MaxEnergy)||(cursor>=Edge&&cursor<=Element)||cursor==Choose)))
             debug_action(cursor,(k&Left)?-1:1);
+    }
+    // Continue the disposable allocation run with weapon affinities disabled.
+    // The branch selector remembers Launch from the preceding navigation pass.
+    void check_mastery(float now){
+        using namespace app::classes;
+        static unsigned step=0;
+        static float due=0;
+        if(now<due)return;
+        const auto result=modloader::base_path()/"allocation-result.txt";
+        const auto fail=[&]{std::ofstream(result)<<std::format("mastery step {}",step);};
+        if(std::filesystem::exists(result))return;
+        auto capture=[](const char* name){
+            U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/name).wstring()));
+        };
+        auto* menu=Game::UI::get_Menu();
+        if(step==0){
+            forge.enabled=false;
+            change(0);
+            if(!save_talents()){fail();return;}
+        }
+        constexpr unsigned path[]={Up,Up,Right,Right,Down,Down,Accept,Down,Left,Accept,Down,Right,Accept};
+        if(step<std::size(path)){
+            if(!open || !talentPage || forge.enabled){fail();return;}
+            if(step==9){
+                if(talentTree!=6 || talentNode!=7 || talents.spent(6)!=1){fail();return;}
+                capture("Tailwind.png");
+            }
+            pending=path[step];
+        }else if(step==std::size(path)){
+            if(talentTree!=6 || talentNode!=8 || !talents.has(6,7) || !talents.has(6,8) ||
+               talents.unspent()!=0 || talents.choice(6,7)!=genesis::Talents::Choice::Dependent){fail();return;}
+            capture("Mastery.png");
+        }else if(step==std::size(path)+1){
+            leave_debug();
+            MenuScreenManager::ChangeScreen(menu,ScreenId::Inventory);
+        }else if(step==std::size(path)+2){
+            if(menu->fields.CurrentScreen!=ScreenId::Inventory)return;
+            auto* managers=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::MenuTabManager::get_class()));
+            if(!managers || !managers->max_length)return;
+            MenuTabManager::OpenNextTab(reinterpret_cast<app::MenuTabManager*>(managers->vector[0]));
+        }else{
+            if(!open || !shopPage || merchant || shopTab!=recoveryTab || forge.enabled){fail();return;}
+            if(step==std::size(path)+3)pending=Down;
+            else if(step==std::size(path)+4)pending=Right;
+            else if(step==std::size(path)+5)pending=Accept;
+            else{
+                if(regen.kind!=Regen::Radiant || forge.recovery!=regen.kind || talents.unspent()!=0){fail();return;}
+                capture("UtilityOnly.png");
+                std::ofstream(result)<<"pass";
+                return;
+            }
+        }
+        ++step;due=now+.34f;
     }
     void check_store(){
         static int step=0;
@@ -384,7 +437,53 @@
                 light_balance()==before-Forge::lesson(0)-Forge::price(1);
             modloader::info("Genesis",std::format("shop {} balance {} lessons {} mask {} {}",ok,light_balance(),talents.upgrades,forge.owned,feedback));
             if(!ok){std::ofstream(modloader::base_path()/"shop-result.txt")<<"purchase failed";step=4;return;}
-            before=light_balance();step=5;due=now+.8f;return;
+            before=light_balance();step=21;due=now+.8f;return;
+        }
+        if(step>=21){
+            auto fail=[&](const char* reason){
+                std::ofstream(modloader::base_path()/"shop-result.txt")<<reason;step=4;
+            };
+            if(!shopPage || !merchant || !at_twillen()){fail("lost merchant");return;}
+            auto capture=[](const char* name){
+                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/name).wstring()));
+            };
+            if(step==21){
+                shopTab=0;shopRow=0;shop_action();shop_action();
+                if(shopConfirm || feedback!="Already learned." || light_balance()!=before){fail("duplicate lesson");return;}
+                shopTab=1;shopRow=5;
+                for(int ore=1;ore<=7;++ore)talents.discoveries.insert(std::format("practice-ore-{}",ore));
+                shop_action();
+                if(shopConfirm || feedback!="Find more Gorlek Ore first." || forge.unlocked(0,5) ||
+                   light_balance()!=before){fail("ore gate");return;}
+                capture("OreGate.png");
+            }else if(step==22){
+                talents.discoveries.insert("practice-ore-8");
+                shop_action();
+                if(!shopConfirm || forge.unlocked(0,5) || light_balance()!=before){fail("preview charged");return;}
+                capture("TempestPreview.png");
+            }else if(step==23){
+                pending=Back;shop_update();
+                if(shopConfirm || !shopPage || forge.unlocked(0,5) || light_balance()!=before){fail("cancel charged");return;}
+                shop_action();shop_action();
+                if(forge.owned!=(Forge::bit(0,1)|Forge::bit(0,5)) || arsenal.slot[0]!=5 ||
+                   light_balance()!=before-550){fail("out-of-order purchase");return;}
+                before=light_balance();
+                capture("TempestBought.png");
+            }else if(step==24){
+                // Force the normal progress loader to recover the paid unlocks from disk.
+                const auto file=talentFile;
+                load_talents(false);
+                load_talents(true);
+                if(file.empty() || talentFile!=file || !talents.enabled || talents.upgrades!=1 ||
+                   !talents.has(0,4) || talents.unspent()!=3 || talents.discoveries.size()!=8 ||
+                   forge.owned!=(Forge::bit(0,1)|Forge::bit(0,5)) || forge.equipped[0]!=5 ||
+                   light_balance()!=before){fail("shop progress reload");return;}
+            }else{
+                shopRow=1;shop_action();
+                if(shopConfirm || arsenal.slot[0]!=1 || light_balance()!=before){fail("free re-equip");return;}
+                step=5;due=now+.5f;return;
+            }
+            ++step;due=now+.6f;return;
         }
         if(step==5){
             // Reproduce finding a shuffled affinity before its base skill in this disposable copy.
@@ -424,10 +523,32 @@
                 case 14:ok&=grid && shopRow==0 && arsenal.slot[0]==1;button=Accept;break;
                 case 15:ok&=grid && arsenal.slot[0]==0 && forge.equipped[0]==0;button=Right;break;
                 case 16:ok&=grid && arsenal.slot[0]==0;button=Accept;break;
-                case 17:ok&=grid && arsenal.slot[0]==1 && forge.equipped[0]==1;button=Next;break;
+                case 17:{
+                    static int pick=0;
+                    ok&=grid && arsenal.slot[0]==1 && forge.equipped[0]==1;
+                    if(pick==0){ok&=shopTab==1 && shopRow==1;button=Up;}
+                    else if(pick<=3){
+                        ok&=shopTab==recoveryTab && shopRow==pick && regen.kind==Regen::Fire && forge.recovery==Regen::Fire;
+                        button=pick==3?Accept:Right;
+                    }else{
+                        ok&=shopTab==recoveryTab && regen.kind==Regen::Frost && forge.recovery==Regen::Frost;
+                        U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Recovery.png").wstring()));
+                        button=Next;
+                    }
+                    if(++pick<=4)--step;
+                    break;
+                }
                 case 18:ok&=open && !shopPage && !talentPage;button=Prev;break;
                 case 19:ok&=grid;button=Prev;break;
-                case 20:ok&=!open && menu->fields.CurrentScreen==ScreenId::Inventory;break;
+                case 20:
+                    ok&=!open && menu->fields.CurrentScreen==ScreenId::Inventory && paidShopSave==talentFile;
+                    // Exclude the synthetic shuffled Spike reward from the saved purchases.
+                    forge.owned&=~Forge::bit(int(Weapon::Spike),2);
+                    if(ok && save_talents()){
+                        std::ofstream(modloader::base_path()/"shop-wallet.txt")<<before;
+                        app::classes::MenuScreenManager::HideMenuScreen(menu,false,true);
+                    }else ok=false;
+                    break;
             }
             if(!ok || !button){
                 std::ofstream(modloader::base_path()/"shop-result.txt")<<(ok?"pass":std::format("affinities step {}",step));

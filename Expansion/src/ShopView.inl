@@ -51,7 +51,9 @@
                 if(!owned){
                     if(forge.randomized)label(545,350,"Find this affinity in the world.",gold);
                     else{
-                        label(545,350,std::format("Ore discoveries    /    {} required",Forge::discoveries(shopRow)),dim);
+                        int required=Forge::discoveries(shopRow);
+                        label(545,350,std::format("Gorlek Ore found    /    {}    ({} required)",talents.discoveries.size(),required),
+                            int(talents.discoveries.size())>=required?jade:gold);
                         label(545,388,merchant?std::format("Price    /    {} Spirit Light",cost):"Visit Twillen to purchase.",gold);
                     }
                 }else if(base)label(545,350,"Free to equip",jade);

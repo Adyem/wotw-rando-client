@@ -21,13 +21,15 @@ struct ProjectileVariants {
     // The damage callback can run inside the collision callback. Restore each
     // level's previous selection without calling select(), which resets Tempo.
     struct Impact {
-        int& current;
-        int previous;
-        Impact(int& slot,int variant):current(slot),previous(slot){current=variant;}
+        int* current=nullptr;
+        int previous=0;
+        Impact()=default;
+        Impact(int& slot,int variant):current(&slot),previous(slot){slot=variant;}
         Impact(const Impact&)=delete;
-        ~Impact(){current=previous;}
+        ~Impact(){if(current)*current=previous;}
     };
     [[nodiscard]] Impact resolve(Arsenal& gear,Weapon w,ID id,bool known=true)const{
+        if(w==Weapon::Count)return Impact{};
         auto& slot=gear.slot[int(w)];
         const auto& table=shots[int(w)];
         auto it=table.find(id);

@@ -87,7 +87,25 @@ static void store(const fs::path& path,const std::string& data){
     std::ofstream file(temp,std::ios::binary);
     file<<data;file.close();
     if(!file)throw std::runtime_error("Can't save generated seed");
-    fs::rename(temp,path);
+    // A short-lived reader can prevent Windows from replacing a seed file.
+    // Keep the previous file intact and retry only sharing violations.
+    for(unsigned attempt=0;;++attempt){
+        std::error_code error;
+        fs::rename(temp,path,error);
+        if(!error)return;
+        if(error.value()!=ERROR_SHARING_VIOLATION || attempt==5)
+            throw fs::filesystem_error("Saving generated file",temp,path,error);
+        Sleep(5u<<attempt);
+    }
+}
+SeedLoad loadLocalSeed(const fs::path& path){
+    auto module=GetModuleHandleW(L"Randomizer.dll");
+    if(!module)return SeedLoad::Failed;
+    auto load=reinterpret_cast<bool(*)(const char*,size_t)>(GetProcAddress(module,"GenesisLoadLocalSeed"));
+    if(!load)return SeedLoad::Legacy;
+    std::ifstream input(path);
+    const std::string expected{std::istreambuf_iterator<char>(input),std::istreambuf_iterator<char>()};
+    return !expected.empty() && load(expected.data(),expected.size())?SeedLoad::Verified:SeedLoad::Failed;
 }
 bool applyWorldSettings(const fs::path& session,const fs::path& world){
     try{
@@ -175,7 +193,7 @@ std::string Generator::poll(){
         return "ready";
     }catch(const std::exception& e){
         std::ofstream(directory/"generator.log",std::ios::app)<<"\n"<<e.what();
-        return "Reward check failed. See generator.log";
+        return "Seed validation failed. See generator.log";
     }
 }
 }

@@ -60,7 +60,7 @@ inline std::string apply(Build& active, const Build& draft, const Access& now, c
 template<class Enemy>
 class Effects {
     struct Mark { std::string kind; double time; double duration; };
-    struct Seal { double time; double headStart; bool hammer; };
+    struct Seal { double time; double headStart; };
     std::unordered_map<Enemy,Seal> radiant;
     std::unordered_map<Enemy, Mark> marks;
     std::unordered_map<Enemy,double> sentry;
@@ -93,16 +93,14 @@ public:
         auto i=radiant.find(id);
         return i!=radiant.end() && clock-i->second.time+1e-6>=3.;
     }
-    bool hammerBurst(Enemy id)const{return ready(id) && radiant.at(id).hammer;}
-    double sealFactor(Enemy id)const{
-        return ready(id)?(radiant.at(id).hammer?2.5:4.):1.;
+    double sealFactor(Enemy id,Weapon breaker)const{
+        return ready(id)?(breaker==Weapon::Hammer?2.5:4.):1.;
     }
-    double multiplier(Enemy id, bool outgoing = false) const {
+    double markFactor(Enemy id) const {
         auto it=marks.find(id);
-        double factor=it==marks.end()?1.:it->second.kind=="ember"?1.25:.75;
-        return outgoing?factor:factor*sealFactor(id);
+        return it==marks.end()?1.:it->second.kind=="ember"?1.25:.75;
     }
-    // A hit restarts the original seal, preserving its source, bonus and duration.
+    // The seal retains its timing. The attack that consumes it sets the payoff.
     bool resolveSeal(Enemy id){
         auto current=radiant.find(id);
         if(current==radiant.end())return false;
@@ -119,7 +117,7 @@ public:
         if(element==Radiant){
             if(!consumed && !sealed(id)){
                 double lead=linger?.35:0.;
-                radiant[id]={clock-lead,lead,w==Weapon::Hammer};
+                radiant[id]={clock-lead,lead};
             }
             return;
         }

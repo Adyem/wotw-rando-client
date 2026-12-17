@@ -13,5 +13,15 @@ namespace genesis {
     void setControllerMode(bool enabled){controllerMode.store(enabled ? 1 : 0);}
     bool useNativeController(){return randomizerRules() && controllerMode.load()==1;}
     bool randomizerRules(){return randomized.load(std::memory_order_relaxed);}
-    void setRandomizerRules(bool active){randomized.store(active,std::memory_order_relaxed);}
+    static std::atomic<OverflowSource> overflow{OverflowSource::Shard};
+    void setOverflowSource(OverflowSource source){overflow.store(source);}
+    bool refillBoth(bool header,bool shard){
+        if(!header || !randomizerRules())return false;
+        const auto mode=overflow.load();
+        return mode==OverflowSource::Shard?shard:mode==OverflowSource::Learned;
+    }
+    void setRandomizerRules(bool active){
+        setOverflowSource(OverflowSource::Shard);
+        randomized.store(active,std::memory_order_relaxed);
+    }
 }
