@@ -25,7 +25,16 @@ These are open tasks for Genesis. The [patch notes](PATCH_NOTES.md) cover shippe
 - [ ] Keep selection, combat lock, locked abilities and the unnamed reserved slot readable. Avoid recoloring shared textures, unrelated icons or vanilla gameplay.
 - [ ] Capture side-by-side screenshots for base and elemental variants on light and dark backgrounds. Include rebinding, switching back to base and loading a second save.
 
-## 3. Release checks
+## 3. Randomizer settings and templates
+
+See the [New World menu design](Expansion/docs/RandomizerSettings.md) for controller behavior, example screens and template defaults.
+
+- [ ] Put related options in submenus at the bottom of New World settings. Keep Launch Fragments, the total on the map and the number required together. Remove the separate Parameters tab once all its settings have a home.
+- [ ] Let players save, name, preview, apply and edit reusable world templates without carrying over the seed or progress.
+- [ ] Ship community-informed starter templates. Check current player preferences and test each template before release.
+- [ ] Test controller navigation, conflicting settings, template upgrades and isolation between saves.
+
+## 4. Release checks
 
 - [ ] Recheck the [shutdown fault](Expansion/docs/Compatibility.md) in both vanilla Ori and Genesis. Verify a normal process exit and successful relaunch after saving.
 - [ ] Make the disposable review launcher clearly identify test sessions. Explain how to return to Genesis if world creation is unavailable. Provide a screenshot-only test option when ShadowPlay is unavailable.
