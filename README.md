@@ -1,67 +1,144 @@
-# Ori and the Will of the Wisps Randomizer Client
+# Genesis · Ori and the Will of the Wisps
 
-This repository contains the client/modloader part of the Ori and the Will of the Wisps Randomizer.
+Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori and the Will of the Wisps*. This fork builds on the Ori Randomizer client and modloader. Start a standard adventure or generate a randomized world, then choose which expansion systems to enable for that save.
 
+[Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
 
-## Installation
+> **Development build.** You need your own Steam installation of Ori. Build the client from source and use a local profile. Keep backups of your saves and stay signed out of cloud services during testing.
 
-For instructions and help with how to play this randomizer, visit https://wotw.orirando.com.
+## What changes in the game?
 
+| System | How it plays |
+| --- | --- |
+| New Game | An empty slot opens one setup screen for difficulty, randomization, talents, elemental weapons and skulls. |
+| Existing worlds | The save card shows Vanilla or Randomized. Select it to go directly to Continue, Quick Access and Backup Saves. A read-only panel shows the world's settings. |
+| Talents | Spend 22 shared points across Offense, Utility and Movement. Earn separate exploration points for Seeker. |
+| Affinities | Change how attacks behave, from timing a Light seal to planting delayed ice crystals. |
+| Skulls | Combine up to ten optional difficulty modifiers when creating a world. |
+| Practice | Use the in-game debugger, a stationary enemy copy and recorded combat comparisons to try builds. |
 
-## Discord links:
+## Build and launch
 
-- Ori Speedrunning: https://orirando.com/discord
-- Ori Randomizer Development: https://discord.gg/tpn9WydSQz
+The scripts target **Windows x64**, Visual Studio 2022 Community with Desktop development with C++, ATL, LLVM/clang-cl, CMake and Ninja. Enable Git long paths before cloning. The first dependency install needs network access.
 
-
-## Development
-
-
-### NOTICE
-
-You will need to enable long path support in Git **BEFORE** you clone this repository.
-
-Run this as administrator:
-
+```powershell
+git config --global core.longpaths true
+git clone --recurse-submodules https://github.com/Adyem/wotw-rando-client.git
+cd wotw-rando-client
 ```
-git config --system core.longpaths true
+
+For the combined client, place a bootstrapped vcpkg checkout at `.tools\vcpkg2`. Install the [Ori Randomizer](https://wotw.orirando.com/) with its seed generator and have Python 3 available. The tested randomizer client is `39be8fac` with seedgen `d94ecfc9`. Run these commands from the repository root, checking each build succeeds before continuing.
+
+```powershell
+.\Expansion\build.cmd
+python -m pip install --only-binary=:all: --target .\Expansion\build\ipc-tools pyzmq==27.1.0
+.\Expansion\build-world.cmd
 ```
 
-- Using CLion (or alternatively Visual Studio Code) is recommended.
-- If you are using some other IDE than CLion without vcpkg support, make sure to [install](https://learn.microsoft.com/en-nz/vcpkg/get_started/get-started?pivots=shell-cmd) it first.
-- Make sure to have the `clang-cl` compilers and tools installed. Check this in the Visual Studio Installer in the Individual Components section.
+Start Steam, close any running copy of Ori, then choose a launcher.
 
+| Launcher | Purpose |
+| --- | --- |
+| [Launch.cmd](Expansion/Launch.cmd) | Start Genesis with the combined client when available. Choose a world in game. |
+| [Standard.cmd](Expansion/Standard.cmd) | Play standard campaigns with the expansion. Only the first build command is needed. |
+| [Practice.cmd](Expansion/Practice.cmd) | Start practice using the same persistent save folders as Launch. |
+| [WorldPreview.cmd](Expansion/WorldPreview.cmd) | Try the combined client using a fresh copy of the practice saves. |
 
-#### Setup in CLion
+If Steam uses another library, point the launcher at the folder containing `oriwotw.exe`.
 
-1. Load the CMake project as usual into the IDE
-2. Enable vcpkg
-3. Add `-DVCPKG_TARGET_TRIPLET=x64-windows-static-md` as CMake argument in the CMake IDE settings
-4. Switch to the `clang-cl` compilers in the Toolchain IDE settings.
+```powershell
+.\Expansion\Play.ps1 -Game 'D:\SteamLibrary\steamapps\common\Ori and the Will of the Wisps'
+```
 
+The [launcher](Expansion/Play.ps1) checks the executable, Unity libraries and metadata against the supported build. It copies the executable and libraries into `Expansion\play`, links the installed data folder and loads the mod at runtime. It leaves the original Steam binaries in place. If a version check fails, check the selected folder and game version before continuing.
 
-#### Setup in Visual Studio Code
+**Save location.** Back up `Expansion\build\phase1\runtime\Practice` before cleaning build output. It includes standard saves under `SandboxSaves` and randomized campaigns under `Worlds`. Keep the expansion progress files with their native saves. A slot occupied in both locations is blocked until the conflict is resolved.
 
-1. Make sure to have Ninja installed: `winget install "Ninja-build.Ninja"`
-2. Install the CMake Tools and Clangd extensions
-3. In CMake Tools settings:
-    - Cmake: Configure Environment:
-        - VCPKG_TARGET_TRIPLET = x64-windows-static-md
-        - CMAKE_TOOLCHAIN_FILE = <wherever your vcpkg lives>\scripts\buildsystems\vcpkg.cmake
-    - Cmake: Generator: Ninja
-4. In the CMake panel on the left side under "Configure", click on "[No Kit Selected]", then click "Scan for Kits" and after it is done scanning select the CLang (MSVC CLI) compiler for amd64
+## Create a world
 
+1. Select an empty slot and choose the game difficulty. Enable talents and elemental weapons independently.
+2. Leave randomization off for standard item locations, or enable it and roll a seed or enter a fixed one. Configure the starting location, logic difficulty, tricks, doors, goals, presets and header options in game.
+3. Choose any combination of skulls. Review the damage preview, then start the game.
 
-#### Setup in Visual Studio (not recommended)
+The combined client can switch between standard and randomized saves through the title screen without restarting Ori. Each randomized slot keeps its seed, reward placements and settings. If randomizer dependencies are missing, the launcher falls back to standard mode. The older standalone builds can require a restart when switching modes.
 
-1. Make sure the `VCPKG_INSTALLATION_ROOT` environment variable is set correctly and holding the path to the vcpkg installation root. If not, set it before continuing.
-2. Run `generate-cmake.debug-vs2022.bat` and wait for it to complete
-3. Open the solution file (.sln) in the resulting `cmake-build-debug` directory with Visual Studio
+### Talents and progression
 
+With talents enabled, the Talents page replaces the Shards screen. The 22 map shard pickups each grant one shared point. Randomized worlds shuffle those points. Twillen's lessons improve individual talents, and the five combat shrines unlock extra saved builds. Neither increases the 22-point budget.
 
-### Set up debugging
+| Tree | Branches on main |
+| --- | --- |
+| Offense | General, Spirit Edge, Spirit Arc, Spirit Smash, Spike, Sentry |
+| Utility | General, Regenerate |
+| Movement | General, Double Jump, Dash, Bash, Grapple, Launch |
+| Seeker | Map Sense, Magnet, Prospector, Treasure Chain |
 
-Debugging only works when launching the randomizer using the winhttp.dll proxy file (which is recommended in general for development).
-After building the project, symlink the built winhttp.dll next to the game. For that, open a terminal with elevated privileges next to the game executable (oriwotw.exe) and run `mklink winhttp.dll C:\moon\randomizer\winhttp.dll`.
-Now you can load the randomizer by launching the game executable with `-m C:\moon\randomizer` as command line argument. If you don't supply any argument, the winhttp.dll proxy will do nothing.
-If you are using CLion, you can create a Run Configuration with the aforementioned settings to get a seamless debugging experience.
+Each combat branch offers 15 single-rank talents. Spend up to five points per branch, including one capstone. Pick at least one talent in each preceding tier. Weapon, Regenerate and Launch bonuses require the corresponding skill on the hotbar. Seeker earns one point per three unique Gorlek Ore finds, up to four, and keeps its selections across builds.
+
+### Elemental weapons
+
+In standard worlds, visit **Twillen** to buy variants. Learn the base ability first. You can buy any variant whose requirements you meet. The four offers cost 150, 250, 350 and 450 Spirit Light and require 0, 2, 4 and 6 ore discoveries respectively. Tempest Fang costs 550 after eight discoveries. Switching between owned variants is free.
+
+In randomized worlds, the generator places individual variants in the item pool. You can find one before learning its base ability. Grey entries in **Affinities** show what you still need to unlock.
+
+| Weapon | Variants on main |
+| --- | --- |
+| Spirit Edge | Ember Edge, Radiant Edge, Umbral Edge, Storm Edge, Tempest Fang |
+| Spirit Arc | Tempest Arc, Ember Arc, Frost Arc, Radiant Arc |
+| Spirit Smash | Ember Maul, Frost Hammer, Thunder Hammer, Radiant Hammer |
+| Spike | Inferno Spike, Glacier Spike, Storm Spike, Umbral Spike |
+| Sentry | Tempest Sentry, Ember Sentry, Frost Sentry, Storm Sentry |
+| Light Burst | Ember Burst, Glacier Burst, Dawn Burst, Dusk Burst |
+
+Fire makes enemies deal and take more damage. Umbral reduces both. Wind sends gusts or extends range, Frost plants crystals that burst and slow enemies, and Lightning rewards sustained attacks with Storm Tempo. The mod recolors native effects and adds visible enemy marks.
+
+**Light rewards timing.** Give a seal three seconds to mature. An early weapon hit restarts the timer. The weapon that breaks the ready seal determines the bonus after native damage adjustments. Spirit Smash deals 2.5× damage and creates a burst. Other weapons deal 4×. You can apply a seal with one weapon and break it with another.
+
+**Regenerate** has six modes. Base restores energy, Fire heals over time, Radiant charges a heal, Frost grants a temporary barrier, Lightning rewards attacking and Wind shortens the cast. The modes come with the ability. You can cast at full health, and a fresh press near the end of the animation can queue the next cast.
+
+### Development preview
+
+The following additions have been tested locally and are pending publication. The current main build has **25 weapon variants and 210 combat talent choices**. The preview brings those totals to **33 variants and 240 choices**, keeping the same shared point budget.
+
+| New Offense branch | Variants | Play style |
+| --- | --- | --- |
+| Spirit Star | Gale Star, Ice Star, Volt Star, Dusk Star | Land outward and returning hits to chain bonuses, send gusts, plant ice or weaken enemies. |
+| Blaze | Wildfire, Ice Bloom, Sunburst, Eclipse | Position the initial blast to trigger area effects. Periodic burn ticks leave Light seals intact. |
+
+Both branches use the existing five-point limit. New randomized seeds include the eight extra rewards. Existing seeds retain their original placements.
+
+### Skulls
+
+Combine **Titan**, **Wrath**, **Famine**, **Hollow**, **Eclipse**, **Resistance**, **Blood Pact**, **Frenzy**, **Volatile** and **Iron**. For example, Wrath and Blood Pact together triple incoming enemy damage. Iron returns Ori to the last saved Spirit Well after death. Only the debugger can change skulls after world creation. See the [full modifier table](Expansion/README.md#skulls).
+
+## Controls
+
+| Where | Input | Action |
+| --- | --- | --- |
+| Pause menu | LB / RB | Move between screens. From Inventory, RB opens Affinities when enabled. |
+| Talents | D-pad Up | Move from the first row to the branch selector. Press Up again to choose a tree. |
+| Talents | D-pad Left / Right, then Down or A | Choose a tree or branch and enter it. |
+| Talent node | A | Spend or refund a point, subject to prerequisites. |
+| Talents | Y / Tab | Cycle unlocked builds after five seconds out of combat. |
+| Affinities | D-pad, then A | Select a weapon and equip an unlocked variant. |
+| Twillen | LB / RB, Up / Down, A | Change tabs, select an offer, preview its price and confirm with A again. B cancels. |
+| Paused | Right stick click / F6 | Open the debugger. |
+
+The debugger can grant abilities or Spirit Light, change health and energy limits, prepare a low-health test with full energy, select affinities, change skulls and place a stationary practice target. Use a disposable save for experiments. Some actions persist.
+
+## Testing and development
+
+Run these from the repository root after building. The offline suites check gameplay rules, menu data, seed generation, reward reachability, world isolation, campaign routing, seed refresh and combat report calculations.
+
+```powershell
+.\Expansion\Headless.cmd
+.\Expansion\WatchTests.cmd
+```
+
+The second command watches for edits and repeats the checks. Stop it with Ctrl+C. For in-game verification, [Review.cmd](Expansion/Review.cmd) launches a disposable practice session, drives game inputs and records through NVIDIA ShadowPlay. It needs the game in the foreground. See the [recording guide](Expansion/README.md#shadowplay-move-review) for prerequisites, test batches and output files.
+
+## Upstream project
+
+Genesis uses the [Ori Randomizer client and modloader](https://wotw.orirando.com/). The root CMake project builds the upstream client. The Genesis build scripts live in [Expansion](Expansion/). The [original client development guide](https://github.com/Adyem/wotw-rando-client/blob/5e8dffc1e30351b4d3c74c68461516a2fbab9491/README.md#development) covers CLion, VS Code, Visual Studio and debugging.
+
+[Ori Speedrunning Discord](https://orirando.com/discord) · [Randomizer Development Discord](https://discord.gg/tpn9WydSQz)
