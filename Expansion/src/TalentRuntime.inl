@@ -307,6 +307,6 @@
                 oreBaseline=true;
             }
         }
-        dirty|=genesis::collectWorldRewards(talents,forge,fangReward,burstRewards,world_flag,extendedRewards,torchRewards);
+        dirty|=genesis::collectWorldRewards(talents,forge,fangReward,burstRewards,world_flag,extendedRewards,torchRewards,shieldRewards);
         if(dirty)save_collected();
     }

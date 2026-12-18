@@ -1,5 +1,6 @@
     namespace review {
     void test_wheel(app::GameController* game){
+        if(iconCheck){test_icons(game);return;}
         if(originalCheck || permanentCheck){torch_baseline(game);return;}
         using namespace app::classes;
         auto* p=regen_player();

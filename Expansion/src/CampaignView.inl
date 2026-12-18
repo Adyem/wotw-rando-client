@@ -12,6 +12,7 @@
         U::GUIStyle::set_fontSize(style,18);
         label(83,46,campaign.skullCursor>=0?"Skulls":switchPrompt?"Switch campaigns":"Begin a new journey",white);
         U::GUIStyle::set_fontSize(style,15);
+        if(review::requested)label(496,49,"TEST COPY   /   Disposable saves",gold);
         label(820,49,std::format("SAVE   {:02}",campaignSlot+1),gold);
         filament(65,91,900,cyan);leaf(515,91,cyan,.9f);
         if(c.skullCursor>=0){
@@ -29,12 +30,12 @@
                 auto ch=U::Event::get_character(ev);
                 if(ch>=32 && ch<127)e.type(char(ch));
             }
-            label(83,111,"RANDOMIZER SEED",gold);
+            label(83,111,setupPanel.naming?"TEMPLATE NAME":"RANDOMIZER SEED",gold);
             label(830,111,std::format("{} / 32",e.draft.size()),dim);
             filament(81,191,871,cyan);
             for(int i=0;i<int(e.draft.size());i++)label(100+25*i,157,e.draft.substr(i,1),e.replace?gold:white);
             if(!e.replace && e.draft.size()<e.limit)rect(100+25*e.draft.size(),182,12,2,cyan);
-            label(83,202,e.replace?"Typing replaces the selected seed.":!e.valid(e.draft)?"Use a seed without spaces at either end.":"Uppercase and lowercase are different.",dim);
+            label(83,202,e.replace?"Typing replaces the selected text.":!e.valid(e.draft)?"Enter text without spaces at either end.":"Uppercase and lowercase are different.",dim);
             for(int i=0;i<70;i++){
                 float x=82+88*(i%10),y=242+44*(i/10);
                 glow(x+39,y+18,125,55,cyan,i==e.pos?.65f:.13f);
@@ -65,8 +66,75 @@
             label(496,584,"A   Choose       B   Cancel",white);
             label(832,584,std::format("{} / {}",browser.location+1,list.size()),gold);
             label(65,619,c.spawnSupport()?"Spawn support enabled. Some starts require different logic.":"If a route fails, try Spawn support on the Presets tab.",dim);
+        }else if(setupPanel.mode!=SetupPanel::Closed){
+            auto& panel=setupPanel;
+            auto wide=[](float x,float y,const std::string& value,Color color){
+                U::GUI::set_color(color);
+                U::GUI::Label_1({x,y,880,29},il2cpp::string_new(value));
+            };
+            label(83,111,panel.title,gold);
+            int focus=panel.cursor;
+            std::string tip=panel.message;
+            int first=focus/8*8;
+            auto draw=[&](int i,std::string name,std::string value="",bool enabled=true){
+                if(i<first || i>=first+8)return;
+                float y=151+46*(i-first);
+                if(focus==i)selection(65,y,900,42);
+                Color muted{.39f,.48f,.57f,1};
+                if(value.empty())wide(83,y+8,name,!enabled?muted:focus==i?white:dim);
+                else label(83,y+8,name,!enabled?muted:focus==i?white:dim);
+                if(!value.empty())label(573,y+8,value.substr(0,38),enabled?cyan:muted);
+            };
+            auto toggle=[](bool on){return on?"On":"Off";};
+            int total=0;
+            if(panel.mode==SetupPanel::Feature){
+                int h=panel.feature;
+                auto fields=panel.fields(h);
+                bool on=c.header[h];
+                draw(total++,h==SetupPanel::launch?"Use fragments":"Enabled",toggle(on));
+                for(int index:fields){
+                    auto& p=genesis::parameters[index];
+                    auto v=c.values[index];
+                    draw(total++,p.label,p.kind==genesis::Kind::Switch?toggle(v):std::format("<   {}{}   >",v,p.kind==genesis::Kind::Chance?"%":""),on);
+                }
+                if(tip.empty() && h==SetupPanel::launch && on){
+                    int placed=c.values[fields[0]],needed=c.values[fields[1]];
+                    tip=needed>placed?"Place more fragments or lower the required amount.":
+                        std::format("Find {} of {} fragments to unlock Launch. You can leave {} behind.",needed,placed,placed-needed);
+                }
+                if(tip.empty())tip=genesis::headerInfo[h].hint;
+            }else if(panel.mode==SetupPanel::Group){
+                for(auto id:panel.rows(panel.group)){
+                    if(id<100){
+                        auto& entry=genesis::headerInfo[id];
+                        if(total==focus)tip=entry.hint;
+                        draw(total++,entry.label,std::string(toggle(c.header[id]))+(panel.fields(id).empty()?"":"     >"));
+                    }else if(id>=200)draw(total++,genesis::tricks[id-200],toggle(c.trick[id-200]));
+                    else{
+                        const char* names[]={"Logic difficulty","Starting location","Randomize doors","All wisps","All trees","All quests","Relic count","Relic chance","Disable logic filter"};
+                        std::string values[]={genesis::logicNames[c.logic],c.spawnName(),toggle(c.doors),toggle(c.wisps),toggle(c.trees),toggle(c.quests),
+                            std::to_string(c.relics),std::to_string(c.relicChance)+"%",toggle(c.disableFilter)};
+                        draw(total++,names[id-100],values[id-100]);
+                    }
+                }
+            }else{
+                auto list=panel.menu();
+                for(auto& text:list){
+                    if(panel.mode==SetupPanel::Library && total>=2)draw(total++,text,panel.library.entries.contains(text)?"Personal":"Built-in");
+                    else draw(total++,text);
+                }
+                if(tip.empty() && panel.mode==SetupPanel::Library)tip="Save settings without the seed or progress. An asterisk marks a modified template.";
+                if(tip.empty() && panel.mode==SetupPanel::Preview)
+                    tip=std::format("{} / {}    {} changes    Your seed stays the same.",genesis::difficulties[panel.preview.difficulty],
+                        panel.preview.shuffle?genesis::logicNames[panel.preview.logic]:"Standard",panel.changes.size());
+            }
+            label(834,111,std::format("{} / {}",focus+1,total),dim);
+            wide(83,527,tip,gold);
+            wide(65,588,panel.mode==SetupPanel::Library?"A   Choose      Right   Preview / manage      LB / RB   Page      B   Back":
+                panel.mode<=SetupPanel::Feature?"D-pad   Adjust      A   Choose      B   Back      Changes take effect immediately":
+                "D-pad   Choose      LB / RB   Page      A   Select      B   Back",cyan);
         }else if(c.page){
-            const char* tabs[]={"World","Logic tricks","Headers","Presets","Parameters","Map","Controls"};
+            const char* tabs[]={"World","Logic tricks","Features","Presets","Groups","Map","Controls"};
             static_assert(std::size(tabs)==genesis::Campaign::pageCount);
             for(int i=0;i<genesis::Campaign::pageCount;i++){
                 label(65+130*i,107,tabs[i],i+1==c.page?white:dim);
@@ -94,12 +162,8 @@
                     continue;
                 }
                 if(c.page==5){
-                    int index=c.parameterIndex(i);
-                    if(index<0){label(83,y+8,"Enable a configurable header first.",dim);continue;}
-                    auto p=genesis::parameters[index];
-                    label(83,y+8,genesis::headerInfo[p.header].label,dim);
-                    label(416,y+8,p.label,white);
-                    label(834,y+8,p.kind==genesis::Kind::Switch?(c.values[index]?"On":"Off"):std::to_string(c.values[index])+(p.kind==genesis::Kind::Chance?"%":""),cyan);
+                    label(83,y+8,SetupPanel::labels[i],white);
+                    label(535,y+8,SetupPanel::summary(c,i),cyan);
                     continue;
                 }
                 label(83,y+8,c.page==1?world[i]:c.page==2?genesis::tricks[i]:genesis::headerInfo[i].label,white);
@@ -118,6 +182,7 @@
                         case 6:value=c.relics?std::to_string(c.relics):"Off";break;
                     }
                 }else value=toggle(c.page==2?c.trick[i]:c.header[i]);
+                if(c.page==3 && !SetupPanel::fields(i).empty())value+="   >";
                 label(589,y+8,value,cyan);
             }
             if(c.page==4){
@@ -127,15 +192,13 @@
             if(c.page==1 || c.page==3 || c.page==5){
                 const char* warning=c.setupWarning();
                 if(*warning)label(83,531,warning,gold);
-                else if(c.page==3 || c.page==5){
-                    const int param=c.page==5?c.parameterIndex(c.option):-1;
-                    if(c.page==3 || param>=0){
-                        const int index=param<0?c.option:genesis::parameters[param].header;
+                else if(c.page==3){
+                    {
+                        const int index=c.option;
                         const std::string_view key=genesis::headers[index];
                         const char* hint=genesis::headerInfo[index].hint;
                         if(c.talents && index==genesis::utilityHeader)hint="Twillen sells 5 of the 22 talent points and Water Breath.";
                         if(c.talents && key=="fragment_overflow")hint="With General Utility's Overflow, life and energy fragments refill both resources.";
-                        if(param>=0 && key=="relics")hint="Choose 1 to 11 relics, or set the count to 0 to use the chance per region.";
                         label(83,531,hint,dim);
                     }
                 }
@@ -143,16 +206,28 @@
                     label(83,531,"Sets which moves the seed can require to reach items.",dim);
             }
             if(c.page>=6)label(83,531,"These settings apply only to this world.",dim);
-            label(65,588,c.page==4?"LB / RB   Page       A   Apply       B   Return":"LB / RB   Page      D-pad   Adjust      B   Return",cyan);
+            label(65,588,c.page==4 || c.page==5?"LB / RB   Page       A   Choose       B   Return":"LB / RB   Page      D-pad   Adjust      B   Return",cyan);
             label(826,588,std::format("{} / {}",c.option+1,c.count()),gold);
         }else{
             const char* names[]={"Game difficulty","Randomizer","Talent trees","Elemental weapons","Seed","Roll new seed","Randomizer options","Skulls","Combat lock","Start game"};
-            for(int i=0;i<10;i++){
-                float y=103+i*45;
-                bool focus=c.row==i,off=i>=4 && i<=6 && !c.shuffle;
+            std::vector<int> order{0,1,2,3};
+            if(c.shuffle)order.insert(order.end(),{4,5,6});
+            order.insert(order.end(),{7,8});
+            if(c.shuffle)order.insert(order.end(),{10,11,12,13,14});
+            order.insert(order.end(),{15,9});
+            int current=int(std::find(order.begin(),order.end(),c.row)-order.begin());
+            int first=std::clamp(current-7,0,std::max(0,int(order.size())-10));
+            for(int index=first;index<std::min(first+10,int(order.size()));++index){
+                int i=order[index];
+                float y=103+(index-first)*45;
+                bool focus=c.row==i;
                 if(focus)selection(65,y,473,44);
-                label(83,y+10,names[i],off?Color{.28f,.43f,.52f,1}:focus?white:dim);
-                if(off)continue;
+                label(83,y+10,i>=10?SetupPanel::labels[i-10]:names[i],focus?white:dim);
+                if(i>=10){
+                    auto info=i==15?setupPanel.templateName(c):SetupPanel::summary(c,i-10);
+                    label(297,y+10,info.substr(0,23)+"  >",cyan);
+                    continue;
+                }
                 if(i==7)label(355,y+10,std::format("{} active",c.skulls.count()),gold);
                 else if(i==4){
                     if(!c.typedDigits.empty() || !c.textSeed.empty()){
@@ -169,7 +244,7 @@
                 }else label(355,y+10,i==0?genesis::difficulties[c.difficulty]:i==1?(c.shuffle?"On":"Off"):i==2?(c.talents?"On":"Off"):i==3?(c.elements?"On":"Off"):i==8?(c.combatLock?"On":"Off"):">",cyan);
             }
             leaf(560,141,gold);
-            label(600,129,"World settings",gold);
+            label(600,129,std::format("World settings     {} / {}",current+1,order.size()),gold);
             filament(552,162,326,gold);
             label(600,184,c.talents?"22 shard pickups grant talent points.":"Classic Spirit Shards and slots.",white);
             if(c.talents)label(600,219,"Seeker earns separate exploration points.",dim);

@@ -12,7 +12,7 @@
         auto s=m->fields.CurrentScreen;
         return s==ScreenId::Inventory || s==ScreenId::WorldMap || s==ScreenId::Shards || s==ScreenId::Spells;
     }
-    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,GrantLight,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,BurstRow,StarRow,BlazeRow,Element,Cast,Unlock,PracticeEnemy,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,SkullRow,StoryTorch,Rows};
+    enum Row {Preset,Life,Energy,MaxLife,MaxEnergy,Restore,GrantLight,Edge,SpikeRow,SentryRow,HammerRow,ArcRow,BurstRow,StarRow,BlazeRow,Element,Cast,Unlock,PracticeEnemy,Choose,Strike,Freeze,Orb,Capture,Photo,TalentMode,SkullRow,StoryTorch,ShieldRow,Rows};
     int debugSkull=-1;
     genesis::LightGrant lightGrant;
     int cursor=0;
@@ -116,7 +116,7 @@
                 was=held;
             };
             static bool jumping=false,swinging=false,healing=false;
-            if(review::wheelCheck){static bool heldWheel=false;drive(Cmd::OpenWeaponWheel,review::wheelHeld,heldWheel);}
+            if(review::wheelCheck || review::shieldCheck){static bool heldWheel=false;drive(Cmd::OpenWeaponWheel,review::wheelHeld,heldWheel);}
             drive(Cmd::Jump,t<review::jumpUntil,jumping);
             drive(SpellInventory::BindingToButton(Slot::ButtonX),t<review::attackUntil,swinging);
             drive(SpellInventory::BindingToButton(Slot::ButtonY),t<review::healUntil,healing);
@@ -171,6 +171,7 @@
         pageLeft=pageRight=nullptr;
         isolate=false;
     }
+    #include "SetupPanel.inl"
     #include "Campaign.inl"
     #include "WheelRuntime.inl"
     #include "Shop.inl"
@@ -190,9 +191,9 @@
         return true;
     }
     bool combat_restricted(int row){
-        return combat.locked() && ((row>=Edge && row<=Element) || row==TalentMode || row==Unlock || row==StoryTorch);
+        return combat.locked() && ((row>=Edge && row<=Element) || row==TalentMode || row==Unlock || row==StoryTorch || row==ShieldRow);
     }
-    void debug_action(int row,int dir){
+    void debug_action(int row,int dir,bool confirm=false){
         if(combat_restricted(row)){feedback=combatMessage;return;}
         using namespace app::classes;
         auto* p=regen_player();
@@ -249,6 +250,12 @@
                     regen.reset();reset_regen_input();queuedCast=!queuedCast;
                     feedback=queuedCast?"Cast queued. Radiant will fully charge.":"Cast cancelled.";
                 }break;
+            case ShieldRow:{
+                if(!forge.enabled){feedback="Elemental abilities are off.";break;}
+                if(confirm){testBarrier=true;feedback="Test Shield on resume.";break;}
+                arsenal.selectDebug(Weapon::Shield,(arsenal.slot[int(Weapon::Shield)]+7+dir)%7);
+                feedback="A to test on resume. This does not unlock Shield.";break;
+            }
             case StoryTorch: storyTorchQueued=!storyTorchQueued;feedback=storyTorchQueued?"Toggle original Torch on resume.":"Toggle cancelled.";break;
             case Unlock: grantOnResume=!grantOnResume;feedback=grantOnResume?"All skills will unlock on resume.":"Unlock cancelled.";break;
             case PracticeEnemy:
@@ -406,8 +413,8 @@
                 else add_debug_light(lightGrant);
             }
         }
-        else if((k&Accept)||((k&(Left|Right)) && ((cursor>=Life&&cursor<=MaxEnergy)||(cursor>=Edge&&cursor<=Element)||cursor==Choose)))
-            debug_action(cursor,(k&Left)?-1:1);
+        else if((k&Accept)||((k&(Left|Right)) && ((cursor>=Life&&cursor<=MaxEnergy)||(cursor>=Edge&&cursor<=Element)||cursor==Choose||cursor==ShieldRow)))
+            debug_action(cursor,(k&Left)?-1:1,(k&Accept)!=0);
     }
     // Continue the disposable allocation run with weapon affinities disabled.
     // The branch selector remembers Launch from the preceding navigation pass.

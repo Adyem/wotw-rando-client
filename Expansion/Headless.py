@@ -14,7 +14,7 @@ from xml.etree import ElementTree
 ROOT = Path(__file__).resolve().parent
 REPORT = ROOT / "build/unified/headless"
 SUITES = {"GenesisRules", "WorldModeTransitions", "SeedMatrix", "WorldIsolation",
-          "CampaignRouting", "SeedRefresh", "MenuCatalog", "CombatMeasurements", "RewardReachability"}
+          "CampaignRouting", "SeedRefresh", "NativeSeedRefresh", "MenuCatalog", "CombatMeasurements", "RewardReachability"}
 
 
 def fingerprint(root):

@@ -1,6 +1,7 @@
     // Only the isolated review launch sets this variable. No global input playback.
     namespace U=app::classes::UnityEngine;
     genesis::Campaign campaign;
+    void reset_setup_panel();
     struct CampaignBrowser {
         bool browsing=false;
         int region=0,location=0;
@@ -34,7 +35,7 @@
     bool launchingWorld=false;
     void request_world(int slot);
     bool pickupCheck=false,standardCheck=false;
-    bool torchRewards=false,extendedRewards=false,legacyRewards=false,fangReward=false,burstRewards=false;
+    bool shieldRewards=false,torchRewards=false,extendedRewards=false,legacyRewards=false,fangReward=false,burstRewards=false;
     bool worldCheck=false,worldClient=false,worldBoot=false;
     int worldSlot=-1,returnSlot=-1;
     void setWorldRules(bool randomized){
@@ -46,7 +47,7 @@
     bool switchPrompt=false,standardStart=false;
     int highlightedSlot=-1;
     genesis::WorldKind highlightedMode=genesis::WorldKind::Empty;
-    bool sharedWorld(){return std::getenv("GENESIS_SHARED_WORLD")!=nullptr;}
+    bool sharedWorld(){return genesis::steamRelease() || std::getenv("GENESIS_SHARED_WORLD")!=nullptr;}
     auto campaignRoot(){
         auto base=std::filesystem::weakly_canonical(modloader::base_path());
         return sharedWorld()?base.parent_path():base;
@@ -91,8 +92,9 @@
         int visits=0;
         float profileSince=-1;
         bool talentCheck=false,arsenalCheck=false,sentryCheck=false,burstCheck=false,radiantCheck=false;
-        bool originalCheck=false,wheelCheck=false,wheelTesting=false,wheelHeld=false,wheelPassed=true;
+        bool iconCheck=false,shieldCheck=false,originalCheck=false,wheelCheck=false,wheelTesting=false,wheelHeld=false,wheelPassed=true;
         void test_wheel(app::GameController* game);
+        void test_shield_icons(app::GameController* game);
         bool encounterCheck=false,windCheck=false,windMiss=false;
         int gustHits=0;
         float pendingHealth=-1;
@@ -129,10 +131,12 @@
             if(seen) return;
             seen=true;
             auto* flag=std::getenv("GENESIS_REVIEW");
-            requested=enabled && flag && std::string(flag)=="1" && std::filesystem::exists(modloader::base_path()/"review.flag");
+            requested=!genesis::steamRelease() && enabled && flag && std::string(flag)=="1" && std::filesystem::exists(modloader::base_path()/"review.flag");
             regenCheck=requested && std::filesystem::exists(modloader::base_path()/"regen.flag");
             arsenalCheck=requested && std::filesystem::exists(modloader::base_path()/"arsenal.flag");
+            shieldCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"shield.flag");
             wheelCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"wheel.flag");
+            iconCheck=wheelCheck && std::filesystem::exists(modloader::base_path()/"icons.flag");
             originalCheck=wheelCheck && std::filesystem::exists(modloader::base_path()/"original-torch.flag");
             windCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"wind.flag");
             encounterCheck=arsenalCheck && std::filesystem::exists(modloader::base_path()/"encounters.flag");
@@ -149,13 +153,14 @@
             skullCheck=standardCheck && genesis::unified() && std::filesystem::exists(modloader::base_path()/"skulls.flag");
             pickupCheck=requested && std::filesystem::exists(modloader::base_path()/"pickups.flag");
             worldCheck=requested && std::filesystem::exists(modloader::base_path()/"world.flag");
-            worldClient=std::getenv("GENESIS_WORLD")!=nullptr;
+            worldClient=genesis::steamRelease() || std::getenv("GENESIS_WORLD")!=nullptr;
             if(!worldClient && !requested && std::getenv("GENESIS_HANDOFF")){
                 if(auto* value=std::getenv("GENESIS_RETURN_SLOT"))returnSlot=genesis::parseReturnSlot(value);
             }
-            if(worldClient && !std::getenv("GENESIS_LOBBY") && std::filesystem::exists(modloader::base_path()/"campaign.json")){
+            if(worldClient && !genesis::steamRelease() && !std::getenv("GENESIS_LOBBY") && std::filesystem::exists(modloader::base_path()/"campaign.json")){
                 try{
                     auto data=genesis::Json::parse(std::ifstream(modloader::base_path()/"campaign.json"));
+                    shieldRewards=data.value("rewardVersion",1)>=7;
                     torchRewards=data.value("rewardVersion",1)>=6;
                     extendedRewards=data.value("rewardVersion",1)>=5;
                     burstRewards=data.value("rewardVersion",1)>=4;
@@ -304,7 +309,7 @@
             return;
         }
         worldDetails={};
-        browser={};seedEditor={};campaign={};campaign.seed=roll_seed();confirmed=false;
+        reset_setup_panel();browser={};seedEditor={};campaign={};campaign.seed=roll_seed();confirmed=false;
         setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;campaignOpen=true;campaignFresh=true;
         if(setupCheck && review::playing())review::loaded=true;
         campaignHint.clear();
@@ -325,7 +330,7 @@
                 if(!worldClient && id==worldSlot)return true;
                 if(!genesis::applyWorldSettings(modloader::base_path(),campaignRoot()))return false;
                 setWorldRules(false);
-                worldSlot=genesis::startingStandard=id;torchRewards=extendedRewards=legacyRewards=fangReward=burstRewards=false;
+                worldSlot=genesis::startingStandard=id;shieldRewards=torchRewards=extendedRewards=legacyRewards=fangReward=burstRewards=false;
                 modloader::info("Genesis",std::format("Standard save selected in slot {}",id));
                 return true;
             }
@@ -339,7 +344,7 @@
             if(version && genesis::applyWorldSettings(modloader::base_path(),folder)){
                 genesis::startingStandard=-1;
                 setWorldRules(true);
-                torchRewards=version>=6;extendedRewards=version>=5;burstRewards=version>=4;fangReward=version>=3;
+                shieldRewards=version>=7;torchRewards=version>=6;extendedRewards=version>=5;burstRewards=version>=4;fangReward=version>=3;
                 legacyRewards=version==1;
                 worldSlot=id;
                 modloader::info("Genesis",std::format("Applied saved settings for slot {} reward version {}",id,version));

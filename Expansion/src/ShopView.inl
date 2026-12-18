@@ -2,12 +2,33 @@
             label(57,26,merchant?"T W I L L E N     /     WORKSHOP":"G E N E S I S     /     AFFINITIES",cyan);
             label(649,26,std::format("{} Spirit Light      /      {} ore finds",light_balance(),talents.discoveries.size()),gold);
             int first=merchant && talents.enabled?0:1;
-            for(int i=first;i<=(forge.enabled?Forge::weaponCount:0);i++){
-                float x=57+(i-first)*(first?102:92);
-                label(x,82,i==0?"Lessons":genesis::weapons[i-1][0].name,i==shopTab?white:dim);
-                filament(x,110,first?96:86,i==shopTab?cyan:dim);
+            int last=forge.enabled?Forge::weaponCount+int(has_quest_tab()):0;
+            float span=916.f/(last-first+1);
+            for(int i=first;i<=last;i++){
+                float x=57+(i-first)*span;
+                label(x,82,i==gladesTab?"Glades":i==0?"Lessons":genesis::weapons[i-1][0].name,i==shopTab?white:dim);
+                filament(x,110,span-6,i==shopTab?cyan:dim);
             }
             int cost=0;
+#ifdef GENESIS_GLADES_TRIAL
+            if(shopTab==gladesTab){
+                auto& q=forge.glades;
+                label(65,148,"MEMORY WISPS    /    "+std::to_string(q.count())+" of 6",cyan);
+                for(int i=0;i<int(std::size(q.wells));++i){
+                    bool found=q.memories&(1u<<i);
+                    label(75,200+i*42,q.wells[i].name,found?jade:white);
+                    label(336,200+i*42,found?"Collected":"Spirit Well",found?jade:dim);
+                }
+                label(536,148,"A MEMORY IN ICE    /    Glades quest",cyan);
+                label(536,194,"Bring the Glades memory and one other",white);
+                label(536,222,"to awaken the frost forge. Save at the wells.",white);
+                label(536,274,q.cleared?"Keeper of Rime defeated":"Defeat the keeper for a Frost Hammer blueprint.",q.cleared?jade:gold);
+                label(536,316,q.rush()?"Boss Rush unlocked":"Boss Rush requires victory and three memories.",q.rush()?jade:dim);
+                label(536,358,"Leave the arena to abandon an attempt.",dim);
+                selection(531,421,423,42);
+                label(546,430,!q.accepted?"A    Accept quest":!q.forgeOpen()?"Gather memories":trialQueued?"A    Cancel trial":!q.cleared?"A    Challenge at the Glades well":!q.crafted?"A    Use blueprint at the forge":q.rush()?"A    Boss Rush    /    Keeper of Rime":"Collect a third memory",gold);
+            }else
+#endif
             if(shopTab==0){
                 cost=Forge::lesson(shopRow);
                 for(int i=0;i<8;i++){
@@ -31,19 +52,19 @@
             }else{
                 int w=shopTab-1;
                 const bool base=owns_weapon(w);
-                const bool offerTorch=w==int(Weapon::Torch) && !base && !forge.randomized;
+                const bool offerBase=(w==int(Weapon::Torch) || w==int(Weapon::Shield)) && !base && !forge.randomized;
                 for(int i=0;i<=genesis::variants(w);i++){
                     float y=132+61*i;
                     bool focus=shopRow==i,owned=forge.unlocked(w,i);
                     if(focus)selection(57,y,442,56);
                     if(fighting && (focus || arsenal.slot[w]==i))emberGlow(175,y+28,241);
                     label(75,y+15,genesis::weapons[w][i].name,fighting?(base && owned?known:unknown):base && focus?white:dim);
-                    label(341,y+15,offerTorch && !i?"100 Light":!base?"Unavailable":arsenal.slot[w]==i?"Equipped":owned?"Owned":
+                    label(341,y+15,offerBase && !i?"100 Light":!base?"Unavailable":arsenal.slot[w]==i?"Equipped":owned?"Owned":
                         !merchant || forge.randomized?"Locked":std::format("{} Light",Forge::price(i)),fighting?(base && owned?known:unknown):!base?dim:owned?jade:gold);
                 }
                 auto& item=genesis::weapons[w][shopRow];
                 auto owned=forge.unlocked(w,shopRow);
-                cost=offerTorch && !shopRow?Forge::torchPrice:owned?0:Forge::price(shopRow);
+                cost=offerBase && !shopRow?Forge::torchPrice:owned?0:Forge::price(shopRow);
                 label(545,160,forge.randomized?"WORLD DISCOVERY":"VARIANT FORGE",cyan);
                 U::GUIStyle::set_fontSize(style,21);
                 label(545,204,item.name);
@@ -58,7 +79,7 @@
                             int(talents.discoveries.size())>=required?jade:gold);
                         label(545,388,merchant?std::format("Price    /    {} Spirit Light",cost):"Visit Twillen to purchase.",gold);
                     }
-                }else if(offerTorch)label(545,350,"Unlock permanently for 100 Spirit Light.",gold);
+                }else if(offerBase)label(545,350,"Unlock permanently for 100 Spirit Light.",gold);
                 else if(base)label(545,350,"Free to equip",jade);
                 else label(545,350,"Unlock the original ability to equip it.",dim);
             }

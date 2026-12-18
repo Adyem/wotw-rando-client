@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "Generator.h"
+#include "WorldSlot.h"
 #include "Seed.h"
 #include "WorldPreferences.h"
 #include <Windows.h>
@@ -7,6 +8,10 @@
 namespace genesis {
 namespace fs=std::filesystem;
 static fs::path installation(){
+#ifdef GENESIS_WORLD_CLIENT
+    if(steamRelease())return modloader::base_path();
+#endif
+    if(auto* bundled=_wgetenv(L"GENESIS_SEED_ROOT");bundled && *bundled)return fs::path(bundled);
     auto* local=_wgetenv(L"LOCALAPPDATA");
     if(!local)return {};
     return fs::path(local)/"Programs"/"Ori and the Will of the Wisps Randomizer"/"randomizer";

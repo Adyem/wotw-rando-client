@@ -12,6 +12,14 @@
         if(review::running)review::note(std::format("crystal,{},offset {},mask {}",f.floating?"air":"ground",f.surfaceOffset,mask));
     }
 
+    app::EnemyEntity* receiver_enemy(app::DamageReceiver* receiver){
+        if(!receiver)return nullptr;
+        auto* cached=receiver->fields.m_enemyEntity;
+        if(cached && il2cpp::unity::is_valid(cached))return cached;
+        // A newly spawned enemy may not have received its first direct hit.
+        return reinterpret_cast<app::EnemyEntity*>(U::Component::GetComponentInParent_1(
+            reinterpret_cast<app::Component_1*>(receiver),il2cpp::get_runtime_type(app::classes::types::EnemyEntity::get_class())));
+    }
     // One reusable overlap buffer. Only search on a miss and at the gust's endpoint.
     template<class Visitor> void nearby_receivers(app::Vector3 at,float range,Visitor visit){
         using namespace app::classes;
@@ -25,7 +33,7 @@
             if(!col)continue;
             auto* r=reinterpret_cast<app::DamageReceiver*>(U::Component::GetComponentInParent_1(
                 reinterpret_cast<app::Component_1*>(col),type));
-            auto* enemy=r?r->fields.m_enemyEntity:nullptr;
+            auto* enemy=receiver_enemy(r);
             if(!enemy || enemy->fields._.VitalState!=app::Entity_EntityVitalState__Enum::Alive)continue;
             visit(r,U::Object::GetInstanceID(reinterpret_cast<app::Object_1*>(enemy)),U::Collider::get_bounds(col).m_Center);
         }

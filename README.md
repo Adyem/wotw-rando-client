@@ -2,9 +2,9 @@
 
 Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori and the Will of the Wisps*. This fork builds on the Ori Randomizer client and modloader. Start a standard adventure or generate a randomized world, then choose which expansion systems to enable for that save.
 
-**Genesis 0.1.0 · Update 1** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
+**Genesis 0.1.0 · Update 2** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
 
-> **Development build.** You need your own Steam installation of Ori. Build the client from source and use a local profile. Keep backups of your saves and stay signed out of cloud services during testing.
+> **Development build.** You need your own Steam installation of Ori. Keep backups of your saves. The [installer prototype](Expansion/installer/README.md) has passed offline checks. [Live verification remains open](#remaining-release-checks).
 
 ## Gameplay overview
 
@@ -17,6 +17,12 @@ Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori a
 | Affinities | Change how attacks behave, from timing a Light seal to planting delayed ice crystals. |
 | Skulls | Combine up to ten optional difficulty modifiers when creating a world. |
 | Practice | Use the in-game debugger, a stationary enemy copy and recorded combat comparisons to try builds. |
+
+## Installed launch options
+
+The Windows installer prototype offers **Steam** and **Direct**. Steam starts the original executable with the community injector and requests administrator permission. Direct starts an isolated copy without that prompt. Both share the same Genesis worlds. Rerun Setup to change launch method. Wait for Genesis to confirm startup before selecting a save.
+
+The installed launcher checks for a newer stable Genesis installer at startup. Decline to keep playing, or accept to download the update and open Setup after a checksum check. Offline play remains available. See the [installation guide](Expansion/installer/README.md).
 
 ## Build and launch
 
@@ -40,7 +46,7 @@ Start Steam, close any running copy of Ori, then choose a launcher.
 
 | Launcher | Purpose |
 | --- | --- |
-| [Launch.cmd](Expansion/Launch.cmd) | Start Genesis with the combined client when available. Choose a world in game. |
+| [Launch.cmd](Expansion/Launch.cmd) | Start Genesis through Ori’s Steam entry after [one-time setup](Expansion/README.md#steam-launch-options). Play in Steam still opens the original game. |
 | [Standard.cmd](Expansion/Standard.cmd) | Play standard campaigns with the expansion. Only the first build command is needed. |
 | [Practice.cmd](Expansion/Practice.cmd) | Start practice using the same persistent save folders as Launch. |
 | [WorldPreview.cmd](Expansion/WorldPreview.cmd) | Try the combined client using a fresh copy of the practice saves. |
@@ -61,7 +67,9 @@ The [launcher](Expansion/Play.ps1) checks the executable, Unity libraries and me
 2. Leave randomization off for standard item locations, or enable it and roll a seed or enter a fixed one. Configure the starting location, logic difficulty, tricks, doors, goals, presets and header options in game.
 3. Choose any combination of skulls. Review the damage preview, then start the game.
 
-The combined client can switch between standard and randomized saves through the title screen without restarting Ori. Each randomized slot keeps its seed, reward placements and settings. If randomizer dependencies are missing, the launcher falls back to standard mode.
+The combined client can switch between standard and randomized saves through the title screen without restarting Ori. Each randomized slot keeps its seed, reward placements and settings.
+
+At the bottom of New World, open **Start and logic**, **Goals**, **Launch Fragments**, **Items and upgrades**, **Travel and shortcuts** or **Templates**. Changes take effect immediately. B returns to the list and keeps your changes. In Templates, use Right to preview, A to load and **Undo last template** to restore your previous settings. Templates leave the seed and progress alone.
 
 ### Talents and progression
 
@@ -80,7 +88,7 @@ The 16 combat branches offer **240 single-rank talents**. Each build has 22 shar
 
 In standard worlds, visit **Twillen** to buy variants. Learn the base ability first. You can buy any variant whose requirements you meet. The four offers cost 150, 250, 350 and 450 Spirit Light and require 0, 2, 4 and 6 ore discoveries respectively. Tempest Fang costs 550 after eight discoveries. Switching between owned variants is free.
 
-With elemental weapons enabled, new randomized worlds shuffle **37 weapon variants** and the permanent Torch separately. You can find a variant before learning its base ability. In standard worlds, visit Twillen to buy the permanent Torch for 100 Spirit Light and choose among Ember, Frost, Dawn and Dusk. Losing the opening story Torch does not remove your purchase.
+With elemental weapons enabled, new randomized worlds shuffle **41 variants**, the permanent Torch and Shield as separate items. You can find a variant before learning its base ability. In standard worlds, Twillen sells Torch and Shield for 100 Spirit Light each. Losing the opening story Torch does not remove your purchase.
 
 The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch. Once unlocked, Launch can move to any slot and must stay equipped. Adding Torch to a full wheel replaces another ability, which stays unlocked. **Affinities** shows only equipped, unlocked abilities. Open the picker to preview variants before you swap.
 
@@ -95,6 +103,7 @@ The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch.
 | Spirit Star | Ember Star, Ice Star, Volt Star, Dusk Star |
 | Blaze | Wildfire, Ice Bloom, Sunburst, Eclipse |
 | Torch | Ember Torch, Frost Torch, Dawn Torch, Dusk Torch |
+| Shield | Dawn Shield, Storm Shield, Frost Shield, Dusk Shield |
 
 **Spirit Star** can trigger talents on both the outward and return hits. Orbit adds 20% damage when you hit again within 1.3 seconds. Ember Star applies Frenzy on the outward hit, Ice Star plants crystals, Volt Star builds Storm Tempo and Dusk Star applies Veil.
 
@@ -104,7 +113,9 @@ The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch.
 | --- | --- |
 | Fire | Frenzy makes enemies deal and take more damage. |
 | Umbral | Veil makes enemies deal and take less damage. |
-| Wind | A missed swing sends a gust toward a nearby visible enemy. Tempest Fang is the only Wind weapon available in normal play. |
+| Wind | A missed swing sends a gust toward a nearby visible enemy during the strike. Tempest Fang is the only Wind weapon available in normal play. |
+
+**Shield** costs one energy and absorbs up to 10 damage for six seconds. Hold Dawn for up to three seconds before releasing to raise its capacity to 25. Storm restores energy on actions and hits. When Frost ends, it leaves crystals that burst after two seconds and slow nearby enemies by 35%. When Dusk ends, nearby enemies deal and take 25% less damage for four seconds. Ember and Gale are available only in the debugger.
 | Frost | Crystals form on the ground or in midair, then burst and slow nearby enemies. |
 | Lightning | Weapons start at 95% base damage. Sustained attacks build or maintain Storm Tempo. |
 | Light | Apply a seal, wait three seconds, then strike to break it. |
@@ -149,9 +160,24 @@ Run these from the repository root after building. The offline suites check game
 
 The second command watches for edits and repeats the checks. Stop it with Ctrl+C. For in-game verification, [Review.cmd](Expansion/Review.cmd) launches a disposable practice session, drives game inputs and records through NVIDIA ShadowPlay. It needs the game in the foreground. See the [recording guide](Expansion/README.md#shadowplay-move-review) for prerequisites, test batches and output files.
 
+## Remaining release checks
+
+The offline suite compared settings, item placements and game actions across 38 generated worlds for both launch methods. Live testing is deferred. Back up your Genesis profile before testing.
+
+**Critical before release**
+
+- [ ] Install on clean Windows with Steam and Ori, without a separate randomizer or developer tools. Check game detection, first launch and ordinary Steam Play after uninstalling.
+- [ ] Launch through both Steam and Direct. Create a standard world and two randomized worlds with different seeds. Save, reload and switch between them without restarting. Verify each world's items, settings, bindings and wheel layout remain separate.
+- [ ] Check the [shutdown fault](Expansion/docs/Compatibility.md) in both vanilla Ori and Genesis. Confirm normal exit after saving, then relaunch and verify the save loads intact.
+
+**Also pending**
+
+- [ ] Reopen the wheel repeatedly with Torch and Shield equipped. Check that both icons remain visible, change color with their elements and return to their base colors.
+- [ ] Upgrade an older installed build through the update prompt. Verify the profile survives the upgrade and check rollback using a backed-up profile.
+
 ## Patch notes
 
-[Latest fix](patch-notes/0.1.0-update-1-torch-icon.md) · [Update 1](patch-notes/0.1.0-update-1.md) · [All patch notes](PATCH_NOTES.md)
+[Update 2](patch-notes/0.1.0-update-2.md) · [Torch icon fix](patch-notes/0.1.0-update-1-torch-icon.md) · [Update 1](patch-notes/0.1.0-update-1.md) · [All patch notes](PATCH_NOTES.md)
 
 ## Upstream project
 

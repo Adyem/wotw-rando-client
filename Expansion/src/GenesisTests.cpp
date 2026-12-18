@@ -1,6 +1,7 @@
 #include "Generator.h"
 #include "CombatLock.h"
 #include "WindRules.h"
+#include "Shield.h"
 #include "Elemental.h"
 #include "Seed.h"
 #include "ReviewPreferences.h"
@@ -10,6 +11,8 @@
 #include <thread>
 #include <cstdlib>
 #include "Campaign.h"
+#include "WorldTemplates.h"
+#include "IconTint.h"
 #include "Forge.h"
 #include "LightGrant.h"
 #include "WorldSlot.h"
@@ -23,7 +26,60 @@
 using namespace genesis;
 #define CHECK(test) do { if (!(test)) { std::cerr << "Failed at " << __LINE__ << ": " #test << '\n'; return 1; } } while (false)
 
+namespace controllerTest {
+    enum Button:unsigned { Up=1,Down=2,Left=4,Right=8,Accept=16,Back=32,Prev=64,Next=128 };
+    Campaign campaign;
+    SeedEditor seedEditor;
+    struct Browser {std::vector<Campaign> history;void open(){}} browser;
+    std::filesystem::path campaignRoot(){
+        static auto folder=std::filesystem::temp_directory_path()/("GenesisMenu-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        return folder;
+    }
+    #include "SetupPanel.inl"
+    int run(){
+        std::filesystem::create_directory(campaignRoot());
+        campaign.shuffle=true;campaign.textSeed="007";campaign.row=12;
+        auto& menu=setupPanel;
+        auto buttons=[&](std::initializer_list<unsigned> actions){for(auto key:actions)menu.input(key);};
+        menu.open(2);buttons({Accept,Down,Right,Right,Down,Right});
+        CHECK(menu.summary(campaign,2)=="4 needed / 7 placed");
+        buttons({Back});
+        CHECK(menu.mode==SetupPanel::Closed && menu.summary(campaign,2)=="4 needed / 7 placed");
+        auto saved=templates::encode(campaign);
+        menu.open(2);buttons({Down,Left,Left,Left,Left,Back});
+        CHECK(*campaign.setupWarning() && menu.summary(campaign,2)=="4 needed / 3 placed");
+        menu.open(2);buttons({Down,Right,Right,Right,Right,Back});
+        CHECK(!*campaign.setupWarning() && templates::encode(campaign)==saved);
+        menu.open(2);buttons({Accept,Down,Right,Back});
+        CHECK(!campaign.header[15] && menu.mode==SetupPanel::Closed);
+        menu.open(2);buttons({Accept,Back});
+        CHECK(templates::encode(campaign)==saved);
+        campaign.row=15;menu.open(5);buttons({Accept});CHECK(menu.naming);
+        menu.finishName("Favorite");reset_setup_panel();
+        menu.open(5);buttons({Down,Down,Right,Back});CHECK(templates::encode(campaign)==saved);
+        buttons({Accept});
+        CHECK(menu.mode==SetupPanel::Closed && !campaign.header[15] && campaign.seedValue()=="007");
+        menu.open(5);buttons({Down,Accept});CHECK(templates::encode(campaign)==saved);
+        campaign.shuffle=false;
+        menu.open(5);buttons({Up,Accept});CHECK(templates::encode(campaign)==saved);
+        menu.open(5);buttons({Up,Right,Down,Accept});CHECK(menu.naming);
+        menu.finishName("Renamed");CHECK(menu.library.entries.contains("Renamed"));
+        buttons({Right,Down,Down,Down,Accept,Back});CHECK(menu.library.entries.size()==1);
+        buttons({Down,Down,Down,Accept,Down,Accept});CHECK(menu.library.entries.empty());
+        menu.open(3);buttons({Accept,Accept,Back,Back});CHECK(campaign.header[4]);
+        const bool wispsBefore=campaign.wisps;
+        menu.open(1);buttons({Accept,Back});CHECK(campaign.wisps!=wispsBefore);
+        std::filesystem::remove(menu.library.path);std::filesystem::remove(campaignRoot());
+        return 0;
+    }
+}
 int main(int argc, char** argv) {
+    if(argc==3 && std::string_view(argv[1])=="--release-profile"){
+        std::filesystem::path path(argv[2]);
+        CHECK(releaseProfile(path) && releaseProfile(path/"") && !releaseProfile(path.parent_path()));
+        CHECK(inspectSlot(path.parent_path(),0)==WorldKind::Empty);
+        return 0;
+    }
     {
         for(int reserved=0;reserved<Wheel::count;++reserved){
             Forge state;
@@ -66,7 +122,7 @@ int main(int argc, char** argv) {
             for(int i=0;i<=(w==int(Weapon::Torch)?4:debugVariants);i++){
                 const auto& v=weapons[w][i];
                 if(w!=0 && w!=int(Weapon::Hammer) && v.element==Wind)CHECK(debugOnly(w,i) && !Forge::bit(w,i));
-                if(v.element==Storm){
+                if(v.element==Storm && w!=int(Weapon::Shield)){
                     Arsenal lightning;lightning.selectDebug(Weapon(w),i);
                     CHECK(std::abs(4*lightning.damage(Weapon(w))-3.8)<.00001);
                 }
@@ -82,9 +138,10 @@ int main(int argc, char** argv) {
                 CHECK(shop.quote(w,i,true,100,100000,true)==Forge::Invalid);
                 for(int r=0;r<variantCount;r++)CHECK(rewardWeapon(r)!=w || rewardVariant(r)!=i);
                 shop.equipped[w]=i;CHECK(!shop.valid());shop.equipped[w]=0;
+                if(w==int(Weapon::Shield))continue;
                 Effects<int> marks;
                 marks.hit(1,weapon,v.element);
-                if(v.element==Storm){
+                if(v.element==Storm && w!=int(Weapon::Shield)){
                     for(int j=0;j<5;j++)a.landed(weapon);
                     CHECK(std::abs(a.damage(weapon)-1.235)<.00001);a.advance(2);CHECK(a.damage(weapon)==.95);
                 }else if(v.element==Wind || v.element==Frost){
@@ -96,7 +153,27 @@ int main(int argc, char** argv) {
                 }else CHECK(marks.markFactor(1)==(v.element==Ember?1.25:.75));
             }
         }
-        CHECK(experiments==15);
+        CHECK(experiments==17);
+        constexpr auto ward=int(Weapon::Shield);
+        struct TestColor {float r,g,b,a;};
+        auto cold=chillColor(TestColor{1,1,1,.62f});
+        CHECK(cold.r<cold.g && cold.g<cold.b && cold.a==.62f);
+        CHECK(variants(ward)==4 && weapons[ward][1].element==Radiant && weapons[ward][2].element==Storm);
+        CHECK(weapons[ward][3].element==Frost && weapons[ward][4].element==Umbral);
+        CHECK(weapons[ward][5].element==Ember && weapons[ward][6].element==Wind);
+        for(auto kind:{Original,Ember,Radiant,Storm,Frost,Wind,Umbral}){
+            Barrier b;CHECK(!b.start(kind,.99f) && b.start(kind,1) && !b.start(kind,1));
+            if(kind==Radiant){CHECK(b.charging && b.absorb(4)==4);b.tick(3,true);}
+            CHECK(b.left==(kind==Radiant?25:10));
+            CHECK(b.energy(false)==(kind==Storm?.08f:0.f) && b.energy(true)==0);
+            b.tick(.13f,false);CHECK(b.energy(true)==(kind==Storm?.2f:0.f));
+            CHECK(b.absorb(4)==0 && b.absorb(b.left+3)==3 && !b.active());
+            CHECK(b.tick(.02f,false) && !b.tick(.5f,false));
+            CHECK(b.start(kind,1));if(kind==Radiant)b.tick(1.5f,false);
+            CHECK(b.left==(kind==Radiant?17.5f:10.f));
+            CHECK(!b.tick(5.9f,false) && b.tick(.11f,false) && !b.tick(.1f,false));
+        }
+        CHECK(Field::make(Weapon::Shield,Frost,0,0,0).delay==2);
         WindAttempts attempts;
         int misses=0;
         auto miss=[&](Weapon){++misses;};
@@ -108,6 +185,18 @@ int main(int argc, char** argv) {
             attempts.contact(weapon,1);
             attempts.update(2,miss);attempts.update(3,miss);
             CHECK(misses==w+1 && attempts.pending.empty());
+        }
+        for(auto w:{Weapon::Edge,Weapon::Hammer}){
+            int gusts=0;
+            auto emit=[&](Weapon source){gusts+=source==w?1:100;};
+            attempts.begin(w,0,0);
+            attempts.update(.3f,emit);CHECK(!gusts);
+            attempts.strike(w,.3f,.02f);
+            attempts.update(.31f,emit);CHECK(!gusts);
+            attempts.update(.321f,emit);CHECK(gusts==1);
+            attempts.begin(w,0,1);attempts.strike(w,1.1f,.02f);
+            attempts.contact(w,0);attempts.update(1.13f,emit);CHECK(gusts==1);
+            attempts.begin(w,0,2);attempts.update(18,emit);CHECK(gusts==1);
         }
         attempts.begin(Weapon::Star,3,0);
         attempts.update(16,miss);CHECK(misses==Forge::weaponCount);
@@ -141,8 +230,8 @@ int main(int argc, char** argv) {
             if(i<pointCount)CHECK(icon=="file:assets/icons/game/save.png");
             else if(i<weaponStart)CHECK(icon=="file:assets/icons/game/shardslot.png");
             else{
-                constexpr int equipment[]={1002,2012,2017,1000,1001,2010,2015,2016,1003};
-                CHECK(icon==std::format("spell:{}",equipment[i==torchReward?8:rewardWeapon(i-weaponStart)]));
+                constexpr int equipment[]={1002,2012,2017,1000,1001,2010,2015,2016,1003,2006};
+                CHECK(icon==std::format("spell:{}",equipment[i==shieldReward?9:i==torchReward?8:rewardWeapon(i-weaponStart)]));
             }
         }
         Json catalog={{"presets",presets},{"logic",logicNames},{"tricks",tricks},{"headers",headers}};
@@ -168,8 +257,8 @@ int main(int argc, char** argv) {
             }
         }
         Campaign menu;
-        menu.shuffle=true;menu.page=5;menu.header.fill(true);
-        for(int row=0;row<menu.count();++row){
+        menu.shuffle=true;menu.header.fill(true);
+        for(int row=0;row<int(std::size(parameters));++row){
             menu.option=row;
             int i=menu.parameterIndex(row);
             CHECK(i>=0);
@@ -177,14 +266,34 @@ int main(int argc, char** argv) {
             CHECK(*p.label && std::string_view(p.label).size()<=32);
             std::string key=std::string(headers[p.header])+"."+p.key;
             CHECK(!catalog["parameters"].contains(key));
-            menu.configure(1);
+            controllerTest::campaign=menu;
+            auto& panel=controllerTest::setupPanel;
+            int group=-1;
+            for(int g=0;g<5;++g){
+                auto& items=panel.rows(g);
+                if(std::find(items.begin(),items.end(),p.header)!=items.end()){CHECK(group<0);group=g;}
+            }
+            CHECK(group>=0);
+            panel.open(group);
+            if(group!=2){
+                auto& items=panel.rows(group);
+                panel.cursor=int(std::find(items.begin(),items.end(),p.header)-items.begin());
+                panel.input(controllerTest::Accept);
+            }
+            CHECK(panel.mode==controllerTest::SetupPanel::Feature && panel.feature==p.header);
+            auto fields=panel.fields(p.header);
+            auto pos=std::find(fields.begin(),fields.end(),i);
+            CHECK(pos!=fields.end());
+            panel.cursor=int(pos-fields.begin())+1;
+            panel.input(controllerTest::Right);
+            menu=controllerTest::campaign;
             auto args=arguments(menu);
             auto it=std::find(args.begin(),args.end(),"--config");
             CHECK(it!=args.end() && it+1!=args.end() && it[1].starts_with(key+"="));
             catalog["parameters"][key]={
                 {"kind",p.kind==Kind::Switch?"bool":p.kind==Kind::Chance?"float":"int"},
                 {"default",p.initial},{"adjusted",it[1].substr(key.size()+1)}};
-            menu.configure(-1);
+            panel.input(controllerTest::Left);menu=controllerTest::campaign;
             CHECK(menu.values[i]==p.initial);
         }
         Campaign preferences;
@@ -292,7 +401,7 @@ int main(int argc, char** argv) {
         Talents restored;Forge gear;SeedValue copy;
         CHECK(decodeProgress(Json::parse(snapshot.dump()),restored,gear,copy));
         CHECK(snapshot==encodeProgress(restored,gear,copy));
-        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 9\n";
+        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 11\n";
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--world-isolation"){
@@ -442,19 +551,35 @@ int main(int argc, char** argv) {
             }
             CHECK(!preferenceMismatch(settings,Json{}).empty());
         }
-        for(bool points:{false,true})for(bool gear:{false,true})for(int version:{2,3,4,5,6}){
+        for(bool points:{false,true})for(bool gear:{false,true})for(int version:{2,3,4,5,6,7}){
             Talents t;t.enabled=points;
             Forge f;f.enabled=gear;
             auto all=[](int){return true;};
-            CHECK(collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6)==(points||gear));
+            CHECK(collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6,version>=7)==(points||gear));
             CHECK(t.budget()==(points?22:0) && t.shrines.size()==(points?5:0));
-            CHECK(std::popcount(f.owned)==(gear?(version==6?37:version==5?33:version==4?25:version==3?21:20):0));
-            CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6));
+            CHECK(std::popcount(f.owned)==(gear?(version==7?41:version==6?37:version==5?33:version==4?25:version==3?21:20):0));
+            CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6,version>=7));
         }
-        std::cout<<"Two generated worlds, six restores and sixteen reward configurations passed.\n";
+        std::cout<<"Two generated worlds, six restores and twenty-four reward configurations passed.\n";
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--seed-test"){
+        for(int preset=0;preset<4;++preset)for(int trial=0;trial<3;++trial){
+            auto t=templates::encode(templates::starter(preset));
+            if(preset==3 && trial==2){
+                t["option.launch_fragments.count"]=7;
+                t["option.launch_fragments.required"]=4;
+            }
+            auto settings=templates::decode(t);
+            settings.seed=80001+trial;
+            Generator job;
+            auto folder=std::format("template-{}-{}",preset,trial);
+            CHECK(job.start(settings,folder));
+            std::string status;
+            do{std::this_thread::sleep_for(std::chrono::milliseconds(50));status=job.poll();}while(status.empty());
+            if(status!="ready")std::cerr<<folder<<": "<<status<<"\n";
+            CHECK(status=="ready");
+        }
         Campaign c;c.shuffle=true;c.seed=12345;
         std::set<std::string> valid;
         const auto& groups=spawnRegions();
@@ -656,7 +781,7 @@ int main(int argc, char** argv) {
             }
             CHECK(original==raw);
             CHECK(adaptSeed(c,result.text).text==result.text);
-            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?(c.legacyRoute?25:variantCount+1):0)));
+            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?(c.legacyRoute?25:variantCount+2):0)));
             if(i>=20 && i<28){
                 // Play through the generated flags in both directions. Reload
                 // after every pickup so that partial inventories are covered.
@@ -665,7 +790,7 @@ int main(int argc, char** argv) {
                 if(i%2)std::reverse(items.begin(),items.end());
                 const int slot=i-20;
                 const unsigned skulls=(extraSeed+slot*137u)%(1u<<Skulls::Count);
-                const Json meta={{"slot",slot},{"rewardVersion",6},{"seed",extraSeed},
+                const Json meta={{"slot",slot},{"rewardVersion",7},{"seed",extraSeed},
                                  {"talents",c.talents},{"elements",c.elements},{"skulls",skulls}};
                 Talents t;Forge f;SeedValue saved;
                 CHECK(restoreRandomizedProgress(meta,slot,Json(nullptr),t,f,saved));
@@ -684,9 +809,9 @@ int main(int argc, char** argv) {
                     CHECK(item.at("name")==rewardName(n));
                     if(n<pointCount)++points;
                     else if(n<weaponStart)++builds;
-                    else if(n!=torchReward)variants|=Forge::bit(rewardWeapon(n-weaponStart),rewardVariant(n-weaponStart));
+                    else if(n!=torchReward && n!=shieldReward)variants|=Forge::bit(rewardWeapon(n-weaponStart),rewardVariant(n-weaponStart));
                     CHECK(collectWorldRewards(t,f,true,true,picked));
-                    CHECK(t.budget()==points && t.shrines.size()==size_t(builds) && f.owned==variants && f.torch==flags.contains(torchReward));
+                    CHECK(t.budget()==points && t.shrines.size()==size_t(builds) && f.owned==variants && f.torch==flags.contains(torchReward) && f.shield==flags.contains(shieldReward));
                     const auto data=encodeProgress(t,f,saved);
                     t=Talents{};f=Forge{};saved=SeedValue{};
                     CHECK(restoreRandomizedProgress(meta,slot,Json::parse(data.dump()),t,f,saved));
@@ -771,6 +896,74 @@ int main(int argc, char** argv) {
             CHECK(first==again);
         }
         return 0;
+    }
+    {
+        Campaign draft;
+        draft.textSeed="00012";draft.seed=17;draft.row=15;
+        draft.skulls.mask=23;draft.header[15]=true;draft.shuffle=true;
+        draft.mapValues[0]=1;draft.playValues[0]=75;draft.trick[4]=true;
+        auto data=templates::encode(draft);
+        CHECK(!data.contains("seed") && !data.contains("slot"));
+        data["option.launch_fragments.count"]=7;
+        data["option.launch_fragments.required"]=4;
+        CHECK(templates::encode(templates::decode(data))==data);
+        auto root=std::filesystem::temp_directory_path()/("GenesisTemplates-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::filesystem::create_directory(root);
+        templates::Library lib;lib.load(root);
+        lib.change("","Saved",data);lib.load(root);
+        CHECK(lib.entries.at("Saved")==data);
+        auto rejects=[&](auto action){try{action();}catch(...){return true;}return false;};
+        CHECK(rejects([&]{lib.change("","Saved",data);}));
+        lib.change("Saved","Renamed",data);lib.load(root);
+        CHECK(!lib.entries.contains("Saved") && lib.entries.at("Renamed")==data);
+        auto invalid=data;invalid["option.launch_fragments.required"]=8;
+        CHECK(rejects([&]{lib.change("Renamed","Renamed",invalid);}));
+        invalid=data;invalid.erase("talents");
+        CHECK(rejects([&]{templates::decode(invalid);}));
+        invalid=data;invalid["logic"]=42;
+        CHECK(rejects([&]{templates::decode(invalid);}));
+        lib.load(root);CHECK(lib.entries.at("Renamed")==data);
+        lib.change("Renamed","");lib.load(root);CHECK(lib.entries.empty());
+        for(auto reserved:{"First Journey","Save current settings","Undo last template"})
+            CHECK(rejects([&]{lib.change("",reserved,data);}));
+        for(auto key:{"Broken","First Journey"}){
+            auto mixed=templates::Json{{"schema",1},{"templates",{{"Usable",data},{key,key==std::string("Broken")?invalid:data}}}}.dump();
+            std::ofstream(lib.path)<<mixed;
+            CHECK(rejects([&]{lib.load(root);}));
+            CHECK(!lib.writable && lib.entries.size()==1 && lib.entries.at("Usable")==data);
+            CHECK(rejects([&]{lib.change("Usable","");}));
+            std::string preserved;
+            std::getline(std::ifstream(lib.path),preserved);
+            CHECK(preserved==mixed);
+        }
+        for(auto text:{"{","{\"schema\":0,\"templates\":{}}"}){
+            std::ofstream(lib.path)<<text;
+            CHECK(rejects([&]{lib.load(root);}));
+            CHECK(rejects([&]{lib.change("","New",data);}));
+            CHECK(std::filesystem::file_size(lib.path)==std::string_view(text).size());
+        }
+        std::filesystem::remove(lib.path);std::filesystem::remove(root);
+        for(int i:{3,0,1,2}){
+            auto next=templates::starter(i);
+            templates::apply(draft,templates::decode(templates::encode(next)));
+            CHECK(draft.seedValue()=="00012" && draft.row==15 && !draft.skulls.mask && draft.wisps);
+            CHECK(draft.header[15]==(i==3) && draft.logic==(i==2) && draft.spawn==(i==1));
+        }
+    }
+    CHECK(controllerTest::run()==0);
+    {
+        Arsenal gear;
+        for(int w=0;w<int(Weapon::Count);++w){
+            for(int i=variants(w);i>=0;--i){
+                gear.select(Weapon(w),i);
+                CHECK(icon_element(w,gear,Regen::Base,true)==weapons[w][i].element);
+                CHECK(icon_element(w,gear,Regen::Base,false)==Original);
+                CHECK(icon_element(-1,gear,Regen::Base,true)==Original);
+            }
+        }
+        constexpr Affinity expected[]={Ember,Radiant,Frost,Storm,Wind,Original};
+        for(int i=0;i<Regen::Count;++i)
+            CHECK(icon_element(Forge::weaponCount,gear,Regen::Element(i),true)==expected[i]);
     }
     SeedEditor editor;
     editor.begin("12345");editor.type('0');editor.move(0,1);editor.type(editor.keys[editor.pos]);
@@ -876,11 +1069,11 @@ int main(int argc, char** argv) {
         Json metadata={{"slot",7}};
         CHECK(worldRewardVersion(metadata,7)==1);
         CHECK(!worldRewardVersion(metadata,0));
-        for(int version=1;version<=6;version++){
+        for(int version=1;version<=7;version++){
             metadata["rewardVersion"]=version;
             CHECK(worldRewardVersion(metadata,7)==version);
         }
-        for(auto invalid:Json::array({0,-1,7,2.5,"3",false,nullptr})){
+        for(auto invalid:Json::array({0,-1,8,2.5,"3",false,nullptr})){
             metadata["rewardVersion"]=invalid;
             CHECK(!worldRewardVersion(metadata,7));
         }
@@ -893,8 +1086,12 @@ int main(int argc, char** argv) {
     setup.row=3;setup.move(1);CHECK(setup.row==7);
     setup.move(1);CHECK(setup.row==8 && setup.combatLock);
     setup.adjust(1);CHECK(!setup.combatLock);
+    setup.move(1);CHECK(setup.row==15);
     setup.move(1);CHECK(setup.row==9);
-    setup.move(1);CHECK(setup.row==0);
+    setup.shuffle=true;setup.move(-1);CHECK(setup.row==15);
+    for(int id=14;id>=10;--id){setup.move(-1);CHECK(setup.row==id);}
+    setup.move(-1);CHECK(setup.row==8);setup.row=9;
+    setup.move(1);CHECK(setup.row==0);setup.shuffle=false;
     {
         Talents t,loaded;
         Forge gear,restored;
@@ -935,8 +1132,8 @@ int main(int argc, char** argv) {
         for(int i=0;i<setup.count();i++){setup.option=i;setup.configure(1);}
     }
     CHECK(setup.logic==1 && setup.doors && setup.trick.back() && setup.header.back() && setup.count()==8);
-    setup.page=5;CHECK(setup.count()==71);
-    for(int i=0;i<setup.count();i++){
+    setup.page=5;CHECK(setup.count()==5 && std::size(parameters)==71);
+    for(int i=0;i<int(std::size(parameters));i++){
         setup.option=i;CHECK(setup.parameterIndex(i)==i);
         setup.configure(1);CHECK(setup.values[i]!=parameters[i].initial);
     }
@@ -944,6 +1141,39 @@ int main(int argc, char** argv) {
     setup.editing=true;setup.seed=0;setup.adjust(-1);CHECK(setup.seed==900000000);
     setup.digit=8;setup.adjust(1);CHECK(setup.seed==900000001);
     Forge forge;
+    {
+        Forge gear,loaded;
+        Talents t,copy;SeedValue seed;
+        auto& q=gear.glades;
+        FrostTrial trial;
+        CHECK(q.visit(0,0)<0 && !trial.start(q) && !gear.craftHammer());
+        CHECK(q.visit(-307,-4153)==0 && q.visit(-306,-4153)<0);
+        q.accepted=true;
+        CHECK(!q.forgeOpen() && q.visit(-799,-4310)==1 && q.forgeOpen());
+        CHECK(trial.start(q) && !trial.start(q));
+        CHECK(!trial.tick(1.51f,0,0) && trial.ice[0].delay>0);
+        CHECK(!trial.tick(1.31f,2,0));
+        CHECK(!trial.strike(66) && trial.secondPhase());
+        CHECK(!trial.tick(2.2f,0,0) && trial.ice[2].delay>0);
+        CHECK(trial.tick(1.31f,0,0) && !trial.tick(.4f,3,3));
+        trial.lose();
+        CHECK(!trial.strike(999) && !q.cleared && trial.start(q));
+        CHECK(trial.health==120 && !trial.elapsed && !trial.ice[1].delay);
+        CHECK(trial.strike(120) && !trial.strike(1));
+        q.cleared=true;
+        CHECK(!q.rush() && !trial.start(q) && gear.craftHammer() && !gear.craftHammer());
+        CHECK(q.visit(-150,-4237)==2 && q.rush() && trial.start(q));
+        CHECK(trial.strike(120) && !gear.craftHammer());
+        auto saved=encodeProgress(t,gear,seed);
+        CHECK(decodeProgress(saved,copy,loaded,seed) && loaded.glades.rush() && !loaded.craftHammer());
+        for(auto bad:{Json(-1),Json(64),Json(2.1),Json(0)}){
+            auto malformed=saved;malformed["glades"]["memories"]=bad;
+            CHECK(!decodeProgress(malformed,copy,loaded,seed) && loaded.glades.rush());
+        }
+        saved["randomized"]=true;CHECK(!decodeProgress(saved,copy,loaded,seed));
+        saved["schema"]=10;saved.erase("glades");
+        CHECK(decodeProgress(saved,copy,loaded,seed) && !loaded.glades.accepted && !loaded.craftHammer());
+    }
     CHECK(forge.valid() && Forge::lesson(8)==0 && Forge::lesson(7)==450);
     for(int col=0;col<Regen::Count;++col){
         Forge gear,loaded;
@@ -985,7 +1215,7 @@ int main(int argc, char** argv) {
             CHECK(forge.valid() && forge.quote(w,i,true,0,0,false)==Forge::Equip);
         }
     }
-    CHECK(forge.owned==0x1fffffffffull);
+    CHECK(forge.owned==0x1ffffffffffull);
     {
         Talents t;t.enabled=true;t.pickups={8,18};t.selected[15]=1;t.selected[16]=2;
         SeedValue seed;Forge copy;Talents restored;
@@ -1008,6 +1238,15 @@ int main(int argc, char** argv) {
         CHECK(!decodeProgress(corrupt,restored,copy,seed));
         corrupt=data;corrupt["wheel"][1]=12;
         CHECK(!decodeProgress(corrupt,restored,copy,seed));
+        auto v9=data;v9["schema"]=9;v9.erase("shield");v9.erase("shieldButton");
+        v9["equipped"].get_ref<Json::array_t&>().resize(9);v9["variants"]=0x1fffffffffull;
+        CHECK(decodeProgress(v9,restored,copy,seed) && copy.torch && !copy.shield);
+        CHECK(!copy.placeAbility(2,Wheel::shield,true));
+        copy.shield=true;CHECK(copy.placeAbility(2,Wheel::shield,true));
+        copy.shieldButton=1;copy.torchButton=0;
+        auto both=encodeProgress(t,copy,seed);
+        CHECK(decodeProgress(both,restored,copy,seed) && copy.shieldButton==1 && copy.torchButton==0);
+        both["shieldButton"]=0;CHECK(!decodeProgress(both,restored,copy,seed));
         auto prior=data;prior["schema"]=8;prior.erase("torch");prior.erase("wheel");
         prior["equipped"].get_ref<Json::array_t&>().resize(8);prior["variants"]=0x1ffffffffull;
         CHECK(decodeProgress(prior,restored,copy,seed) && !copy.torch && copy.wheel.position(11)==11);
@@ -1034,7 +1273,7 @@ int main(int argc, char** argv) {
             }
         }
     }
-    CHECK(rewardIndex(32)==-1 && rewardIndex(98)==-1 && rewardIndex(99)==-1);
+    CHECK(rewardIndex(29)==-1 && rewardIndex(100)==-1 && rewardState(torchReward)==37);
     for(int i=0;i<rewardCount;i++)CHECK(rewardIndex(rewardState(i))==i);
     for(int i=1;i<=4;i++)CHECK(Forge::bit(5,i)==(1u<<(20+i)) && rewardName(47+i)==weapons[5][i].name);
     forge.equipped[0]=6;CHECK(!forge.valid());
@@ -1686,6 +1925,7 @@ int main(int argc, char** argv) {
             gear.select(weapon,i);
             const auto a=gear.get(weapon).element;
             CHECK(a!=Original && seen.insert(a).second);
+            if(weapon==Weapon::Shield)continue;
             Effects<int> target;
             target.hit(4,weapon,a);
             if(a==Ember && weapon==Weapon::Sentry){

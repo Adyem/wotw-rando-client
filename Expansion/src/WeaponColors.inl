@@ -93,17 +93,14 @@
         color_component(Weapon::Hammer,self->fields.m_currentTrail,"trail",.75f);
     }
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammer,SpawnEffects,app::MeleeComboMoveHammer* self){
-        start_wind(Weapon::Hammer);
         next::MeleeComboMoveHammer::SpawnEffects(self);
         hammer_effects(self);
     }
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammerSimple,SpawnEffects,app::MeleeComboMoveHammerSimple* self){
-        start_wind(Weapon::Hammer);
         next::MeleeComboMoveHammerSimple::SpawnEffects(self);
         hammer_effects(self);
     }
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammerChargeable,SpawnEffects,app::MeleeComboMoveHammerChargeable* self){
-        start_wind(Weapon::Hammer);
         next::MeleeComboMoveHammerChargeable::SpawnEffects(self);
         hammer_effects(self);
     }

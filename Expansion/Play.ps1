@@ -1,5 +1,29 @@
-param([string]$Game = 'C:\Program Files (x86)\Steam\steamapps\common\Ori and the Will of the Wisps', [switch]$LiveReview,[switch]$Unified,[switch]$StandardOnly, [switch]$LoaderOnly, [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
+param([string]$Game = '', [switch]$LiveReview,[switch]$Unified,[switch]$StandardOnly, [switch]$LoaderOnly, [switch]$WaitForExit, [switch]$CheckStartup, [string]$PracticeBuild, [switch]$PrepareOnly, [string]$ReviewId,[string]$World,[switch]$CampaignLauncher,[scriptblock]$ReviewCapture)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\Runtime.ps1"
+$package=Test-Path -LiteralPath "$PSScriptRoot\Genesis.package.json"
+$steamLaunch=$false
+if(!$Game){
+    $preferred=if($package -and (Test-Path "$PSScriptRoot\game.txt")){(Get-Content -Raw -Encoding utf8 -LiteralPath "$PSScriptRoot\game.txt").Trim()}
+    $Game=Find-GenesisGame -Preferred $preferred -Interactive:(!$PrepareOnly -and !$ReviewId)
+}
+$toolsRoot=Get-GenesisTools $PSScriptRoot
+$eventsExe="$PSScriptRoot\build\unified\runtime\GenesisEvents.exe"
+$nativeEvents=Test-Path -LiteralPath $eventsExe -PathType Leaf
+if($package){
+    Assert-GenesisRuntime
+    if(!$nativeEvents){throw 'Missing GenesisEvents.exe. Repair Genesis.'}
+    Assert-GenesisPackage $PSScriptRoot
+    if(!$PrepareOnly -and !(Get-Process oriwotw -ErrorAction SilentlyContinue)){
+        . "$PSScriptRoot\Updates.ps1"
+        $installed=(Get-Content -Raw -Encoding utf8 -LiteralPath "$PSScriptRoot\Genesis.package.json"|ConvertFrom-Json).version
+        if(Invoke-GenesisUpdateCheck $installed){return}
+    }
+    if($ReviewId -or $World -or $LoaderOnly -or $CheckStartup -or $StandardOnly -or $LiveReview){throw 'Use the development build for diagnostics.'}
+    . "$PSScriptRoot\SteamLaunch.ps1"
+    $steamLaunch=(Get-GenesisLaunchMode (Split-Path -Parent $PSScriptRoot)) -eq 'Steam'
+    $CampaignLauncher=$true
+}
 # Ordinary launches and controller reviews share the same campaign-enabled DLL.
 if($LoaderOnly -and ($PracticeBuild -or $World -or $CampaignLauncher -or $ReviewId)){throw 'LoaderOnly cannot start a campaign or review.'}
 if(!$LoaderOnly -and !$CheckStartup){
@@ -12,8 +36,8 @@ if($LiveReview -and (!$ReviewId -or $World -or $LoaderOnly -or $StandardOnly -or
     throw 'Live review requires its own isolated review folder.'
 }
 $preload=$LiveReview -or ($CampaignLauncher -and !$ReviewId -and !$World -and !$StandardOnly -and !$CheckStartup)
-if($preload -and (!(Test-Path "$env:LOCALAPPDATA\Programs\Ori and the Will of the Wisps Randomizer\randomizer\Randomizer.dll") -or !(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py"))){
-    if($LiveReview){throw 'Live review requires the installed randomizer and receiver.'}
+if($preload -and (!(Test-Path -LiteralPath "$toolsRoot\seedgen.exe") -or (!$nativeEvents -and !(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py")))){
+    if($LiveReview){throw 'Live review requires the Genesis seed tools and event receiver.'}
     Write-Warning 'Randomizer unavailable. Starting in standard mode.'
     $preload=$false
 }
@@ -21,22 +45,17 @@ if($preload -and $CampaignLauncher -and !$ReviewId -and (Test-Path -LiteralPath 
     $Unified=$true
 }
 if($Unified -and !$preload){throw 'Unified mode requires the local world client and seed generator.'}
+if($preload -or $World){Assert-GenesisTools $toolsRoot}
 # Run one process at a time. The randomized client and the campaign list use separate save roots.
 while($true){
 if (Get-Process oriwotw -ErrorAction SilentlyContinue) { throw 'Close Ori first.' }
 $runtime = Join-Path $PSScriptRoot 'build\phase1\runtime'
-$expected = @{
- 'oriwotw.exe'='7F6BF137F31C6E0FB644103A87A0CC66B9354CFD29C97D0EA2751407FF601D22'
- 'UnityPlayer.dll'='2B3FB84A9AF767DD126EC484E61C1178F3AB5BA8952474C49467D5B0BE7B2C0C'
- 'GameAssembly.dll'='475827A37396BDFBC6678B8C430F02BCFB6FCAE47162D570266911647A341A89'
- 'oriwotw_Data\il2cpp_data\Metadata\global-metadata.dat'='C3704EEAAB71F0199CFDA92DD209799A168BF0F9229E8EB8BECD0446D52B35BE'
-}
-foreach ($key in $expected.Keys) {
- if ((Get-FileHash -LiteralPath (Join-Path $Game $key)).Hash -ne $expected[$key]) { throw "Unsupported game file $key" }
-}
+Assert-GenesisGame $Game
+if($package){$runtime=Join-Path $PSScriptRoot 'build\unified\runtime'}
 $profile=Get-Content -Raw -LiteralPath "$runtime\modloader_config.json" | ConvertFrom-Json
 if ($profile.cpp.Count -ne 1 -or $profile.cpp[0] -cne 'Expansion.dll') {throw 'Expected expansion-only profile'}
 foreach ($file in 'Modloader.dll','Expansion.dll','winhttp.dll') {
+ if($steamLaunch -and $file -eq 'winhttp.dll'){continue}
  if (!(Test-Path -LiteralPath "$runtime\$file" -PathType Leaf)) { throw "Build missing $file" }
 }
 if ($PracticeBuild) {
@@ -44,11 +63,13 @@ if ($PracticeBuild) {
     if($Unified){
         $sourceRuntime=Join-Path $PSScriptRoot 'build\unified\runtime'
         foreach($file in 'Modloader.dll','GenesisPractice.dll','Core.dll','Randomizer.dll','winhttp.dll'){
+            if($steamLaunch -and $file -eq 'winhttp.dll'){continue}
             if(!(Test-Path "$sourceRuntime\$file" -PathType Leaf)){throw "Run build-world.cmd first. Missing $file"}
         }
     }
     if($ReviewId -and $ReviewId -notmatch '^review-[0-9-]+$'){throw 'Invalid review folder'}
     # Save roots are independent of which client supplies the binaries.
+    if($package){$runtime=Join-Path $env:LOCALAPPDATA 'Genesis\Profiles'}
     $runtime = Join-Path $runtime $(if($ReviewId){$ReviewId}else{'Practice'})
     if($preload -or ($World -and (!$ReviewId -or $ReviewCapture))){
         if(!$preload){
@@ -75,6 +96,7 @@ if ($PracticeBuild) {
     if (!(Test-Path -LiteralPath $runtime)) {New-Item -ItemType Directory -Path $runtime | Out-Null}
     if ((Get-Item -LiteralPath $runtime).LinkType) {throw 'Expected local practice directory'}
     foreach ($file in 'Modloader.dll','winhttp.dll','modloader_config.json','skills.json','Moonwell.png') {
+        if($steamLaunch -and $file -eq 'winhttp.dll'){continue}
         Copy-Item -LiteralPath "$sourceRuntime\$file" -Destination $runtime
     }
     Copy-Item -LiteralPath "$sourceRuntime\GenesisPractice.dll" -Destination "$runtime\Expansion.dll"
@@ -85,13 +107,24 @@ if($preload -or $World){
         Set-Content "$runtime\world.flag" 'test'
     }
     if(!$PracticeBuild){throw 'World requires the campaign runtime'}
-    if(!(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py")){throw 'Install pyzmq as described in README before starting a randomized world.'}
-    $python=(Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
-    & "$PSScriptRoot\StageWorld.ps1" -Runtime $runtime -World $World -Preload:$preload -Unified:$Unified
+    if(!$nativeEvents){
+        if(!(Test-Path "$PSScriptRoot\build\ipc-tools\zmq\__init__.py")){throw 'Install pyzmq as described in README before starting a randomized world.'}
+        $python=(Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+    }
+    & "$PSScriptRoot\StageWorld.ps1" -Runtime $runtime -World $World -Preload:$preload -Unified:$Unified -ToolsRoot $toolsRoot
 }
 $saves=Join-Path $runtime 'SandboxSaves'
 if (!(Test-Path -LiteralPath $saves)) {New-Item -ItemType Directory -Path $saves | Out-Null}
 if ((Get-Item -LiteralPath $saves).LinkType) {throw 'Expected a local sandbox save directory'}
+if($package){
+    if($steamLaunch){
+        $stage=$Game
+        Initialize-GenesisSteamSession $runtime $toolsRoot
+    }else{
+        Set-Content -LiteralPath "$runtime\genesis.release" -Encoding ASCII -Value 'Genesis-Direct-1'
+    }
+}
+if(!$steamLaunch){
 $stage=Join-Path $PSScriptRoot 'play'
 if (!(Test-Path -LiteralPath $stage)) {New-Item -ItemType Directory -Path $stage | Out-Null}
 if ((Get-Item -LiteralPath $stage).LinkType) {throw 'Unexpected play directory link'}
@@ -104,6 +137,7 @@ foreach ($file in 'oriwotw.exe','GameAssembly.dll','UnityPlayer.dll','UnityCrash
  Copy-Item -LiteralPath "$Game\$file" -Destination $stage
 }
 Copy-Item -LiteralPath "$runtime\winhttp.dll" -Destination $stage
+}
 if (Test-Path "$runtime\Expansion.log") {Rename-Item -LiteralPath "$runtime\Expansion.log" -NewName ("Expansion-"+[guid]::NewGuid()+".log")}
 
 if ($PracticeBuild) {
@@ -114,8 +148,9 @@ if ($PracticeBuild) {
     $selection | Select-Object schema,slots,affinity,recovery | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath "$runtime\practice.json"
 }
 if ($PrepareOnly) {
-    return [pscustomobject]@{ Runtime=$runtime; Saves=$saves; StagedGame=$stage }
+    return [pscustomobject]@{ Runtime=$runtime; Saves=$saves; StagedGame=$stage; SteamLaunch=$steamLaunch; SeedRoot=$toolsRoot; Unified=[bool]$Unified }
 }
+$oldSeedRoot=$env:GENESIS_SEED_ROOT
 $oldPractice = $env:GENESIS_PRACTICE
 $previous = $env:GENESIS_CHECK_STARTUP
 $oldReturn=$env:GENESIS_RETURN_SLOT
@@ -128,6 +163,7 @@ $oldHandoff=$env:GENESIS_HANDOFF
 $request=Join-Path $runtime 'next-world.txt'
 if($CampaignLauncher -and (Test-Path -LiteralPath $request)){Rename-Item -LiteralPath $request -NewName ("old-request-"+[guid]::NewGuid()+".txt")}
 try {
+    $env:GENESIS_SEED_ROOT=$toolsRoot
     $env:GENESIS_UNIFIED=if($Unified){'1'}else{$null}
     $env:GENESIS_LOBBY=if($preload){'1'}else{$null}
     $env:GENESIS_STANDARD_OPTIONS=$standardOptions
@@ -137,11 +173,17 @@ try {
     $env:GENESIS_WORLD=if($preload -or $World){'1'}else{$null}
     $env:GENESIS_PRACTICE = if ($PracticeBuild) {'1'} else {$null}
     if ($CheckStartup) { $env:GENESIS_CHECK_STARTUP='1' } else { $env:GENESIS_CHECK_STARTUP=$null }
-    $process = Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru
+    if($steamLaunch){$process=Start-GenesisSteamGame $Game $runtime $toolsRoot}
+    else{$process = Start-Process -FilePath "$stage\oriwotw.exe" -WorkingDirectory $stage -ArgumentList ('-m "' + $runtime + '" -logFile "' + $stage + '\Unity.log"') -PassThru}
     if($preload -or $World){
-        $receiver=Start-Process -FilePath $python -WindowStyle Hidden -ArgumentList ('-I "'+$PSScriptRoot+'\WorldEvents.py" '+$process.Id+' 0 "'+$runtime+'"') -PassThru -RedirectStandardOutput "$runtime\events.log" -RedirectStandardError "$runtime\events-error.log"
+        if($nativeEvents){
+            $receiver=Start-Process -FilePath $eventsExe -WindowStyle Hidden -ArgumentList ($process.Id.ToString()+' "'+$runtime+'"') -PassThru -RedirectStandardOutput "$runtime\events.log" -RedirectStandardError "$runtime\events-error.log"
+        }else{
+            $receiver=Start-Process -FilePath $python -WindowStyle Hidden -ArgumentList ('-I "'+$PSScriptRoot+'\WorldEvents.py" '+$process.Id+' 0 "'+$runtime+'"') -PassThru -RedirectStandardOutput "$runtime\events.log" -RedirectStandardError "$runtime\events-error.log"
+        }
     }
 } finally {
+    $env:GENESIS_SEED_ROOT=$oldSeedRoot
     $env:GENESIS_UNIFIED=$oldUnified
     $env:GENESIS_LOBBY=$oldPreload
     $env:GENESIS_STANDARD_OPTIONS=$oldOptions

@@ -3,7 +3,7 @@
                 U::GUIStyle::set_fontSize(style,size);label(x,y,str,c);
             };
             auto icon=[&](int id,float x,float y,float size,Color c){
-                U::GUI::set_color(c);U::GUI::DrawTexture_1({x-size/2,y-size/2,size,size},wheel_glyph(id));
+                U::GUI::set_color(icon_tint(id,c));U::GUI::DrawTexture_1({x-size/2,y-size/2,size,size},wheel_glyph(id));
             };
             const bool picking=wheelFocus==WheelFocus::Pick,moving=wheelFocus==WheelFocus::Move;
             int id=picking?wheelPick:forge.wheel.slots[moving?wheelFrom:wheelSlot];
@@ -13,7 +13,7 @@
             textAt(837,32,forge.enabled || talents.enabled?"Affinities    RB":"Debugger    RB",15,dim);
             filament(50,74,930,cyan);
             int total=0;
-            icon(13,213,330,348,{.22f,.72f,.88f,.37f});
+            icon(Wheel::skills,213,330,348,{.22f,.72f,.88f,.37f});
             for(int i=0;i<12;i++){
                 float angle=i*.523598776f;
                 float x=213+161*std::sin(angle),y=330-161*std::cos(angle);
@@ -22,7 +22,7 @@
                 total+=owned;
                 Color tone=!owned && equipped==Wheel::launch?Color{.55f,.55f,.55f,.8f}:chosen?gold:moving && i==wheelFrom?jade:owned?cyan:unknown;
                 glow(x,y,108,108,fighting?warning:tone,chosen?.68f:.2f);
-                icon(13,x,y,chosen?76:65,tone);
+                icon(Wheel::skills,x,y,chosen?76:65,tone);
                 if(owned)icon(equipped,x,y,chosen?44:36,chosen?gold:white);
                 else textAt(x-5,y-10,equipped==Wheel::launch?"-":"?",17,tone);
             }
@@ -30,7 +30,7 @@
             textAt(173,323,"EQUIPPED",15,dim);
             textAt(182,358,std::format("Slot {:02}",wheelSlot+1),16,gold);
             textAt(445,111,picking?"Choose ability":moving?"Move to slot":"Abilities",19,picking?gold:white);
-            int first=std::clamp(id-3,0,6);
+            int first=std::clamp(id-3,0,Wheel::skills-7);
             for(int i=first;i<first+7;i++){
                 float y=170+49*(i-first);
                 bool focus=id==i,owned=wheel_owned(i);
@@ -41,7 +41,7 @@
                 int slot=forge.wheel.position(i);
                 textAt(611,y,!owned?"Lock":slot<0?"—":std::format("{:02}",slot+1),13,owned?dim:unknown);
             }
-            textAt(459,522,std::format("Ability {} of 13",id+1),14,dim);
+            textAt(459,522,std::format("Ability {} of {}",id+1,Wheel::skills),14,dim);
             if(!wheel_owned(id)){
                 textAt(760,200,id==Wheel::launch?"Reserved":"Unknown",21,dim);
                 textAt(714,249,id==Wheel::launch?"This slot unlocks automatically.":"Discover this ability to see details.",14,dim);
@@ -69,7 +69,8 @@
                     float y=341+32*i;
                     leaf(702,y+13,hues[e],.49f);
                     textAt(717,y,names[e],14,owned?hues[e]:dim);
-                    textAt(795,y,w==2 && e==4?"Keep Tempo":tips[e],14,owned?white:dim);
+                    constexpr const char* wards[]={"","Frenzy ring","Hold to charge","Weaken foes","Gain energy","Ice burst","Push away"};
+                    textAt(795,y,w==int(Weapon::Shield)?wards[e]:w==2 && e==4?"Keep Tempo":tips[e],14,owned?white:dim);
                     if(!owned)textAt(931,y,"Locked",12,unknown);
                 }
             }else textAt(712,373,w<0?"No elemental variants.":"Disabled for this world.",14,dim);

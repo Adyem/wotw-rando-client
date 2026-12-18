@@ -22,6 +22,10 @@
 #include <Modloader/app/types/Collider.h>
 #include <Modloader/app/structs/SeinController.h>
 #include "WindRules.h"
+#include "Shield.h"
+#include <Modloader/app/methods/SeinSpells.h>
+#include <Modloader/app/methods/Moon/Wwise/Wwise.h>
+#include <Modloader/app/methods/Moon/Wwise/WwiseEventSystem.h>
 #include <Modloader/app/methods/UnityEngine/LayerMask.h>
 #include "Generator.h"
 #include <Modloader/app/methods/CleverMenuItem.h>
@@ -33,6 +37,11 @@
 #include <Modloader/app/types/SerializedIntUberState.h>
 #include <Modloader/app/types/UberID.h>
 #include "Campaign.h"
+#include "WorldTemplates.h"
+#include "IconTint.h"
+#include <Modloader/app/types/SpellUIBindingItem.h>
+#include <Modloader/app/types/SpellUIItem.h>
+#include <Modloader/app/methods/SpellUIItem.h>
 #include <chrono>
 #include "Forge.h"
 #include "LightGrant.h"
@@ -259,6 +268,9 @@ namespace {
         if(enabled && inWorld && arsenal.get(w).element==Affinity::Wind)
             windAttempts.begin(w,id,app::classes::UnityEngine::Time::get_time(),duration);
     }
+    void strike_wind(Weapon w){
+        windAttempts.strike(w,app::classes::UnityEngine::Time::get_time(),app::classes::UnityEngine::Time::get_fixedDeltaTime());
+    }
     void end_wind(Weapon w,std::uintptr_t id=0){
         if(!windAttempts.pending.empty())windAttempts.finish(w,id,app::classes::UnityEngine::Time::get_time());
     }
@@ -302,6 +314,7 @@ namespace {
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, BeginAttackSegment, app::MeleeComboMoveSword* self) {
         if(sample.move==self) sample.segment=app::classes::UnityEngine::Time::get_time()-sample.start;
         next::MeleeComboMoveSword::BeginAttackSegment(self);
+        if(sample.move==self)strike_wind(Weapon::Edge);
     }
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, EndAttackSegment, app::MeleeComboMoveSword* self) {
         if(sample.move==self) sample.end=app::classes::UnityEngine::Time::get_time()-sample.start;
@@ -310,7 +323,7 @@ namespace {
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, ExitMove, app::MeleeComboMoveSword* self) {
         next::MeleeComboMoveSword::ExitMove(self);
         if(sample.move!=self) return;
-        end_wind(Weapon::Edge);
+
         auto path=modloader::base_path() / "SwingSamples.csv";
         std::ofstream out(path,std::ios::app);
         out.seekp(0,std::ios::end);
@@ -435,7 +448,7 @@ namespace {
     // The exported profile selects practice rules. Only F4 grants abilities in the local practice slot.
     auto configure = modloader::event_bus().register_handler(ModloaderEvent::GameReady, [](auto) {
         const auto* path = std::getenv("GENESIS_PRACTICE");
-        if (!path || !*path) return;
+        if (!genesis::steamRelease() && (!path || !*path)) return;
         try {
             auto data = genesis::Json::parse(std::ifstream(modloader::base_path() / "practice.json"));
             auto catalog = genesis::Json::parse(std::ifstream(modloader::base_path() / "skills.json"));
@@ -456,7 +469,17 @@ namespace {
 
     using Regen=genesis::Regen;
     Regen regen;
-    void combat_action(){if(enabled)regen.action();}
+    app::SeinCharacter* regen_player();
+    genesis::Barrier barrier;
+    bool testBarrier=false;
+    void barrier_contact(app::Damage* hit);
+    void tick_barrier(app::GameController*,float);
+    void combat_action(){
+        if(!enabled)return;
+        regen.action();
+        if(auto amount=barrier.energy(false);amount>0)
+            if(auto* p=regen_player();p && p->fields.Energy)app::classes::SeinEnergy::Gain(p->fields.Energy,amount);
+    }
     bool regenHeld=false,wheelHeld=false;
     constexpr const char* noCast="Last cast    /    None";
     std::string lastCast=noCast;
@@ -778,6 +801,9 @@ namespace {
     }
     #include "Fields.inl"
     #include "TrainingEnemy.inl"
+#ifdef GENESIS_GLADES_TRIAL
+    #include "GladesTrial.inl"
+#endif
     // Recorded throws use the practice clone's actual lock-on target. A world
     // position alone can produce an impact visual without a direct strike.
     void aim_practice_spear(app::SeinSpiritSpearSpell* spell){
@@ -828,6 +854,9 @@ namespace {
         if(enabled && inWorld && talents.combatLock && self->fields.m_visible)boss_combat();
     }
     IL2CPP_INTERCEPT(void, BossHealthbar2, FixedUpdate,app::BossHealthbar2* self){
+#ifdef GENESIS_GLADES_TRIAL
+        if(keeperBar.update(self))return;
+#endif
         next::BossHealthbar2::FixedUpdate(self);
         if(enabled && inWorld && talents.combatLock && (self->fields.m_visible || app::classes::BossHealthbar2::get_ShouldBeShown(self)))
             boss_combat();
@@ -849,16 +878,20 @@ namespace {
                 }
             }else recast={};
             tick_regen(app::classes::UnityEngine::Time::get_fixedDeltaTime());
+            if(inWorld)tick_barrier(self,U::Time::get_fixedDeltaTime());
             if(inWorld)tick_fields(U::Time::get_fixedDeltaTime());
             if(inWorld)skull_tick(self,U::Time::get_fixedDeltaTime());
             trainingEnemy.tick();
+#ifdef GENESIS_GLADES_TRIAL
+            tick_trial(self,U::Time::get_fixedDeltaTime());
+#endif
         }else recast={};
         if(!menu || !menu->fields.m_isPaused) arsenal.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime());
         effects.advance(app::classes::UnityEngine::Time::get_fixedDeltaTime(), menu && menu->fields.m_isPaused);
     }
 
     // Each weapon keeps its own timing window.
-    std::array<float,Forge::weaponCount> lastContact{-100,-100,-100,-100,-100,-100,-100,-100,-100};
+    std::array<float,Forge::weaponCount> lastContact{-100,-100,-100,-100,-100,-100,-100,-100,-100,-100};
     // Floating text reads the original damage object after ResolveDamage has
     // returned. Keep the resolved value scoped to this receiver's current tick.
     struct ResolvedDisplay {app::Damage* hit=nullptr;float amount=0;};
@@ -901,6 +934,7 @@ namespace {
     IL2CPP_INTERCEPT(app::DamageResult, Moon::DamageReceiver, ResolveDamage,
                      app::DamageReceiver* self, app::Damage* hit) {
         auto* enemy = self->fields.m_enemyEntity;
+        if(hit && !enemy && fieldDamage.contains(hit->fields.ID))enemy=receiver_enemy(self);
         if(hit && permanentStick && attack_source(hit)==Weapon::Torch){
             if(!enemy)enemy=reinterpret_cast<app::EnemyEntity*>(U::Component::GetComponentInParent_1(
                 reinterpret_cast<app::Component_1*>(self),il2cpp::get_runtime_type(app::classes::types::EnemyEntity::get_class())));
@@ -1065,6 +1099,8 @@ namespace {
             if(routing)followUp=false;
             movement.pending=false;
             regen.hit(talents.has(5,10) && talent_bound(5));
+            if(float gain=barrier.energy(true);gain>0)
+                if(auto* p=regen_player();p && p->fields.Energy)app::classes::SeinEnergy::Gain(p->fields.Energy,gain);
             if(player && player==regen_player()){
                 using namespace app::classes;
                 auto* hp=player->fields.Mortality->fields.Health;
@@ -1176,14 +1212,17 @@ namespace {
             if(talent_bound(5))factor-=talents.regenGuard(regen.phase==Regen::Aura);
             hit->fields.m_amount*=std::max(.1f,factor);
         }
+        auto priorBarrier=barrier;
+        hit->fields.m_amount=barrier.absorb(hit->fields.m_amount);
         double shield=regen.shield;
         hit->fields.m_amount=float(regen.absorb(hit->fields.m_amount));
         bool partial=hit->fields.m_amount>0;
         next::SeinDamageReciever::OnRecieveDamage(self, hit);
         hit->fields.m_amount=amount;
         if(hp && il2cpp::unity::is_valid(hp) && app::classes::SeinHealthController::get_Amount(hp)<before){combat.engage();regen.interrupt();recast={};}
-        else if(partial && regen.phase==Regen::Aura) regen.shield=shield;
-        else if(shield>regen.shield)combat.engage();
+        else if(partial){barrier=priorBarrier;if(regen.phase==Regen::Aura)regen.shield=shield;}
+        else if(shield>regen.shield || priorBarrier.left>barrier.left)combat.engage();
+        if(priorBarrier.left>barrier.left)barrier_contact(hit);
     }
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnDisable, app::EnemyEntity* self) {
         lastElement.erase(self);
@@ -1204,6 +1243,9 @@ namespace {
         next::Moon::EnemyEntity::OnDied(self, result);
     }
     IL2CPP_INTERCEPT(void, SeinDamageReciever, OnKill, app::SeinDamageReciever* self, app::Damage* hit) {
+#ifdef GENESIS_GLADES_TRIAL
+        end_trial();
+#endif
         ironDeath=enabled && inWorld && talents.skulls.has(Skull::Iron) && talents.skulls.wellSaved;
         ironReturn=false;explosions.clear();lastElement.clear();
         resolving = nullptr;
@@ -1667,12 +1709,18 @@ namespace {
         restoreGear=false;
     }
     int light_balance();
+    enum class BarrierCue {Raise,Contact,Break};
+    void barrier_sound(app::SeinCharacter*,BarrierCue);
     #include "ReviewRun.inl"
     #include "PracticeMenu.inl"
     void label(float,float,const std::string&,Color);
+    #include "IconTint.inl"
     #include "Torch.inl"
+    #include "Shield.inl"
     #include "TorchBaseline.inl"
+    #include "IconReview.inl"
     #include "WheelReview.inl"
+    #include "ShieldIconsReview.inl"
     // Disposable StandardCheck world only. Use the same input paths and
     // persistence as the debugger, then leave via the native title screen.
     void review_skull_edits(app::GameController* self,float now){
@@ -2309,7 +2357,13 @@ namespace {
         const auto w=Weapon(index);
         const bool linger=lingering(w);
         std::string first=item.detail,second;
-        switch(item.element){
+        if(w==Weapon::Shield){
+            second=item.element==Affinity::Storm?"Gain 0.08 per action or 0.2 per hit.":
+                item.element==Affinity::Radiant?"Release to activate for up to 6s.":
+                item.element==Affinity::Frost?"Crystals appear when the barrier ends.":
+                item.element==Affinity::Umbral || item.element==Affinity::Ember?"On break or expiry. Range 4 m for 4s.":
+                "Costs 1 energy. Lasts up to 6s.";
+        }else switch(item.element){
             case Affinity::Ember:
                 first=w==Weapon::Sentry?"Hit the same foe twice within 2s for Frenzy.":
                     w==Weapon::Spike || w==Weapon::Hammer?"Apply Frenzy to enemies near the impact.":
@@ -2365,19 +2419,28 @@ namespace {
         }
     }
 
+#ifdef GENESIS_GLADES_TRIAL
+    #include "GladesView.inl"
+#endif
     #include "PracticeView.inl"
 }
 
 void genesis_title_entered(){
+#ifdef GENESIS_GLADES_TRIAL
+    end_trial();
+#endif
     trainingEnemy.dismiss();
     worldSlot=-1;highlightedSlot=-1;
-    torchRewards=extendedRewards=legacyRewards=fangReward=burstRewards=false;
+    shieldRewards=torchRewards=extendedRewards=legacyRewards=fangReward=burstRewards=false;
     setWorldRules(true);
 }
 
 void draw_genesis(bool title) {
     if(!enabled) return;
     if(title && inWorld){
+#ifdef GENESIS_GLADES_TRIAL
+        end_trial();
+#endif
         combat={};
         // Debugger overrides belong to this visit. A respawn in the same
         // world keeps the selected affinity via reset_regen_player().
@@ -2390,14 +2453,16 @@ void draw_genesis(bool title) {
         storyTorchQueued=queuedCast=grantOnResume=false;
     }
     inWorld = !title;
+    refresh_icons(title);
     if(title) review::title();
     auto old=U::GUI::get_color();
     const float width=static_cast<float>(U::Screen::get_width());
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
-    if(!title){draw_torch(width,height);if(review::wheelTesting && review::running && (holding_story_torch() || review::permanentCheck))label(width*.32f,height*.12f,(review::originalCheck || review::permanentCheck)?review::baselineCaption:"ORIGINAL TORCH",white);}else{permanentStick=nullptr;practiceStick=nullptr;torchBurns.clear();}
+    if(!title){draw_custom_binding(width,height,Wheel::torch,forge.torchButton);draw_custom_binding(width,height,Wheel::shield,forge.shieldButton);if(review::wheelTesting && review::running && (holding_story_torch() || review::permanentCheck))label(width*.32f,height*.12f,(review::originalCheck || review::permanentCheck)?review::baselineCaption:"ORIGINAL TORCH",white);}else{permanentStick=nullptr;practiceStick=nullptr;torchBurns.clear();}
     if(!title && !book() && talents.combatLock && combat.locked())draw_combat_glow(height);
     if(title && campaignOpen)draw_campaign(width,height);
+    if(title && !campaignOpen && review::requested)label(width*.04f,height*.09f,"GENESIS TEST COPY   /   Launch.cmd for normal play",white);
     if(title && !campaignOpen && worldDetails.slot>=0 && worldOpened<0 &&
        app::classes::TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::ProfileSelected){
         const float opacity=worldDetails.opacity();
@@ -2485,10 +2550,18 @@ void draw_genesis(bool title) {
     }
     if(title){effects.clear();seals.clear();clear_fields();placed=false;}
     if(tints.empty()) touched=false;
-    if(!title && (!explosions.empty() || !fields.empty() || regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
+    if(!title && (
+#ifdef GENESIS_GLADES_TRIAL
+        frostTrial.active() ||
+#endif
+        barrier.visible() || !explosions.empty() || !fields.empty() || regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
         auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
         auto* camera=current && il2cpp::unity::is_valid(current) ? app::classes::GameplayCamera::get_Camera(current) : U::Camera::get_main();
         if(regen.phase!=Regen::Idle) capture_regen();
+#ifdef GENESIS_GLADES_TRIAL
+        if(camera && frostTrial.active())draw_keeper(camera,width,height);
+#endif
+        if(camera && barrier.visible())draw_barrier(camera,height);
         if(camera && !fields.empty())draw_fields(camera,height);
         if(camera)for(const auto& blast:explosions){
             auto edge=blast.at;edge.x+=3.f;
@@ -2561,7 +2634,7 @@ void draw_genesis(bool title) {
         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
         captureAt=-1;
     }
-    if(!title && (!review::playing() || ((review::skullCheck || review::wheelCheck) && open))) draw_debug(width,height);
+    if(!title && (!review::playing() || ((review::skullCheck || review::wheelCheck || review::shieldCheck) && open))) draw_debug(width,height);
     if(review::running && review::regenCheck){
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
         label(27,22,std::format("{:02} / 12    Regenerate    {}    {}",review::index+1,
@@ -2574,12 +2647,16 @@ void draw_genesis(bool title) {
             label(27,22,std::format("{:02} / 07    {} Torch    {} swings    {} effects",
                 review::index+1,review::permanentCheck?"Permanent":"Original",review::baselineMoves,review::baselineVfx));
         }
-    }else if(review::running && review::arsenalCheck && review::index<30){
+    }else if(review::running && review::shieldCheck && review::index<7){
+        rect(16,16,430,36,{.01f,.03f,.06f,.82f});
+        label(27,22,std::format("{} / 7    {}    {}    {:.1f}",review::index+1,genesis::weapons[int(Weapon::Shield)][review::index].name,
+            barrier.charging?"Charging":barrier.active()?"Protection":"Released",barrier.left));
+    }else if(review::running && review::arsenalCheck && !review::iconCheck && !review::shieldCheck && review::index<30){
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
         label(27,22,std::format("{:02} / {}    {}    {}    {:.2f}s",review::index+1-(review::sentryCheck?25:0),review::windCheck?20:review::debugVariantsCheck?15:review::sentryCheck?5:review::meleeTalents?23:26,
             genesis::weapons[int(review::testWeapon)][0].name,(review::windCheck || review::debugVariantsCheck || review::meleeTalents || review::index%5 || (!review::sentryCheck && review::index==25))?arsenal.get(review::testWeapon).name:"Original",
             U::Time::get_unscaledTime()-review::origin));
-    }else if(review::running && review::index<int(review::takes.size())){
+    }else if(review::running && !review::iconCheck && !review::shieldCheck && review::index<int(review::takes.size())){
         auto take=review::takes[review::index];
         rect(16,16,430,36,{.01f,.03f,.06f,.82f});
         label(27,22,std::format("{:02} / 35    {}    {}    {}    {:.2f}s",review::index+1,

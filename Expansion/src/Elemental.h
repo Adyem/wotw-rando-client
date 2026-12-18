@@ -5,6 +5,10 @@
 #include <cstdint>
 
 namespace genesis {
+template<class Color> Color chillColor(Color c){
+    c.r*=.78f;c.g=c.g*.94f+.055f;c.b=c.b*1.08f+.16f;
+    return c;
+}
 inline float maxChillStep(float dt){return std::min(.55f,dt*40.f);}
 struct Field {
     Weapon source;
@@ -30,7 +34,7 @@ struct Field {
                 break;
             }
             case Frost:
-                f.delay=(w==Weapon::Hammer || w==Weapon::Star || w==Weapon::Blaze)?2.f:w==Weapon::Sentry?1.2f:1.55f;
+                f.delay=(w==Weapon::Hammer || w==Weapon::Star || w==Weapon::Blaze || w==Weapon::Shield)?2.f:w==Weapon::Sentry?1.2f:1.55f;
                 f.radius=w==Weapon::Spike?4.6f:w==Weapon::Hammer?3.7f:w==Weapon::Arc?2.8f:1.9f;
                 f.power=w==Weapon::Spike?12.f:w==Weapon::Hammer?9.f:w==Weapon::Arc?5.f:2.f;
                 break;

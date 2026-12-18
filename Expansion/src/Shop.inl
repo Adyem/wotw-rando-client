@@ -11,6 +11,7 @@
     bool owns_weapon(int weapon){
         using A=app::AbilityType__Enum;
         constexpr A abilities[]={A::Sword,A::SpiritSpearSpell,A::TurretSpell,A::Hammer,A::Bow,A::Grenade,A::ChakramSpell,A::Blaze,A::Torch};
+        if(weapon==int(Weapon::Shield))return forge.shield;
         if(weapon==int(Weapon::Torch))return forge.torch;
         auto* p=regen_player();
         return p && p->fields.PlayerAbilities && weapon>=0 && weapon<Forge::weaponCount &&
@@ -59,8 +60,40 @@
             return std::format("Bind {} to the hotbar to activate.",genesis::treeNames[tree]);
         return talents.trained(tree)?"Lesson active in this build.":"Lesson will activate on purchase.";
     }
+    constexpr int gladesTab=Forge::weaponCount+1;
+#ifndef GENESIS_GLADES_TRIAL
+    constexpr bool has_quest_tab(){return false;}
+#else
+    bool has_quest_tab(){return merchant && forge.enabled && !forge.randomized && !talentFile.empty();}
+    bool glades_action(){
+        if(!has_quest_tab() || frostTrial.active())return false;
+        auto& quest=forge.glades;
+        if(!quest.accepted){
+            quest.accepted=true;
+            if(!save_talents()){quest.accepted=false;feedback="Unable to save the quest.";return false;}
+            feedback=quest.forgeOpen()?"The forge is ready. Choose Challenge.":"Save at the Glades well and one other listed well.";
+            return true;
+        }
+        if(!quest.forgeOpen()){feedback="Collect the Glades memory and one other.";return false;}
+        if(quest.cleared && !quest.crafted){
+            auto prior=forge;
+            bool owned=forge.unlocked(int(Weapon::Hammer),2);
+            if(!forge.craftHammer() || !save_talents()){forge=prior;feedback="Unable to save the blueprint.";return false;}
+            feedback=owned?"Blueprint recorded. You already own Frost Hammer.":"Frost Hammer forged. Equip it in Affinities.";
+            return true;
+        }
+        if(quest.cleared && !quest.rush()){feedback="Collect three Memory Wisps to open Boss Rush.";return false;}
+        if(trialQueued){end_trial();feedback="Trial cancelled.";return true;}
+        trialSlot=talentFile;trialQueued=true;
+        feedback="Close the shop and approach the Glades Spirit Well.";
+        return true;
+    }
+#endif
     bool shop_action(){
         if(combat.locked()){shopConfirm=false;feedback=combatMessage;return false;}
+#ifdef GENESIS_GLADES_TRIAL
+        if(merchant && shopTab==gladesTab)return glades_action();
+#endif
         if(shopTab==0){
             int price=Forge::lesson(shopRow);
             if(!talents.enabled || !merchant || !price || talents.trained(shopRow)){feedback="Already learned.";return false;}
@@ -72,12 +105,13 @@
             feedback=std::format("Learned {} from Twillen.",genesis::lessons[shopRow].name);return true;
         }
         int w=shopTab-1;
-        if(w==int(Weapon::Torch) && !shopRow && !forge.torch && merchant && forge.enabled && !forge.randomized){
+        bool& ownedBase=w==int(Weapon::Shield)?forge.shield:forge.torch;
+        if((w==int(Weapon::Torch) || w==int(Weapon::Shield)) && !shopRow && !ownedBase && merchant && forge.enabled && !forge.randomized){
             if(light_balance()<Forge::torchPrice){feedback="Not enough Spirit Light.";return false;}
             if(!shopConfirm){shopConfirm=true;return true;}
-            shopConfirm=false;forge.torch=true;
-            if(!buy(Forge::torchPrice)){forge.torch=false;feedback="Unable to buy the Torch.";return false;}
-            feedback="Torch unlocked. Equip it in Ability Wheel.";return true;
+            shopConfirm=false;ownedBase=true;
+            if(!buy(Forge::torchPrice)){ownedBase=false;feedback="Unable to buy this ability.";return false;}
+            feedback=std::format("{} unlocked. Equip it in Ability Wheel.",genesis::weapons[w][0].name);return true;
         }
         auto result=forge.quote(w,shopRow,owns_weapon(w),int(talents.discoveries.size()),light_balance(),merchant);
         switch(result){
@@ -174,11 +208,12 @@
         if(!merchant){affinity_update(keys);return;}
         if(keys&(Prev|Next)){
             int first=merchant && talents.enabled?0:1;
-            int count=forge.enabled?Forge::weaponCount+1-first:1;
+            int count=forge.enabled?Forge::weaponCount+1-first+int(has_quest_tab()):1;
             shopTab=first+(shopTab-first+count+((keys&Next)?1:-1))%count;
             shopRow=0;shopConfirm=false;feedback="";return;
         }
         if(keys&(Up|Down)){
+            if(shopTab==gladesTab)return;
             int rows=shopTab?1+genesis::variants(shopTab-1):8;
             shopRow=(shopRow+((keys&Down)?1:rows-1))%rows;
             shopConfirm=false;feedback="";return;

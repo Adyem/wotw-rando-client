@@ -9,7 +9,7 @@ namespace genesis {
 // The game reads native reward flags. Headless checks supply the same flags
 // from generated item placements. Repeated reads must never duplicate a grant.
 template<class HasFlag>
-bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasFlag hasFlag,bool extended=true,bool torchRewards=true){
+bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasFlag hasFlag,bool extended=true,bool torchRewards=true,bool shieldRewards=true){
     bool changed=false;
     if(talents.enabled){
         for(int i=0;i<pointCount;i++)
@@ -18,8 +18,10 @@ bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasF
         for(int i=0;i<buildCount;i++)
             if(hasFlag(pointCount+i))changed|=talents.shrines.insert("seed-"+std::to_string(i)).second;
     }
+    if(forge.enabled && shieldRewards && !forge.shield && hasFlag(shieldReward))forge.shield=changed=true;
     if(forge.enabled && torchRewards && !forge.torch && hasFlag(torchReward))forge.torch=changed=true;
     if(forge.enabled)for(int i=0;i<variantCount;i++){
+        if(i>=37 && !shieldRewards)continue;
         if(i>=33 && !torchRewards)continue;
         if((i==20 && !fang) || (i>20 && !burst) || (i>=25 && !extended))continue;
         const int weapon=rewardWeapon(i),variant=rewardVariant(i);
@@ -32,7 +34,8 @@ bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasF
 }
 
 inline nlohmann::json encodeProgress(const Talents& talents,const Forge& forge,const SeedValue& savedCampaign){
-    return {{"schema",9},{"wheel",forge.wheel.slots},{"torch",forge.torch},{"torchButton",forge.torchButton},{"combatLock",talents.combatLock},{"profile",talents.profile},{"builds",talents.builds},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
+    return {{"schema",11},{"glades",{{"memories",forge.glades.memories},{"accepted",forge.glades.accepted},
+        {"cleared",forge.glades.cleared},{"crafted",forge.glades.crafted}}},{"shield",forge.shield},{"shieldButton",forge.shieldButton},{"wheel",forge.wheel.slots},{"torch",forge.torch},{"torchButton",forge.torchButton},{"combatLock",talents.combatLock},{"profile",talents.profile},{"builds",talents.builds},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
         {"regenerate",int(forge.recovery)},
         {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
         {"pickups",talents.pickups},{"upgrades",talents.upgrades},{"skulls",talents.skulls.mask},
@@ -69,7 +72,7 @@ struct ProgressWriter {
 inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& forge,SeedValue& savedCampaign){
     try{
         int version=data.at("schema");
-        if(version<1 || version>9)return false;
+        if(version<1 || version>11)return false;
         if(!data.at("trees").is_array() || data.at("trees").size()!=(version==1?6:version<6?8:version<8?15:17))return false;
         genesis::Talents pending;
         pending.combatLock=data.value("combatLock",true);
@@ -107,6 +110,15 @@ inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& fo
         }
         if(!pending.valid())return false;
         Forge stored;
+        if(version>=11){
+            const auto& g=data.at("glades");
+            const auto& mask=g.at("memories");
+            if(!mask.is_number_integer() || mask<0 || mask>=64)return false;
+            mask.get_to(stored.glades.memories);
+            g.at("accepted").get_to(stored.glades.accepted);
+            g.at("cleared").get_to(stored.glades.cleared);
+            g.at("crafted").get_to(stored.glades.crafted);
+        }
         if(version>=3){
             data.at("elements").get_to(stored.enabled);
             data.at("randomized").get_to(stored.randomized);
@@ -117,8 +129,14 @@ inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& fo
                 stored.recovery=Regen::Element(mode.get<int>());
             }
             const auto& equipped=data.at("equipped");
-            if(!equipped.is_array() || equipped.size()!=(version<7?5:version<8?6:version<9?8:Forge::weaponCount))return false;
+            if(!equipped.is_array() || equipped.size()!=(version<7?5:version<8?6:version<9?8:version<10?9:Forge::weaponCount))return false;
             if(version>=9){
+                if(version>=10){
+                    data.at("shield").get_to(stored.shield);
+                    const auto& binding=data.at("shieldButton");
+                    if(!binding.is_number_integer() || binding< -1 || binding>2)return false;
+                    stored.shieldButton=binding.get<int>();
+                }else if(stored.owned>>37)return false;
                 data.at("torch").get_to(stored.torch);
                 if(data.contains("torchButton")){
                     const auto& binding=data.at("torchButton");
@@ -128,7 +146,7 @@ inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& fo
                 auto& slots=data.at("wheel");
                 if(!slots.is_array() || slots.size()!=Wheel::count)return false;
                 for(int i=0;i<Wheel::count;++i){
-                    if(!slots[i].is_number_integer() || slots[i]<0 || slots[i]>Wheel::torch)return false;
+                    if(!slots[i].is_number_integer() || slots[i]<0 || slots[i]>(version>=10?Wheel::shield:Wheel::torch))return false;
                     stored.wheel.slots[i]=slots[i].get<int>();
                 }
             }

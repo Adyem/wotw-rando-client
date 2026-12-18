@@ -6,7 +6,8 @@ import re
 import subprocess
 import sys
 
-root = Path(os.environ["LOCALAPPDATA"]) / "Programs/Ori and the Will of the Wisps Randomizer/randomizer"
+bundled = os.environ.get("GENESIS_SEED_ROOT")
+root = Path(bundled) if bundled else Path(os.environ["LOCALAPPDATA"]) / "Programs/Ori and the Will of the Wisps Randomizer/randomizer"
 menu = json.loads(subprocess.check_output([sys.argv[1], "--menu-catalog"], timeout=15))
 help_text = subprocess.check_output([root / "seedgen.exe", "seed", "--help"], cwd=root,
                                     text=True, timeout=10)

@@ -174,9 +174,10 @@
                 mp=app::classes::SeinEnergy::get_Current(p->fields.Energy);
                 limit=app::classes::SeinEnergy::get_MaxEnergy(p->fields.Energy);
             }
-            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Add Spirit Light","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Light Burst affinity","Spirit Star affinity","Blaze affinity","Regeneration","Cast on resume","Grant all skills","Practice enemy","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode","Skulls","Original Torch"};
+            const char* names[]={"Regeneration test","Current health","Current energy","Maximum health","Maximum energy","Refill both","Add Spirit Light","Sword affinity","Spike affinity","Sentry affinity","Hammer affinity","Bow affinity","Light Burst affinity","Spirit Star affinity","Blaze affinity","Regeneration","Cast on resume","Grant all skills","Practice enemy","Training target","Test strike","Training timers","Practice orb","Capture next swing","Save screenshot","Talent mode","Skulls","Original Torch","Shield test"};
             std::string values[Rows]={"25% HP / full energy",std::format("{:.1f}",life),std::format("{:.1f}",mp),std::format("{:.0f}",cap),std::format("{:.1f}",limit),"Full",lightGrant.labels[lightGrant.choice],name(),arsenal.get(Weapon::Spike).name,arsenal.get(Weapon::Sentry).name,arsenal.get(Weapon::Hammer).name,arsenal.get(Weapon::Arc).name,arsenal.get(Weapon::Burst).name,arsenal.get(Weapon::Star).name,arsenal.get(Weapon::Blaze).name,regen.name(),queuedCast?"Queued":"Off",grantOnResume?"Queued":"On resume",trainingEnemy.get()?std::format("Remove ({} hits)",trainingEnemy.hits):trainingEnemy.queued?"Queued":"Place",target?"B":"A","Strike",frozen?"Paused":"Running",placed?"Placed":"Off",captureSwing?"Armed":"Off","Save",talents.enabled?"On":"Off"};
             static_assert(std::size(names)==Rows);
+            values[ShieldRow]=arsenal.get(Weapon::Shield).name;
             values[StoryTorch]=storyTorchQueued?"Queued":holding_story_torch()?"Put away":"Pick up";
             values[SkullRow]=std::format("{} active",talents.skulls.count());
             if(worldClient || forge.randomized)values[TalentMode]+=" (seed locked)";
@@ -189,7 +190,7 @@
                 label(75,y+2,names[i],blocked?known:focus?white:dim);
                 auto col=i==Edge?tone():i==Element?regen_color():focus?white:cyan;
                 label(355,y+2,values[i],blocked?known:col);
-                if(focus && !blocked && ((i>=Life&&i<=MaxEnergy)||(i>=Edge&&i<=Element)||i==GrantLight||i==Choose)){
+                if(focus && !blocked && ((i>=Life&&i<=MaxEnergy)||(i>=Edge&&i<=Element)||i==GrantLight||i==ShieldRow||i==Choose)){
                     label(333,y+2,"<",white); label(531,y+2,">",white);
                 }
             }
@@ -222,7 +223,7 @@
                     label(597,491,std::format("New balance      {}",light_balance()+lightGrant.amount()),gold);
                 label(597,535,"Adds to this save immediately.",dim);
             }else{
-            auto focusWeapon=cursor>=Edge&&cursor<=BlazeRow?Weapon(cursor-Edge):Weapon::Edge;
+            auto focusWeapon=cursor==ShieldRow?Weapon::Shield:cursor>=Edge&&cursor<=BlazeRow?Weapon(cursor-Edge):Weapon::Edge;
             const auto& variant=arsenal.get(focusWeapon);
             if(genesis::debugOnly(int(focusWeapon),arsenal.slot[int(focusWeapon)]))
                 label(597,218,std::format("{}     /     Debug only",variant.name),gold);

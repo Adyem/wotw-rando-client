@@ -94,6 +94,16 @@ Occupied cards display Vanilla or Randomized below difficulty. Select a world to
 
 Build the combined client with **build-world.cmd** after the normal expansion build. Use **build-world.cmd compile** for an offline rebuild with installed dependencies. The root manifest no longer requires MIDI. Generated gameplay sources live under build/unified/world-client. Run **WorldPreview.cmd -PrepareOnly** to check copies and runtime DLLs without opening Ori. The two recorded start checks are **Review.cmd -Unified -StandardCheck** and **Review.cmd -Unified -LiveCheck**. Each runs in a separate disposable directory. Use `Review.cmd -ProfilesRun review-YYYYMMDD-HHMMSS-fff` with a successful unified LiveCheck folder to capture the save cards and both Continue screens. Add `-SwitchCheck` to enter vanilla, load the seed 12345 reward version 4 world, check the saved point, build slot, Tempest Fang and Dusk Burst, then return to vanilla in the same process. The tester stops on a mode or reward mismatch.
 
+### Steam launch options
+
+In Steam, open Ori's Properties, then General, then Launch Options. Save any existing options first. Paste the following line, replacing the example script path with the full path to your checkout's `Expansion\SteamEntry.ps1`. Keep `%command%` literal.
+
+```text
+"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File "D:\Genesis\Expansion\SteamEntry.ps1" %command%
+```
+
+Double-click **Launch.cmd** to start Genesis through Steam app 1057090. Steam passes the installed game path to Genesis. The launcher waits up to 90 seconds for Steam to respond. Outside a pending request, Steam's Play button starts the original game. **Practice.cmd** starts Genesis directly. Restore your previous launch options before moving or deleting the checkout.
+
 ### Launcher
 
 With Steam running and Ori closed, double-click **Launch.cmd** here or run `.\Expansion\Play.ps1` from the checkout root. Select an empty local slot to open **Begin a new journey**. Difficulty, Randomizer, Talent trees and Elemental weapons share this screen. Back returns to the slot list without creating a save. For this build the default Steam path is on C:. The script checks the game files, copies the required executable files into Expansion/play and points oriwotw_Data at the installed game data with a directory junction. Do not edit files through that junction. Use Steam normally for the original game.

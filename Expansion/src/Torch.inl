@@ -134,21 +134,21 @@
         combat_action();
     }
     app::Texture* wheel_glyph(int id);
-    void draw_torch(float width,float height){
-        if(!has_wheel_torch() || forge.torchButton<0 || book())return;
+    void draw_custom_binding(float width,float height,int id,int button){
+        if(!(id==Wheel::shield?has_wheel_shield():has_wheel_torch()) || button<0 || book())return;
         auto* p=regen_player();
-        if(!p || !p->fields.PlayerSpells || app::classes::SpellInventory::GetBoundEquipmentType(p->fields.PlayerSpells,Slot(forge.torchButton))!=Gear::None)return;
+        if(!p || !p->fields.PlayerSpells || app::classes::SpellInventory::GetBoundEquipmentType(p->fields.PlayerSpells,Slot(button))!=Gear::None)return;
         auto* ui=app::classes::types::UI::get_class()->static_fields->SeinUI;
         auto* sys=app::classes::types::UI_Cameras::get_class()->static_fields->System;
         if(il2cpp::unity::is_valid(ui) && sys && sys->fields.GUICamera && sys->fields.GUICamera->fields.Camera &&
            ui->fields.AbilityBindingUI && U::GameObject::get_activeInHierarchy(ui->fields.AbilityBindingUI)){
-            auto* anchor=forge.torchButton==0?ui->fields.BindButtonXAnchor:forge.torchButton==1?ui->fields.BindButtonYAnchor:ui->fields.BindButtonBAnchor;
+            auto* anchor=button==0?ui->fields.BindButtonXAnchor:button==1?ui->fields.BindButtonYAnchor:ui->fields.BindButtonBAnchor;
             if(il2cpp::unity::is_valid(anchor)){
                 auto pt=U::Camera::WorldToScreenPoint_2(sys->fields.GUICamera->fields.Camera,U::Transform::get_position(anchor));
                 float size=height*.043f;
                 glow(pt.x,height-pt.y,size*1.6f,size*1.6f,{.31f,.91f,1,1},.45f);
-                U::GUI::set_color(white);
-                U::GUI::DrawTexture_1({pt.x-size/2,height-pt.y-size/2,size,size},wheel_glyph(Wheel::torch));
+                U::GUI::set_color(icon_tint(id,white));
+                U::GUI::DrawTexture_1({pt.x-size/2,height-pt.y-size/2,size,size},wheel_glyph(id));
                 U::GUI::set_color(white);
             }
         }

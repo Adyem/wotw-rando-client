@@ -293,6 +293,7 @@
             static const bool bowTalents=bowTargets && std::filesystem::exists(modloader::base_path()/"bow-talents.flag");
             if(U::Input::GetKeyDown_1(Key::Escape) || std::filesystem::exists(modloader::base_path()/"stop.flag")){finish("stopped");return;}
             if(!inWorld || !loaded) return;
+            if(shieldCheck && wheelTesting){test_shield_icons(game);return;}
             if(wheelTesting){test_wheel(game);return;}
             auto* p=regen_player();
             static float waiting=-1;
@@ -445,7 +446,7 @@
                 if(findEnemy && stage>=std::size(hunting)){finish("no live target");return;}
                 if(!findEnemy && stage>=std::size(spots)){finish("no attack site");return;}
                 auto site=sentryCheck?hunting[stage]:spots[radiantCheck?(stage+1)%std::size(spots):stage];
-                const bool stationary=bowTargets || spikeTalents || sealCheck || debugVariantsCheck || windCheck || wheelCheck;
+                const bool stationary=bowTargets || spikeTalents || sealCheck || debugVariantsCheck || windCheck || wheelCheck || shieldCheck;
                 if((stationary || regenCheck) && stage>0){finish("sand practice area unavailable");return;}
                 if(arrival<0){
                     checkpoint={site.x,site.y+1.5f,home.z};
@@ -470,11 +471,15 @@
                     U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Overlook.png").wstring()));
                     start=now+.8f;
                     if(stationary && !wheelCheck){
-                        auto at=home;at.x+=sealCheck?1.45f:3.5f;at.y+=.25f;
+                        auto at=home;at.x+=shieldCheck?2.1f:sealCheck?1.45f:3.5f;at.y+=.25f;
                         if(!trainingEnemy.spawn(at)){if(wait<12){note("retry target preload");return;}finish("missing practice enemy");return;}
                         start=now+1.6f;
                     }
                     framed=true;
+                }
+                if(shieldCheck){
+                    #include "ShieldReview.inl"
+                    return;
                 }
                 if(regenCheck){
                     const float t=now-start;
@@ -543,7 +548,7 @@
                         ++icePhase;return;
                     }
                     // Keep the automated loadout transient, just like the debugger.
-                    const int count=windCheck?20:genesis::debugVariants*(Forge::weaponCount-1)-(genesis::variantCount-4);
+                    const int count=windCheck?20:genesis::debugVariants*int(Weapon::Torch)-(genesis::variantCount-8);
                     if(index>=count){
                         trainingEnemy.dismiss();
                         note(std::format("observed {} of {}",passed,count));

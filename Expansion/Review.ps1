@@ -1,5 +1,7 @@
-param([switch]$TorchBaseline,[int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck,[switch]$BowTalents,[switch]$SpikeTalents,[switch]$SealCheck,[switch]$MeleeTalents,[switch]$RegenCheck,[string]$ShopReloadRun,[switch]$GoalCheck,[switch]$UtilityCheck,[switch]$FragmentCheck,[switch]$DebugVariantsCheck,[switch]$EncounterCheck,[switch]$WindCheck,[switch]$WheelCheck)
+param([switch]$IconCheck,[switch]$ShieldCheck,[switch]$ScreenshotsOnly,[switch]$TorchBaseline,[int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck,[switch]$BowTalents,[switch]$SpikeTalents,[switch]$SealCheck,[switch]$MeleeTalents,[switch]$RegenCheck,[string]$ShopReloadRun,[switch]$GoalCheck,[switch]$UtilityCheck,[switch]$FragmentCheck,[switch]$DebugVariantsCheck,[switch]$EncounterCheck,[switch]$WindCheck,[switch]$WheelCheck)
+if($ShieldCheck){$Unified=$true;$ArsenalCheck=$true}
 if($TorchBaseline){$WheelCheck=$true}
+if($IconCheck){$WheelCheck=$true}
 if($WheelCheck){$Unified=$true;$ArsenalCheck=$true}
 if($WindCheck){$Unified=$true;$ArsenalCheck=$true}
 if($EncounterCheck){$Unified=$true;$ArsenalCheck=$true}
@@ -72,9 +74,9 @@ if($LiveCheck){
     if($HandoffCheck -or $ResumeRun -or $WorldCheck -or $StandardCheck -or $GeneratedRun){throw 'Run the preloaded world check separately'}
     $GenerateCheck=$true
 }
-if(@($BurstCheck,$BowCheck,$BowTargets,$SentryCheck,$RadiantCheck,$SpikeTalents,$SealCheck,$MeleeTalents,$EncounterCheck,$DebugVariantsCheck,$WindCheck,$WheelCheck | Where-Object {$_}).Count -gt 1){throw 'Choose one comparison set'}
+if(@($BurstCheck,$BowCheck,$BowTargets,$SentryCheck,$RadiantCheck,$SpikeTalents,$SealCheck,$MeleeTalents,$EncounterCheck,$DebugVariantsCheck,$WindCheck,$WheelCheck,$ShieldCheck | Where-Object {$_}).Count -gt 1){throw 'Choose one comparison set'}
 if($BowTargets -or $SentryCheck -or $BurstCheck -or $RadiantCheck -or $BowCheck){$ArsenalCheck=$true}
-if($Unified -and !$ProfilesRun -and !$LiveCheck -and !$StandardCheck -and !$ArsenalCheck -and !$ShopCheck -and !$TalentCheck -and !$PickupCheck){throw 'Choose a unified world, pickup, talent, shop or weapon check'}
+if($Unified -and !$SetupCheck -and !$ProfilesRun -and !$LiveCheck -and !$StandardCheck -and !$ArsenalCheck -and !$ShopCheck -and !$TalentCheck -and !$PickupCheck){throw 'Choose a unified world, pickup, talent, shop or weapon check'}
 if($ArsenalCheck -and $ProfilesRun){throw 'Run the arsenal check separately from profile switches'}
 if($ArsenalCheck -and ($StandardCheck -or $PickupCheck -or $SetupCheck -or $GenerateCheck -or $ResumeRun -or $HandoffCheck -or $WorldCheck -or $TalentCheck -or $ShopCheck -or $Retry)){throw 'Run the arsenal check separately'}
 if($StandardCheck){
@@ -101,12 +103,14 @@ if($ShopReloadRun){
     if([int](Get-Content "$previousShop\WorldSession\shop-checkpoint.txt") -ne $expectedLight){throw 'Wallet mismatch at checkpoint'}
 }
 if($Slot -lt 0 -or $Slot -gt 9 -or !(Test-Path -LiteralPath $source -PathType Leaf)){throw 'Choose an existing practice slot.'}
-if(!(Test-Path -LiteralPath $Videos -PathType Container)){throw 'Set -Videos to the existing ShadowPlay game folder.'}
+if(!$ScreenshotsOnly){
+    if(!(Test-Path -LiteralPath $Videos -PathType Container)){throw 'Set -Videos to the existing ShadowPlay game folder.'}
 
-if(!(Get-Process 'NVIDIA Overlay' -ErrorAction SilentlyContinue)){throw 'Enable the NVIDIA overlay first.'}
-$settings=Get-Content -Raw -LiteralPath "$env:LOCALAPPDATA\NVIDIA Corporation\NVIDIA Overlay\ShareSettings.json"
-if($settings -notmatch '"RecordToggle"\s*:\s*\[\s*18,\s*120\s*\]'){throw 'Expected ShadowPlay manual recording shortcut Alt+F9.'}
-if(!(Get-Command ffprobe -ErrorAction SilentlyContinue)){throw 'Install ffprobe or add it to PATH before recording.'}
+    if(!(Get-Process 'NVIDIA Overlay' -ErrorAction SilentlyContinue)){throw 'Enable the NVIDIA overlay first.'}
+    $settings=Get-Content -Raw -LiteralPath "$env:LOCALAPPDATA\NVIDIA Corporation\NVIDIA Overlay\ShareSettings.json"
+    if($settings -notmatch '"RecordToggle"\s*:\s*\[\s*18,\s*120\s*\]'){throw 'Expected ShadowPlay manual recording shortcut Alt+F9.'}
+    if(!(Get-Command ffprobe -ErrorAction SilentlyContinue)){throw 'Install ffprobe or add it to PATH before recording.'}
+}
 if(Get-Process oriwotw -ErrorAction SilentlyContinue){throw 'Close the previous game first.'}
 Add-Type -Path "$PSScriptRoot\ReviewWindow.cs"
 function Find-ReviewVideos { Get-ChildItem -LiteralPath $Videos -File -Filter '*.mp4' | Sort-Object LastWriteTime -Descending }
@@ -139,25 +143,29 @@ for($i=0;$i -lt 80 -and [ReviewWindow]::Foreground() -ne $proc.Id;$i++){
     if($proc.HasExited -or (Test-Path "$run\done.txt") -or (Test-Path "$run\stop.flag")){throw 'Capture cancelled while waiting for game focus.'}
     Start-Sleep -Milliseconds 250
 }
-try {Assert-CaptureIdle} catch {Set-Content "$run\stop.flag" 'busy';throw}
-$before=@(Get-CaptureFiles | ForEach-Object FullName)
+if(!$ScreenshotsOnly){
+    try {Assert-CaptureIdle} catch {Set-Content "$run\stop.flag" 'busy';throw}
+    $before=@(Get-CaptureFiles | ForEach-Object FullName)
+}
 if([ReviewWindow]::Foreground() -ne $proc.Id){Set-Content "$run\stop.flag" 'focus';throw 'The game is not in front. Recording cancelled.'}
 $toggle=$false
 try {
     $started=Get-Date
-    [ReviewWindow]::Toggle()
-    Write-Output 'ShadowPlay start requested. Keep the game in front. Escape stops the test.'
-    for($i=0;$i -lt 32;$i++){
-        Start-Sleep -Milliseconds 250
-        $capture=Find-ReviewVideos | Where-Object { $_.FullName -notin $before } | Select-Object -First 1
-        if($capture){break}
+    if(!$ScreenshotsOnly){
+        [ReviewWindow]::Toggle()
+        Write-Output 'ShadowPlay start requested. Keep the game in front. Escape stops the test.'
+        for($i=0;$i -lt 32;$i++){
+            Start-Sleep -Milliseconds 250
+            $capture=Find-ReviewVideos | Where-Object { $_.FullName -notin $before } | Select-Object -First 1
+            if($capture){break}
+        }
+        if(!$capture){
+            Set-Content "$run\stop.flag" 'no Ori recording'
+            throw 'No new Ori recording detected. Check the NVIDIA overlay before retrying.'
+        }
+        $toggle=$true
+        Start-Sleep -Seconds 2
     }
-    if(!$capture){
-        Set-Content "$run\stop.flag" 'no Ori recording'
-        throw 'No new Ori recording detected. Check the NVIDIA overlay before retrying.'
-    }
-    $toggle=$true
-    Start-Sleep -Seconds 2
     Set-Content "$run\record.flag" 'go'
     while(!(Test-Path "$run\done.txt")){
         $interruption=if($proc.HasExited){'game exited'}elseif([ReviewWindow]::Foreground() -ne $proc.Id){'game lost focus'}elseif(((Get-Date)-$started).TotalSeconds -gt 240){'capture exceeded 240 seconds'}
@@ -181,6 +189,12 @@ try {
 } finally {
     if($toggle -and (Test-VideoBusy $capture.FullName)){[ReviewWindow]::Toggle()}
 }
+if($ScreenshotsOnly){
+    if((Get-FileHash -LiteralPath $source).Hash -ne $hash){throw 'Practice source changed during this run.'}
+    if($interruption){throw "Screenshot review interrupted ($interruption). See $run"}
+    Write-Output "Screenshots saved in $run"
+    return
+}
 Write-Output 'ShadowPlay stop requested.'
 for($i=0;$i -lt 45;$i++){
     Start-Sleep -Seconds 1
@@ -198,7 +212,8 @@ Write-Output "Video $run\review.mp4  ($seconds seconds)"
 if($interruption){throw "Review interrupted ($interruption). Recording saved in $run"}
 
 }
-Assert-CaptureIdle
+if(!$ScreenshotsOnly){Assert-CaptureIdle}
+else{Write-Output 'Disposable review. Screenshots only. No recording shortcut will be sent.'}
 $profile=Join-Path $PSScriptRoot 'Ember.json'
 if($SecondRun){
     . "$PSScriptRoot\SwitchPreferences.ps1"
@@ -220,6 +235,8 @@ if($SpikeTalents){Set-Content "$run\spike-talents.flag" 'Spike and general offen
 if($BowCheck){Set-Content "$run\bow.flag" 'Spirit Arc'}
 if($BurstCheck){Set-Content "$run\burst.flag" 'Light Burst'}
 if($SentryCheck){Set-Content "$run\sentry.flag" 'live'}
+if($ShieldCheck){Set-Content "$run\shield.flag" 'shield'}
+if($IconCheck){Set-Content "$run\icons.flag" 'icons'}
 if($WheelCheck){Set-Content "$run\wheel.flag" 'wheel'}
 if($TorchBaseline){Set-Content "$run\original-torch.flag" "baseline"}
 if($WindCheck){Set-Content "$run\wind.flag" 'wind and frost'}
@@ -378,6 +395,7 @@ try {
             if([BitConverter]::ToInt32($bytes,0) -eq 1){throw 'Standard save contains randomizer metadata'}
             if($SkullCheck){
                 foreach($name in 'SkullSetup.png','SkullDebug.png','Continue1.png','review.mp4'){
+                    if($ScreenshotsOnly -and $name -eq 'review.mp4'){continue}
                     if(!(Test-Path -LiteralPath "$session\$name")){throw "Missing $name"}
                 }
                 $progress=@(Get-ChildItem -LiteralPath "$run\SandboxSaves" -Filter 'talents-1-*.json')
@@ -411,6 +429,7 @@ try {
         }elseif(!(Test-Path "$session\source-request.txt") -or (Get-Content "$session\source-request.txt") -cne (Get-Content "$session\source-ready.txt")){throw 'No matching seed acknowledgment'}
         if((Get-FileHash -LiteralPath $standardCopy).Hash -cne $originalHash -or (Test-Path "$run\Worlds\0\campaign.json")){throw 'Standard slot was not preserved'}
         foreach($name in 'Campaign.png','Map.png','Controls.png','World.png','review.mp4'){
+            if($ScreenshotsOnly -and $name -eq 'review.mp4'){continue}
             if(!(Test-Path "$session\$name" -PathType Leaf)){throw "Missing $name"}
         }
         $branch=Join-Path $run 'Worlds\1'
@@ -481,10 +500,10 @@ try {
         Write-Output "Verified $expected"
         return
     }
-    if($Unified -and ($ArsenalCheck -or $TalentCheck -or $PickupCheck)){
+    if($Unified -and ($ArsenalCheck -or $TalentCheck -or $PickupCheck -or ($SetupCheck -and !$GenerateCheck))){
         $session=Join-Path $run 'WorldSession'
         $null=New-Item -ItemType Directory -Path $session
-        foreach($flag in 'review','arsenal','debug-variants','wind','wheel','original-torch','encounters','bow-targets','bow-talents','spike-talents','melee-talents','seals','bow','burst','sentry','radiant','regen','talent','shop-reload','shop','pickups','shrines'){
+        foreach($flag in 'review','setup','arsenal','debug-variants','wind','shield','icons','wheel','original-torch','encounters','bow-targets','bow-talents','spike-talents','melee-talents','seals','bow','burst','sentry','radiant','regen','talent','shop-reload','shop','pickups','shrines'){
             if(Test-Path -LiteralPath "$run\$flag.flag"){
                 Copy-Item -LiteralPath "$run\$flag.flag" -Destination $session
             }
@@ -505,6 +524,20 @@ if(!$SetupCheck -and !$WorldCheck -and !$StandardCheck -and !$GenerateCheck){
 }
 if($ArsenalCheck){
     Get-Content "$session\timeline.csv" | Select-String ',result,|observed |seal before|target removed'
+    if($IconCheck){
+        if((Get-Content "$session\done.txt") -ne 'icons ready'){throw "Check icon timeline in $session"}
+        foreach($pic in 'Base','BaseWheel','Elements','ElementsWheel','Rebound','Custom','Picker','Affinities','Restored','RestoredWheel'){
+            if(!(Test-Path "$session\Icons-$pic.png")){throw "Missing icon comparison $pic"}
+        }
+        Write-Output "Icon captures in $session";return
+    }
+    if($ShieldCheck){
+        if((Get-Content "$session\done.txt") -ne 'shield ready'){throw "Check the Shield timeline in $session"}
+        foreach($i in 0..6){foreach($phase in 'Active','Hit','Break','Single-Rise','Single-Peak','Single-Fall','Single-Landed','Double-Rise','Double-Peak','Double-Fall','Double-Landed'){
+            if(!(Test-Path "$session\Shield-$i-$phase.png")){throw "Missing Shield $i $phase"}
+        }}
+        Write-Output "Shield captures in $session";return
+    }
     if($EncounterCheck){if((Get-Content "$session\done.txt") -ne 'encounters ready'){throw 'Check the encounter timeline'};return}
     if((Get-Content "$session\done.txt") -ne 'arsenal ready'){throw 'Missing native weapon effects. Review the timeline.'}
     if($MeleeTalents){
@@ -565,8 +598,11 @@ if($GenerateCheck){
     return
 }
 if($SetupCheck){
-    if((Get-Content "$run\done.txt") -ne 'setup passed' -or !(Test-Path "$run\Campaign.png") -or (Test-Path "$run\SandboxSaves\saveFile1.uberstate")){throw 'Campaign check failed'}
-    if(!(Test-Path "$run\Map.png") -or !(Test-Path "$run\Controls.png")){throw 'Missing map or controls screenshot'}
+    if((Get-Content "$session\done.txt") -ne 'setup passed' -or !(Test-Path "$session\Campaign.png") -or (Test-Path "$run\SandboxSaves\saveFile1.uberstate")){throw 'Campaign check failed'}
+    if(!(Test-Path "$session\Map.png") -or !(Test-Path "$session\Controls.png")){throw 'Missing map or controls screenshot'}
+    foreach($shot in 'LaunchFragments','TemplatePreview','TemplateUndo'){
+        if(!(Test-Path "$session\$shot.png")){throw "Missing grouped settings capture $shot"}
+    }
     Write-Output 'Campaign settings opened and cancelled without creating a save.'
     return
 }

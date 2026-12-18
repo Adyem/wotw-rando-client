@@ -1,8 +1,8 @@
-param([Parameter(Mandatory)][string]$Runtime,[string]$World,[switch]$Preload,[switch]$Unified)
+param([Parameter(Mandatory)][string]$Runtime,[string]$World,[switch]$Preload,[switch]$Unified,[string]$ToolsRoot)
 $ErrorActionPreference='Stop'
-$root=Join-Path $env:LOCALAPPDATA 'Programs\Ori and the Will of the Wisps Randomizer\randomizer'
-if((Get-Content -Raw "$root\client.revision").Trim() -ne '39be8facb50032c96da73d99b735328b0ebab444'){throw 'Unsupported client revision'}
-if((Get-Content -Raw "$root\seedgen.revision").Trim() -ne 'd94ecfc999eb0e16ffcbafac071ca13f6f0ee6b8'){throw 'Unsupported seed generator'}
+. "$PSScriptRoot\Runtime.ps1"
+$root=if($ToolsRoot){$ToolsRoot}else{Get-GenesisTools $PSScriptRoot}
+Assert-GenesisTools $root
 $utf=New-Object System.Text.UTF8Encoding($false)
 if(!$Preload){
 $seed=Join-Path $World 'world.wotwr'
@@ -13,7 +13,10 @@ foreach($file in 'Core.dll','Randomizer.dll','seedgen_interop.dll','areas.wotw',
     Copy-Item -LiteralPath "$bin\$file" -Destination $Runtime -ErrorAction Stop
 }
 foreach($folder in 'assets','headers','world_presets'){
-    if(!(Test-Path "$Runtime\$folder")){Copy-Item -Recurse -LiteralPath "$root\$folder" -Destination $Runtime}
+    if(!(Test-Path -LiteralPath "$Runtime\$folder") -or (Test-Path "$PSScriptRoot\Genesis.package.json")){
+        if((Test-Path -LiteralPath "$Runtime\$folder") -and (Get-Item -LiteralPath "$Runtime\$folder").LinkType){throw 'Unexpected runtime link'}
+        Copy-Item -Recurse -Force -LiteralPath "$root\$folder" -Destination $Runtime
+    }
 }
 if(!$Preload -and $Runtime -ne $World -and (Test-Path "$World\campaign.json")){Copy-Item -LiteralPath "$World\campaign.json" -Destination $Runtime}
 $config=Get-Content -Raw "$Runtime\modloader_config.json" | ConvertFrom-Json

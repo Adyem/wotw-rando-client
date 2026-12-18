@@ -5,6 +5,9 @@
 #include <fstream>
 #include <string>
 #include <cstdint>
+#ifdef GENESIS_WORLD_CLIENT
+#include <Modloader/modloader.h>
+#endif
 
 namespace genesis {
 enum class WorldKind {Empty,Standard,Randomized,Conflict,Invalid};
@@ -37,9 +40,22 @@ inline WorldKind inspectSlot(const std::filesystem::path& root,int slot){
         return WorldKind::Randomized;
     }catch(const std::filesystem::filesystem_error&){return WorldKind::Invalid;}
 }
+inline bool releaseProfile(const std::filesystem::path& path){
+    std::string mode;
+    const auto folder=path.has_filename()?path:path.parent_path();
+    return folder.filename()=="WorldSession" && std::getline(std::ifstream(folder/"genesis.release"),mode) && mode=="Genesis-Steam-1";
+}
+inline bool steamRelease(){
+#ifdef GENESIS_WORLD_CLIENT
+    static const bool release=releaseProfile(modloader::base_path());
+    return release;
+#else
+    return false;
+#endif
+}
 inline bool unified(){
 #ifdef GENESIS_WORLD_CLIENT
-    static const bool active=std::getenv("GENESIS_UNIFIED")!=nullptr;
+    static const bool active=steamRelease() || std::getenv("GENESIS_UNIFIED")!=nullptr;
     return active;
 #else
     return false;

@@ -14,6 +14,11 @@ struct WindAttempts {
         std::erase_if(pending,[&](auto& a){return a.weapon==w && a.id==id;});
         if(pending.size()<96)pending.push_back({w,id,duration<0?-1.f:now+duration+.10f,now+15.f});
     }
+    // Melee becomes live on BeginAttackSegment. Give native collisions one
+    // physics step to report contact, independently of the recovery animation.
+    void strike(Weapon w,float now,float step){
+        for(auto& a:pending)if(a.weapon==w && a.end<0)a.end=now+step;
+    }
     void finish(Weapon w,Id id,float now){
         for(auto& a:pending)if(a.weapon==w && a.id==id && a.end<0)a.end=now+.10f;
     }

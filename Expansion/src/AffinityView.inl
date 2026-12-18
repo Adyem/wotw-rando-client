@@ -14,19 +14,26 @@
             for(int w=0;w<=Forge::weaponCount;++w){
                 if(!affinity_visible(w))continue;
                 const bool recovery=w==Forge::weaponCount;
-                float y=110+36*visibleRow++;
+                float y=106+32*visibleRow++;
                 bool base=recovery?owns_regenerate():owns_weapon(w);
+                if(base)for(int id=0;id<int(std::size(wheelSkills));++id){
+                    if(wheelSkills[id].weapon!=w)continue;
+                    U::GUI::set_color(icon_tint(id,white));
+                    U::GUI::DrawTexture_1({31,y+6,26,26},wheel_glyph(id));
+                    U::GUI::set_color(white);
+                    break;
+                }
                 const int columns=recovery?int(Regen::Count):1+genesis::variants(w);
                 for(int i=0;i<columns;++i){
                     float x=63+155*i;
                     bool focus=w==selected && i==shopRow;
                     bool available=base && (recovery || forge.unlocked(w,i));
                     bool equipped=available && i==(recovery?regen.column():arsenal.slot[w]);
-                    if(focus)selection(x-3,y,141,38);
+                    if(focus)selection(x-3,y+2,141,32);
                     if(fighting && (focus || equipped))emberGlow(x+65,y+21,165);
                     if(equipped){
                         if(!focus || fighting)leaf(x+3,y+21,fighting?warning:jade,.53f);
-                        filament(x+14,y+35,103,fighting?warning:jade);
+                        filament(x+14,y+32,103,fighting?warning:jade);
                     }
                     auto name=recovery?(i?Regen::nameOf(Regen::fromColumn(i)):"Regenerate"):genesis::weapons[w][i].name;
                     label(x+12,y+8,name,fighting?(available?known:unknown):!base?missing:!available?locked:equipped?jade:focus?white:cyan);

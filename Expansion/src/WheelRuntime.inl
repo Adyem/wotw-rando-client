@@ -15,15 +15,17 @@
         {Gear::Spell_Glow,SkillId::GlowSpell,"Flash",-1,"Light the darkness."},
         {Gear::Spell_Turret,SkillId::TurretSpell,"Sentry",2,"Summon an attacking light."},
         {Gear::Spell_ChargeJump,SkillId::ChargeJump,"Launch",-1,"Aim and launch into the air."},
-        {Gear::Weapon_Torch,SkillId::Torch,"Torch",int(Weapon::Torch),"Swing a burning branch."}
+        {Gear::Weapon_Torch,SkillId::Torch,"Torch",int(Weapon::Torch),"Swing a burning branch."},
+        {Gear::Spell_Shield,SkillId::ShieldSpell,"Shield",int(Weapon::Shield),"Raise a barrier for up to 6s."}
     };
-    static_assert(std::size(wheelSkills)==Wheel::count+1);
+    static_assert(std::size(wheelSkills)==Wheel::skills);
     int wheel_id(Gear item){
-        for(int i=0;i<=Wheel::torch;i++)if(wheelSkills[i].item==item)return i;
+        for(int i=0;i<Wheel::skills;i++)if(wheelSkills[i].item==item)return i;
         return -1;
     }
     bool wheel_owned(int id){
         auto* p=regen_player();
+        if(id==Wheel::shield)return forge.shield;
         if(id==Wheel::torch)return forge.torch;
         return p && p->fields.PlayerAbilities && id>=0 && id<Wheel::count &&
             app::classes::PlayerAbilities::HasAbility(p->fields.PlayerAbilities,wheelSkills[id].ability);
@@ -78,66 +80,119 @@
         return enabled && inWorld && forge.torch && !holding_story_torch() && forge.wheel.position(Wheel::torch)>=0;
     }
     using InventoryItem=app::PlayerUberStateInventory_InventoryItem;
-    InventoryItem* torch_display(){
-        static GCHandleId handle{};
+    bool has_wheel_shield(){
+        return enabled && inWorld && forge.shield && forge.wheel.position(Wheel::shield)>=0;
+    }
+    InventoryItem* custom_display(Gear gear){
+        static GCHandleId handles[2]{};
+        auto& handle=handles[gear==Gear::Spell_Shield];
         if(!handle){
             auto* item=app::classes::types::PlayerUberStateInventory_InventoryItem::create();
-            app::classes::Moon::uberSerializationWisp::PlayerUberStateInventory_InventoryItem::ctor_1(item,Gear::Weapon_Torch,nullptr);
+            app::classes::Moon::uberSerializationWisp::PlayerUberStateInventory_InventoryItem::ctor_1(item,gear,nullptr);
             item->fields.m_gained=true;item->fields.m_isNew=false;
             handle=il2cpp::gchandle_new(item);
         }
-        return reinterpret_cast<InventoryItem*>(il2cpp::gchandle_target(handle));
+        auto* displayItem=reinterpret_cast<InventoryItem*>(il2cpp::gchandle_target(handle));
+        displayItem->fields.m_gained=true;
+        displayItem->fields.m_type=gear;
+        return displayItem;
     }
     // Never edit the game's inventory list. Replace only the radial view.
     using WheelList=app::List_1_Moon_uberSerializationWisp_PlayerUberStateInventory_InventoryItem_;
     IL2CPP_INTERCEPT(WheelList*,EquipmentWheel,GetWheelItems){
         auto* all=next::EquipmentWheel::GetWheelItems();
-        if(!all || !has_wheel_torch() || !all->fields._items)return all;
+        if(!all || (!has_wheel_torch() && !has_wheel_shield()) || !all->fields._items)return all;
         auto& src=all->fields;
         auto* view=il2cpp::create_object<WheelList>(all->klass);
         auto* arr=il2cpp::array_new<app::PlayerUberStateInventory_InventoryItem__Array>(
-            app::classes::types::PlayerUberStateInventory_InventoryItem::get_class(),src._size+1);
+            app::classes::types::PlayerUberStateInventory_InventoryItem::get_class(),src._size+2);
         view->fields._items=arr;
         for(int i=0;i<src._size;i++){
             auto* item=src._items->vector[i];
             if(!item)continue;
             int id=wheel_id(item->fields.m_type);
-            if(id<0 || (id!=Wheel::torch && forge.wheel.position(id)>=0))arr->vector[view->fields._size++]=item;
+            if(id<0 || (id==Wheel::torch && holding_story_torch()) || (id<Wheel::count && forge.wheel.position(id)>=0))arr->vector[view->fields._size++]=item;
         }
-        arr->vector[view->fields._size++]=torch_display();
+        if(has_wheel_torch())arr->vector[view->fields._size++]=custom_display(Gear::Weapon_Torch);
+        if(has_wheel_shield())arr->vector[view->fields._size++]=custom_display(Gear::Spell_Shield);
+        if(review::iconCheck)review::note(std::format("wheel view {} torch {} shield {}",view->fields._size,has_wheel_torch(),has_wheel_shield()));
         return view;
     }
     IL2CPP_INTERCEPT(void,EquipmentWheel,GetValidTypesWithRestrictions,app::HashSet_1_EquipmentType_* list){
         next::EquipmentWheel::GetValidTypesWithRestrictions(list);
-        if(!has_wheel_torch() || !list)return;
+        if((!has_wheel_torch() && !has_wheel_shield()) || !list)return;
         for(int id=0;id<Wheel::count;id++)if(forge.wheel.position(id)<0){
             auto displaced=wheelSkills[id].item;
             il2cpp::invoke(list,"Remove",&displaced);
         }
-        auto item=Gear::Weapon_Torch;
+        auto item=Gear::Spell_Shield;
+        if(has_wheel_shield())il2cpp::invoke(list,"Add",&item);
+        if(!has_wheel_torch())return;
+        item=Gear::Weapon_Torch;
         il2cpp::invoke(list,"Add",&item);
     }
     IL2CPP_INTERCEPT(InventoryItem*,EquipmentWheel,GetActualInventoryItem,Gear type){
-        if(type==Gear::Weapon_Torch && has_wheel_torch())return torch_display();
+        if((type==Gear::Weapon_Torch && has_wheel_torch()) || (type==Gear::Spell_Shield && has_wheel_shield()))return custom_display(type);
         return next::EquipmentWheel::GetActualInventoryItem(type);
     }
-    bool assign_torch(int button){
+    bool custom_wheel_complete(app::EquipmentWheel* wheel){
+        auto* radial=wheel?wheel->fields.RadialSelection:nullptr;
+        if(!radial || !radial->fields.m_itemsRoot)return false;
+        auto* root=il2cpp::unity::get_game_object(radial->fields.m_itemsRoot);
+        bool torch=!has_wheel_torch(),shield=!has_wheel_shield();
+        for(auto* item:il2cpp::unity::get_components_in_children<app::SpellUIItem>(root,app::classes::types::SpellUIItem::get_class())){
+            if(!item || !item->fields.m_spell || !item->fields.IconGO || !U::GameObject::get_activeInHierarchy(item->fields.IconGO))continue;
+            auto gear=item->fields.m_spell->fields.m_type;
+            torch|=gear==Gear::Weapon_Torch;
+            shield|=gear==Gear::Spell_Shield;
+        }
+        return torch && shield;
+    }
+    void restore_custom_wheel(app::EquipmentWheel* self){
+        auto* radial=self->fields.RadialSelection;
+        if(!radial || (!has_wheel_torch() && !has_wheel_shield()))return;
+        // Reopening reuses inactive radial entries. Only restore the two
+        // synthetic items which have no counterpart in the save inventory.
+        auto* cache=radial->fields.m_itemsCache;
+        if(!cache || !cache->fields.entries)return;
+        for(int i=0;i<cache->fields.count;++i){
+            auto& entry=cache->fields.entries->vector[i];
+            if(entry.hashCode<0 || !entry.value)continue;
+            if(!(entry.key==Gear::Weapon_Torch && has_wheel_torch()) &&
+               !(entry.key==Gear::Spell_Shield && has_wheel_shield()))continue;
+            auto* item=entry.value->fields.SpellUIItem;
+            if(!il2cpp::unity::is_valid(item))continue;
+            auto* go=il2cpp::unity::get_game_object(item);
+            if(!item->fields.IconGO)continue;
+            if(U::GameObject::get_activeInHierarchy(item->fields.IconGO) && item->fields.m_spell && item->fields.m_spell->fields.m_type==entry.key)continue;
+            if(review::iconCheck)review::note(std::format("restore {} self {} hierarchy {} icon {} type {}",int(entry.key),U::GameObject::get_activeSelf(go),U::GameObject::get_activeInHierarchy(go),U::GameObject::get_activeSelf(item->fields.IconGO),item->fields.m_spell?int(item->fields.m_spell->fields.m_type):-1));
+            if(!U::GameObject::get_activeSelf(go))U::GameObject::SetActive(go,true);
+            if(!item->fields.m_spell || item->fields.m_spell->fields.m_type!=entry.key)app::classes::SpellUIItem::SetSpell(item,custom_display(entry.key));
+            if(item->fields.IconGO)U::GameObject::SetActive(item->fields.IconGO,true);
+        }
+
+    }
+    bool assign_custom(int button,bool shield){
         using namespace app::classes;
         auto* p=regen_player();
-        if(!has_wheel_torch() || !p || !p->fields.PlayerSpells || button<0 || button>2)return false;
+        if(!(shield?has_wheel_shield():has_wheel_torch()) || !p || !p->fields.PlayerSpells || button<0 || button>2)return false;
         auto* inv=p->fields.PlayerSpells;
-        auto old=forge.torchButton;
+        auto old=forge.torchButton,oldShield=forge.shieldButton;
         auto bound=SpellInventory::GetBoundEquipmentType(inv,Slot(button));
         if(bound==Gear::Weapon_Torch)return false; // leave a story binding alone
-        forge.torchButton=button;
-        if(!save_talents()){forge.torchButton=old;return false;}
+        auto& other=shield?forge.torchButton:forge.shieldButton;
+        if(other==button)other=-1;
+        (shield?forge.shieldButton:forge.torchButton)=button;
+        if(!save_talents()){forge.torchButton=old;forge.shieldButton=oldShield;return false;}
         if(bound!=Gear::None)SpellInventory::UnbindItem(inv,bound);
         return true;
     }
+    bool assign_torch(int button){return assign_custom(button,false);}
     IL2CPP_INTERCEPT(void,EquipmentWheelUIDetails,UpdateContext,app::EquipmentWheelUIDetails* self,bool right){
         using namespace app::classes;
         auto& f=self->fields;
-        if(!has_wheel_torch() || !f.m_item || f.m_item->fields.m_type!=Gear::Weapon_Torch){
+        bool shield=f.m_item && f.m_item->fields.m_type==Gear::Spell_Shield && has_wheel_shield();
+        if(!shield && (!has_wheel_torch() || !f.m_item || f.m_item->fields.m_type!=Gear::Weapon_Torch)){
             next::EquipmentWheelUIDetails::UpdateContext(self,right);return;
         }
         auto display=[](app::GameObject* go,const std::string& value){
@@ -148,23 +203,27 @@
         };
         U::GameObject::SetActive(f.UsesEnergyGO,false);
         U::GameObject::SetActive(f.DrainsEnergyGO,false);
-        display(f.NameGO,arsenal.get(Weapon::Torch).name);
-        display(f.DescriptionGO,"Swing a burning branch.");
+        const auto& variant=arsenal.get(shield?Weapon::Shield:Weapon::Torch);
+        display(f.NameGO,variant.name);
+        display(f.DescriptionGO,shield?variant.detail:"Swing a burning branch.");
     }
     IL2CPP_INTERCEPT(void,EquipmentWheel,OnPressButton,app::EquipmentWheel* self,Slot binding){
-        if(has_wheel_torch()){
+        if(has_wheel_torch() || has_wheel_shield()){
             auto* item=app::classes::EquipmentWheel::get_SelectedSpell(self);
-            if(item && item->fields.m_type==Gear::Weapon_Torch){
-                menu_sound(assign_torch(int(binding))?Cue::Equip:Cue::Invalid);
+            bool shield=item && item->fields.m_type==Gear::Spell_Shield && has_wheel_shield();
+            if(shield || (item && item->fields.m_type==Gear::Weapon_Torch && has_wheel_torch())){
+                menu_sound(assign_custom(int(binding),shield)?Cue::Equip:Cue::Invalid);
                 return;
             }
         }
         next::EquipmentWheel::OnPressButton(self,binding);
-        if(has_wheel_torch() && forge.torchButton==int(binding)){
+        if((has_wheel_torch() && forge.torchButton==int(binding)) || (has_wheel_shield() && forge.shieldButton==int(binding))){
             auto* p=regen_player();
             if(p && p->fields.PlayerSpells &&
                app::classes::SpellInventory::GetBoundEquipmentType(p->fields.PlayerSpells,binding)!=Gear::None){
-                forge.torchButton=-1;save_talents();
+                if(forge.torchButton==int(binding))forge.torchButton=-1;
+                if(forge.shieldButton==int(binding))forge.shieldButton=-1;
+                save_talents();
             }
         }
     }
@@ -180,7 +239,8 @@
         const int id=wheel_id(item);
         if(enabled && inWorld && id>=0 && !(id==Wheel::torch && holding_story_torch())){
             if(forge.wheel.position(id)<0)return false;
-            if(id==Wheel::torch)return forge.torch;
+            if(id==Wheel::shield)return forge.shield;
+        if(id==Wheel::torch)return forge.torch;
         }
         return next::EquipmentWheel::IsAllowedOnWheel(item);
     }
@@ -197,12 +257,12 @@
         if(combat.locked()){feedback=combatMessage;return false;}
         if(!wheel_owned(id)){feedback="Unlock this ability first.";return false;}
         const auto old=forge.wheel;
-        int binding=forge.torchButton;
+        int binding=forge.torchButton,shieldBinding=forge.shieldButton;
         if(!forge.placeAbility(slot,id,wheel_owned(Wheel::launch))){feedback="This slot is reserved. Move the ability with X once unlocked.";return false;}
-        if(!save_talents()){forge.wheel=old;forge.torchButton=binding;feedback="Unable to save the wheel.";return false;}
+        if(!save_talents()){forge.wheel=old;forge.torchButton=binding;forge.shieldButton=shieldBinding;feedback="Unable to save the wheel.";return false;}
         auto* p=regen_player();
         int dropped=old.slots[slot];
-        if(dropped!=Wheel::torch && forge.wheel.position(dropped)<0 && p && p->fields.PlayerSpells){
+        if(dropped<Wheel::count && forge.wheel.position(dropped)<0 && p && p->fields.PlayerSpells){
             auto* inv=p->fields.PlayerSpells;
             auto prev=wheelSkills[dropped].item;
             if(SpellInventory::IsItemBound(inv,prev))SpellInventory::UnbindItem(inv,prev);
@@ -232,7 +292,7 @@
         }
         if(k&(Up|Down|Left|Right)){
             const int d=k&(Up|Left)?-1:1;
-            if(wheelFocus==WheelFocus::Pick)wheelPick=(wheelPick+d+13)%13;
+            if(wheelFocus==WheelFocus::Pick)wheelPick=(wheelPick+d+Wheel::skills)%Wheel::skills;
             else wheelSlot=(wheelSlot+d+12)%12;
             menu_sound(Cue::Navigate);return;
         }

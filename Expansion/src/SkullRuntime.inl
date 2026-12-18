@@ -2,6 +2,9 @@
     struct SkullBlast {app::Vector3 at;float age=0;};
     std::vector<SkullBlast> explosions;
     bool ironDeath=false,ironReturn=false;
+#ifdef GENESIS_GLADES_TRIAL
+    void end_trial();
+#endif
     IL2CPP_INTERCEPT(void, SavePedestal, SaveGame,app::SavePedestal* self){
         next::SavePedestal::SaveGame(self);
         auto* p=regen_player();
@@ -9,10 +12,21 @@
         const auto at=app::classes::SeinCharacter::get_Position(p);
         auto& mods=talents.skulls;
         mods.wellSaved=true;mods.x=at.x;mods.y=at.y;mods.z=at.z;
+#ifdef GENESIS_GLADES_TRIAL
+        auto& quest=forge.glades;
+        int found=forge.enabled && !forge.randomized?quest.visit(at.x,at.y):-1;
+        if(found>=0){
+            if(save_collected())announce(std::format("Memory Wisp    /    {} of 6    /    {}",quest.count(),
+                quest.rush()?"Boss Rush available":quest.forgeOpen()?"Return to Twillen":"Visit Twillen in the Glades"));
+        }else
+#endif
         if(!save_talents())announce("Could not save the Spirit Well location.");
     }
     IL2CPP_INTERCEPT(void, RestoreCheckpointController, FinishLoading,app::RestoreCheckpointController* self){
         next::RestoreCheckpointController::FinishLoading(self);
+#ifdef GENESIS_GLADES_TRIAL
+        end_trial();
+#endif
         combat={};
         if(ironDeath){ironReturn=true;ironDeath=false;}
     }

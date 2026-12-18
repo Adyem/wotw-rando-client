@@ -34,7 +34,7 @@ namespace {
     IL2CPP_INTERCEPT(void, SaveFileInfo, ctor, app::SaveFileInfo* self, app::String* folder,
                      app::String* name, int32_t slot, int32_t backup) {
         auto directory = modloader::base_path() / "SandboxSaves";
-        if(slot>=0 && slot<10 && std::getenv("GENESIS_SHARED_WORLD")){
+        if(slot>=0 && slot<10 && (genesis::steamRelease() || std::getenv("GENESIS_SHARED_WORLD"))){
             auto root=std::filesystem::weakly_canonical(modloader::base_path()).parent_path();
             directory=genesis::useStandardFolder(root,slot)?root/"SandboxSaves":root/"Worlds"/std::to_string(slot)/"SandboxSaves";
         }
@@ -82,7 +82,7 @@ namespace {
         title = false;
         next::GameController::OnApplicationQuit(self);
         // Core owns the single shutdown semaphore when running a randomized campaign.
-        if(std::getenv("GENESIS_WORLD"))return;
+        if(genesis::steamRelease() || std::getenv("GENESIS_WORLD"))return;
         modloader::shutdown();
         std::ofstream(modloader::base_path() / "Expansion.log", std::ios::app) << "Loader shutdown complete\n";
     }

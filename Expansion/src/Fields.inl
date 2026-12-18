@@ -13,15 +13,44 @@
     float sentryIce=0,spikeTime=-1;
     struct Flight {genesis::ArrowRule rule;float expires;};
     std::unordered_map<int,Flight> arrows;
-    struct Chill { app::Vector3 last; float remaining=2.f,report=0; };
+    struct ChillTint {GCHandleId handle;app::Color original,applied;};
+    struct Chill {
+        app::Vector3 last;
+        float remaining=2.f,report=0;
+        std::vector<ChillTint> tints;
+        void color(bool restore=false){
+            for(auto& tint:tints){
+                auto* r=reinterpret_cast<app::Renderer*>(il2cpp::gchandle_target(tint.handle));
+                if(il2cpp::unity::is_valid(r)){
+                    auto c=Shader::GetColor_1(r,mainColor);
+                    bool ours=c.r==tint.applied.r && c.g==tint.applied.g && c.b==tint.applied.b;
+                    if(restore && ours){
+                        tint.original.a=c.a;
+                        Shader::SetColor_1(r,mainColor,tint.original);
+                    }else if(!restore && !ours){
+                        tint.original=c;
+                        // Keep the native luminance variation and leave opacity alone.
+                        auto blue=genesis::chillColor(c);
+                        Shader::SetColor_1(r,mainColor,blue);
+                        tint.applied=Shader::GetColor_1(r,mainColor);
+                    }
+                }
+                if(restore)il2cpp::gchandle_free(tint.handle);
+            }
+            if(restore)tints.clear();
+        }
+    };
     std::unordered_map<app::EnemyEntity*,Chill> slows;
-    void forget_slow(app::EnemyEntity* enemy){slows.erase(enemy);}
+    void forget_slow(app::EnemyEntity* enemy){
+        if(auto it=slows.find(enemy);it!=slows.end()){it->second.color(true);slows.erase(it);}
+    }
     void tick_chill(float dt){
         using E=app::Entity;
         namespace entity=app::classes::Moon::Entity;
         for(auto& [key,chill]:slows){
             chill.remaining-=dt;
             if(!il2cpp::unity::is_valid(key)){chill.remaining=0;continue;}
+            chill.color();
             auto* target=reinterpret_cast<E*>(key);
             auto pos=entity::get_EntityRootPosition(target);
             auto dx=pos.x-chill.last.x,dy=pos.y-chill.last.y;
@@ -38,15 +67,20 @@
             }
             chill.report-=dt;chill.last=pos;
         }
-        std::erase_if(slows,[](auto& it){return it.second.remaining<=0;});
+        for(auto it=slows.begin();it!=slows.end();){
+            if(it->second.remaining>0){++it;continue;}
+            it->second.color(true);it=slows.erase(it);
+        }
     }
     std::vector<app::DamageReceiver*> fieldTargets;
     float refreshTargets=0;
     void clear_fields(){
+        barrier={};testBarrier=false;
         windAttempts.pending.clear();
         projectiles.clear();
         spikeRelease={};
         fieldTargets.clear();refreshTargets=0;fieldDamage.clear();
+        for(auto& [_,chill]:slows)chill.color(true);
         fields.clear();sealBursts.clear();arrows.clear();slows.clear();sentryIce=0;spikeTime=-1;
     }
     app::Vector3 enemy_center(app::DamageReceiver* receiver){
@@ -160,10 +194,23 @@
     }
     void affect_target(Field& f,app::DamageReceiver* receiver,app::SeinCharacter* p){
         using namespace app::classes;
-        auto* enemy=receiver->fields.m_enemyEntity;
+        auto* enemy=receiver_enemy(receiver);
+        if(!enemy)return;
         if(f.kind==Affinity::Ember){effects.debuff(enemy,f.kind,f.lingering);return;}
         if(f.kind==Affinity::Frost){
-            slows[enemy]={Moon::Entity::get_EntityRootPosition(reinterpret_cast<app::Entity*>(enemy)),f.chillDuration()};
+            auto [entry,fresh]=slows.try_emplace(enemy);
+            auto& slow=entry->second;
+            slow.last=Moon::Entity::get_EntityRootPosition(reinterpret_cast<app::Entity*>(enemy));
+            slow.remaining=fresh?f.chillDuration():std::max(slow.remaining,f.chillDuration());
+            if(fresh){
+                auto* go=il2cpp::unity::get_game_object(enemy);
+                for(auto* r:il2cpp::unity::get_components_in_children<app::Renderer>(go,types::Renderer::get_class())){
+                    if(!il2cpp::unity::is_valid(r) || !(il2cpp::is_assignable(r,"UnityEngine","SkinnedMeshRenderer") ||
+                        il2cpp::is_assignable(r,"UnityEngine","MeshRenderer") || il2cpp::is_assignable(r,"UnityEngine","SpriteRenderer")))continue;
+                    slow.tints.push_back({il2cpp::gchandle_new(r),{}, {-1,-1,-1,0}});
+                }
+                slow.color();
+            }
             if(review::running)review::note(std::format("slow-applied,{}",f.chillDuration()));
         }
         auto* damage=types::Damage::create();
@@ -213,18 +260,18 @@
                 if(receivers)for(size_t i=0;i<receivers->max_length;i++)
                     fieldTargets.push_back(reinterpret_cast<app::DamageReceiver*>(receivers->vector[i]));
                 refreshTargets=now+.2f;
-                if(review::running && review::sentryCheck)review::note(std::format("receivers,{}",fieldTargets.size()));
+                if(review::running && (review::sentryCheck || review::shieldCheck))review::note(std::format("receivers,{}",fieldTargets.size()));
             }
             std::set<const void*> seen;
             for(auto* r:fieldTargets){
                 if(!r || !il2cpp::unity::is_valid(r))continue;
-                auto* enemy=r->fields.m_enemyEntity;
+                auto* enemy=receiver_enemy(r);
                 if(!enemy || enemy==f.exclude || seen.contains(enemy) || !il2cpp::unity::is_valid(enemy))continue;
                 auto* col=Moon::DamageReceiver::get_Collider(r);
                 if(!col || !il2cpp::unity::is_valid(col))continue;
                 auto box=U::Collider::get_bounds(col);
                 auto c=box.m_Center,e=box.m_Extents;
-                if(review::running && review::sentryCheck)review::note(std::format("distance,{:.1f}",std::hypot(c.x-f.x,c.y-f.y)));
+                if(review::running && (review::sentryCheck || review::shieldCheck))review::note(std::format("distance,{:.1f}",std::hypot(c.x-f.x,c.y-f.y)));
                 if(e.x<=0 || e.y<=0 || !f.touches(c.x,c.y,e.x,e.y))continue;
                 seen.insert(enemy);
                 affect_target(f,r,p);
@@ -252,8 +299,21 @@
             ChargeTimeline::SetTimeScale(timeline,base*rate);
         }
     }
+    IL2CPP_INTERCEPT(void,MeleeComboMoveHammer,BeginAttackSegment,app::MeleeComboMoveHammer* self){
+        next::MeleeComboMoveHammer::BeginAttackSegment(self);
+        strike_wind(Weapon::Hammer);
+    }
+    IL2CPP_INTERCEPT(void,MeleeComboMoveHammerSimple,BeginAttackSegment,app::MeleeComboMoveHammerSimple* self){
+        next::MeleeComboMoveHammerSimple::BeginAttackSegment(self);
+        strike_wind(Weapon::Hammer);
+    }
+    IL2CPP_INTERCEPT(void,MeleeComboMoveHammerChargeable,BeginAttackSegment,app::MeleeComboMoveHammerChargeable* self){
+        next::MeleeComboMoveHammerChargeable::BeginAttackSegment(self);
+        strike_wind(Weapon::Hammer);
+    }
     void begin_hammer(){
         combat_action();hammerTempo=hammerPlaced=false;restore_hammer();
+        start_wind(Weapon::Hammer);
     }
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammer,EnterMove,app::MeleeComboMoveHammer* self){
         if(enabled)begin_hammer();
@@ -267,7 +327,6 @@
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammer,ExitMove,app::MeleeComboMoveHammer* self){
         restore_hammer();
         next::MeleeComboMoveHammer::ExitMove(self);
-        end_wind(Weapon::Hammer);
     }
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammer,OnGroundCollision,app::MeleeComboMoveHammer* self,app::Vector2 point,app::Vector2 normal,app::Vector3 surface,app::SurfaceMaterialType__Enum material,bool force,bool charged){
         next::MeleeComboMoveHammer::OnGroundCollision(self,point,normal,surface,material,force,charged);
@@ -285,7 +344,6 @@
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammerSimple,ExitMove,app::MeleeComboMoveHammerSimple* self){
         restore_hammer();
         next::MeleeComboMoveHammerSimple::ExitMove(self);
-        end_wind(Weapon::Hammer);
     }
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammerSimple,OnGroundCollision,app::MeleeComboMoveHammerSimple* self,app::Vector2 point,app::Vector2 normal,app::Vector3 surface,app::SurfaceMaterialType__Enum material,bool force,bool charged){
         next::MeleeComboMoveHammerSimple::OnGroundCollision(self,point,normal,surface,material,force,charged);
@@ -304,7 +362,6 @@
     IL2CPP_INTERCEPT(void,MeleeComboMoveHammerChargeable,ExitMove,app::MeleeComboMoveHammerChargeable* self){
         restore_hammer();
         next::MeleeComboMoveHammerChargeable::ExitMove(self);
-        end_wind(Weapon::Hammer);
     }
     IL2CPP_INTERCEPT(void,SeinSpiritSpearSpell,UpdateCharacterState,app::SeinSpiritSpearSpell* self){
         auto rate=enabled?arsenal.rate(Weapon::Spike):1.f;

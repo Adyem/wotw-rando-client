@@ -59,7 +59,7 @@ inline constexpr const char* tricks[]={
 struct HeaderInfo {const char* key;const char* label;const char* hint;};
 inline constexpr HeaderInfo headerInfo[]={
     {"better_random_spawn","Safer random starts","Opens paths in the Wastes, Pools and Howl's Den to help Ori leave the starting area."},
-    {"better_stomp","Hammer stomp momentum","Keep momentum when stomping through portals or into water. Choose which under Parameters."},
+    {"better_stomp","Hammer stomp momentum","Keep momentum when stomping through portals or into water."},
     {"better_wellspring","Wellspring shortcut","Start with the upper Wellspring door open."},
     {"bingo","Bingo","Complete the chosen number of lines to finish. Requires an online session."},
     {"black_market","Black Market","Opher sells keystones and Twillen sells ore. Prices rise with each purchase."},
@@ -73,10 +73,10 @@ inline constexpr HeaderInfo headerInfo[]={
     {"jumpgrades","Jump upgrades","Add pickups that increase jump height. Toggle the effect on the randomizer wheel."},
     {"key_hints","Skill location hints","Opher, Lupo and Twillen sell hints about which regions contain specific skills."},
     {"knowledge_hints","Gameplay hints","Show tips about less familiar randomizer mechanics during play."},
-    {"launch_fragments","Launch fragments","Collect fragments to learn Launch. Set the total and the number needed under Parameters."},
+    {"launch_fragments","Launch fragments","Collect fragments to learn Launch."},
     {"launch_from_bingo","Launch from Bingo","Learn Launch after completing the chosen number of Bingo lines. Requires online play."},
     {"launch_on_seir","Launch from Seir","Always receive Launch from Seir."},
-    {"no_combat","Skip combat","Choose which shrines, arenas and boss fights to skip under Parameters."},
+    {"no_combat","Skip combat","Choose which shrines, arenas and boss fights to skip."},
     {"no_cutscenes","Skip cutscenes","Skip several short cutscenes."},
     {"no_ks_doors","Open keystone doors","All keystone doors start open."},
     {"no_launch","Remove Launch","Remove Launch from the shuffled skill pool."},
@@ -87,7 +87,7 @@ inline constexpr HeaderInfo headerInfo[]={
     {"no_willow_hearts","Open Willow's final door","Reach the final door without destroying Willow Hearts."},
     {"open_mode","Open paths","Open extra routes to make random starts easier, especially without teleporters."},
     {"progress_helper","Progress tracker","Press Alt+P to check progress toward the goals for this seed."},
-    {"quest_autoadvance","Quest shortcuts","Skip selected quest steps or plant seeds automatically. Choose under Parameters."},
+    {"quest_autoadvance","Quest shortcuts","Skip selected quest steps or plant seeds automatically."},
     {"quests","Require all quests","Finish all quests before fighting Shriek."},
     {"rapid_hammer_core","Rapid Hammer controls","Adds a wheel toggle for the Rapid Hammer upgrade."},
     {"rapid_spear_core","Rapid Spear controls","Adds a wheel toggle for the Rapid Spear upgrade."},
@@ -98,7 +98,7 @@ inline constexpr HeaderInfo headerInfo[]={
     {"skill_velocity","Skill speed upgrades","Shuffle in pickups that speed up skills. Toggle the effect on the randomizer wheel."},
     {"spawn_tuley","Tuley in the Glades","Tuley is available in the Glades from the start."},
     {"spawn_with_sword","Start with Spirit Edge","Begin with the sword already unlocked."},
-    {"teleporters","Teleporter pickups","Find teleporter activations as items. Choose the destinations under Parameters."},
+    {"teleporters","Teleporter pickups","Find teleporter activations as items."},
     {"tp_refill","Heal on teleport","Restore all life when warping to a Spirit Well."},
     {"tree_hints","Tree hints","Visit an Ancestral Tree for a hint about the location of its usual skill."},
     {"trees","Require all trees","Visit every Ancestral Tree before fighting Shriek."},
@@ -333,7 +333,7 @@ struct Campaign : SeedValue {
             for(size_t i=0;i<values.size();++i)
                 if(std::string_view(headers[parameters[i].header])=="black_market" &&
                    std::string_view(parameters[i].key)=="ores" && values[i])
-                    return "Turn off Black Market ore in Parameters.";
+                    return "Open Black Market and turn off ore sales.";
         }
         if(enabled("launch_fragments")){
             int count=0,required=0;
@@ -343,7 +343,7 @@ struct Campaign : SeedValue {
                 if(std::string_view(p.key)=="count")count=values[i];
                 if(std::string_view(p.key)=="required")required=values[i];
             }
-            if(required>count)return "Too few Launch fragments. Raise count.";
+            if(required<1 || required>count)return "Too few Launch fragments. Raise count.";
         }
         if(enabled("bingo") || enabled("launch_from_bingo"))
             return "Bingo needs an online session.";
@@ -353,10 +353,7 @@ struct Campaign : SeedValue {
     int count()const{
         if(page==6)return int(mapValues.size());
         if(page==7)return int(playValues.size());
-        if(page==5){
-            int n=0;for(auto& p:parameters)if(header[p.header])n++;
-            return std::max(1,n);
-        }
+        if(page==5)return 5;
         return int(page==1?9:page==2?trick.size():page==3?header.size():std::size(presets)+2);
     }
     void configure(int d){
@@ -402,7 +399,11 @@ struct Campaign : SeedValue {
         else if(row==8)combatLock=!combatLock;
     }
     void move(int direction){
-        do {row=(row+direction+10)%10;}while(row>=4 && row<=6 && !shuffle);
+        int index=row==9?15:row>9?row-1:row;
+        do {
+            index=(index+direction+16)%16;
+            row=index==15?9:index>=9?index+1:index;
+        }while(!shuffle && ((row>=4 && row<=6) || (row>=10 && row<=14)));
     }
 };
 }
