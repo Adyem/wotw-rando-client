@@ -277,6 +277,31 @@ struct SeedResult{
     std::string text;
     nlohmann::json rewards=nlohmann::json::array();
 };
+// Seedgen omits Spawn for Marsh and removes the starting well from the pool.
+// Use the resolved anchor, never the requested Random/FullyRandom setting.
+// Grant through the native teleporter action once on new game (3|0).
+inline std::string startingWellGrant(std::string_view raw){
+    constexpr std::string_view wells[]={
+        "MidnightBurrows.Teleporter","HowlsDen.Teleporter","EastPools.Teleporter",
+        "InnerWellspring.Teleporter","LowerReach.Teleporter","EastHollow.Teleporter",
+        "UpperDepths.Teleporter","WoodsEntry.Teleporter","WoodsMain.Teleporter",
+        "LowerWastes.WestTP","LowerWastes.EastTP","UpperWastes.NorthTP",
+        "WillowsEnd.InnerTP","WestPools.Teleporter","WindtornRuins.RuinsTP",
+        "","MarshSpawn.Main","GladesTown.Teleporter"
+    };
+    if(raw.find("\n3|1|4|22|0|")!=raw.npos)return {}; // Already has a custom spawn warp.
+    std::string_view anchor="MarshSpawn.Main";
+    if(auto pos=raw.find("\nSpawn:");pos!=raw.npos){
+        auto line=raw.substr(pos+1);
+        line=line.substr(0,line.find_first_of("\r\n"));
+        auto marker=line.find("// ");
+        if(marker==line.npos)return {};
+        anchor=line.substr(marker+3);
+    }
+    for(size_t id=0;id<std::size(wells);++id)
+        if(!anchor.empty() && anchor==wells[id])return std::format("3|0|5|{}\n",id);
+    return {};
+}
 inline SeedResult adaptSeed(const Campaign& c,const std::string& raw){
     if(!raw.starts_with("Flags:") || raw.find("// Config: ")==std::string::npos)
         throw std::runtime_error("Unrecognized seed format");
@@ -313,6 +338,8 @@ inline SeedResult adaptSeed(const Campaign& c,const std::string& raw){
     }
     if(seen.size()!=size_t((c.talents?weaponStart:0)+(c.elements?(c.legacyRoute?25:variantCount+2):0)))
         throw std::runtime_error("Incomplete expansion reward pool");
+    auto grant=startingWellGrant(raw);
+    if(!grant.empty() && raw.find("\n"+grant)==raw.npos)descriptions+=grant;
     if(!descriptions.empty()){
         auto footer=raw.rfind("\n// This World:");
         if(footer==std::string::npos)footer=raw.rfind("\n// Config: ");

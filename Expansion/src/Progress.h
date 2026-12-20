@@ -101,6 +101,10 @@ inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& fo
             // Reallocate overspent legacy merchant points.
             if(pending.unspent()<0)for(int i=0;i<7;i++)pending.selected[i]=0;
         }
+        // IDs 0..3 were identical starters. Release their points without
+        // charging Spirit Light and keep all learned weapon-specific IDs.
+        for(int tree=0;tree<=Talents::trees;++tree)
+            if(weaponBranch(tree))pending.selected[tree]&=~15u;
         if(!pending.valid())return false;
         Forge stored;
         if(version>=11){

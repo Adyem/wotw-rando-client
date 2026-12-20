@@ -19,9 +19,9 @@ def check_spikes(rows, timeline=None):
         if abs(distance - (8 if slot in (2, 4) else 3.5)) > .5 or not math.isfinite(distance):
             raise ValueError(f"Unexpected Spike distance {distance}")
         # Safe Distance and Focus are additive with Impale. Pinning Point
-        # triggers beyond 4m. Only elemental hits benefit from Resonance.
+        # triggers beyond 4m. Brace only triggers inside 3m.
         power = .90 + .25 * charged
-        stun = .46 + (.25 if distance > 4 else 0) + (.12 if slot else 0)
+        stun = .40 + (.25 if distance > 4 else 0) + (.35 if charged and distance <= 3 else 0)
         effects = .95 if slot == 3 else 1
         expected = dict(effects=effects, talents=power, stun_sent=stun, force_sent=0,
                         sent=float(row["base"]) * power * effects, received=float(row["native"]))
@@ -75,7 +75,7 @@ def check_melee(rows, timeline):
                 effects = .95 * (1 + .075 * min(n, 4))
             if not math.isclose(float(r["talents"]), power, abs_tol=1e-5):
                 raise ValueError(f"Incorrect talent damage at take {take}")
-            if not math.isclose(float(r["energy_gained"]), .17 if variant else .07, abs_tol=1e-5):
+            if not math.isclose(float(r["energy_gained"]), .03, abs_tol=1e-5):
                 raise ValueError(f"Incorrect hit recovery at take {take}")
             if not math.isclose(float(r["sent"]), float(r["base"]) * power * effects, rel_tol=1e-5):
                 raise ValueError(f"Incorrect outgoing damage at take {take}")
@@ -106,7 +106,7 @@ def check_melee(rows, timeline):
         effects = .95 if (weapon, variant) in ((0, 4), (3, 3)) else 1
         expected = dict(talents=power, effects=effects, seal=seal, charged=0, force_sent=0,
                         life_gained=0 if weapon else .5, sent=float(row["base"]) * power * effects,
-                        stun_sent=.26 + (.12 if variant else 0), received=float(row["native"]) * seal)
+                        stun_sent=.20, received=float(row["native"]) * seal)
         for key, value in expected.items():
             if not math.isclose(float(row[key]), value, abs_tol=1e-5, rel_tol=1e-5):
                 raise ValueError(f"Melee take {i} expected {key} {value}, got {row[key]}")
@@ -170,7 +170,7 @@ def check(rows, sentry=False, bow_talents=False):
             near = distance <= 5
             require(math.isclose(data["talents"], 1.2 if near else 1, rel_tol=1e-5),
                     f"wrong Crossfire multiplier at {distance:.4f}m")
-            require(data["stun_sent"] >= .05999, "missing first-tier stun")
+            require(data["stun_sent"] >= 0, "negative Sentry stun")
             ranges[near] += 1
             observed.add((data["take"], data["variant"]))
             continue
@@ -198,7 +198,7 @@ def check(rows, sentry=False, bow_talents=False):
             pair = (1.05, 1.42) if not data["variant"] else (1.18, 2.20) if far else (1.03, 1.40)
             require(math.isclose(data["talents"], pair[int(data["charged"])], rel_tol=1e-5),
                     f"bow talent damage mismatch at {distance:.3f}m")
-            stun = .06 + (.12 if data["variant"] else 0) + .2 * data["charged"]
+            stun = .2 * data["charged"]
             require(math.isclose(data["stun_sent"], stun, abs_tol=1e-5), "bow talent stun mismatch")
         observed.add((data["variant"], data["charged"]))
     if sentry:
@@ -232,10 +232,10 @@ def self_test():
             continue
         raise AssertionError(f"Accepted invalid telemetry: {change}")
     shots = [dict(rows[0], weapon=2, practice=0, take=i, variant=v, ori_x=0, ori_y=1,
-                  enemy_x=3, enemy_y=5, stun_sent=.06) for i, v in enumerate((0, 3, 2, 1, 4), 25)]
+                  enemy_x=3, enemy_y=5, stun_sent=0) for i, v in enumerate((0, 3, 2, 1, 4), 25)]
     shots[-1].update(enemy_y=5.1, talents=1, modified=9, sent=9)
     assert check(shots, sentry=True) == [1, 4]
-    for change in (dict(sent=.25), dict(stun_sent=0), dict(enemy_x=3.1), dict(variant=3)):
+    for change in (dict(sent=.25), dict(stun_sent=-.1), dict(enemy_x=3.1), dict(variant=3)):
         try:
             check([dict(shots[0], **change), *shots[1:]], sentry=True)
         except ValueError:
@@ -250,7 +250,7 @@ def self_test():
         amount = row["base"] * row["effects"] * power
         arrows.append(dict(row, ori_x=0, ori_y=1, enemy_x=distance, enemy_y=1, talents=power,
                            launch=1, skull_factor=1, modified=amount, sent=amount,
-                           stun_sent=(.18 if variant else .06) + .2 * charge))
+                           stun_sent=.2 * charge))
     check(arrows, bow_talents=True)
     for change in (dict(stun_sent=.18), dict(enemy_x=8), dict(talents=1, modified=4, sent=4)):
         try:
@@ -269,7 +269,7 @@ def self_test():
         raise AssertionError("Accepted incorrect seal payout")
     spikes = [dict(practice=1, take=15+i, weapon=1, variant=i, charged=c, ori_x=0, ori_y=1,
                    enemy_x=8 if i in (2,4) else 3.5, enemy_y=1, effects=.95 if i == 3 else 1, base=20,
-                   talents=1.15 if c else .9, stun_sent=(.46,.58,.83,.58,.83)[i],
+                   talents=1.15 if c else .9, stun_sent=(.40,.40,.65,.40,.65)[i],
                    sent=(18+5*c)*(.95 if i == 3 else 1), received=28+5*c, native=28+5*c, force_sent=0)
               for i in range(5) for c in range(2)]
     check_spikes(spikes)

@@ -157,13 +157,7 @@
         feedback.clear();
     }
     void affinity_update(unsigned keys){
-        if(keys&Next){
-            clear_shop();enter_debug(enteredFrom);return;
-        }
-        if(keys&Prev){
-            enter_wheel(enteredFrom);
-            return;
-        }
+        if(keys&(Prev|Next)){cycle_page(BookTab::Affinities,bool(keys&Next));return;}
         if(!shopTab)return;
         if(keys&(Up|Down|Left|Right)){
             feedback.clear();

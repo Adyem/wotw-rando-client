@@ -170,14 +170,14 @@
             if(site==std::size(sites)){
                 if(talents.unspent()!=5 || talents.seekerFree()!=0){finish("shrine pool mismatch");return;}
                 for(int i=0;i<5;++i){
-                    if(!talents.toggle(i,0)){finish("shrine allocation failed");return;}
+                    if(!talents.toggle(i,4)){finish("shrine allocation failed");return;}
                 }
                 if(!save_talents()){finish("shrine write failed");return;}
                 load_talents(false);load_talents(true);
                 if(talents.budget()!=5 || talents.unspent()!=0 || talents.seekerFree()!=0){
                     finish("shrine restore failed");return;
                 }
-                for(int i=0;i<5;++i)if(!talents.has(i,0)){finish("lost shrine allocation");return;}
+                for(int i=0;i<5;++i)if(!talents.has(i,4)){finish("lost shrine allocation");return;}
                 visit_point(p,home);finish("shrines ready");return;
             }
             const auto& spot=sites[site];
@@ -348,7 +348,7 @@
                     talents.enabled=true;
                     talents.pickups.insert(genesis::mapShards[0]);
                     talents.pickups.insert(genesis::mapShards[1]);
-                    if(!talents.toggle(2,0) || !talents.toggle(2,4) || !talents.has(2,4)){
+                    if(!talents.toggle(2,5) || !talents.toggle(2,4) || !talents.has(2,4)){
                         finish("Crossfire setup failed");return;
                     }
                 }
@@ -359,9 +359,9 @@
                 if(meleeTalents){
                     talents.enabled=forge.enabled=true;
                     for(int i=0;i<12;++i)talents.pickups.insert(genesis::mapShards[i]);
-                    for(int node:{0,6,10,12})
+                    for(int node:{4,6,10,12})
                         if(!talents.toggle(0,node)){finish("Edge setup failed");return;}
-                    for(int node:{0,4,5,10,13})
+                    for(int node:{7,4,5,10,13})
                         if(!talents.toggle(3,node)){finish("Smash setup failed");return;}
                     for(int node:{0,4,8})
                         if(!talents.toggle(12,node)){finish("melee offense setup failed");return;}
@@ -369,7 +369,7 @@
                 if(spikeTalents){
                     talents.enabled=forge.enabled=true;
                     for(int i=0;i<6;++i)talents.pickups.insert(genesis::mapShards[i]);
-                    for(int node:{0,4,5,10,12})
+                    for(int node:{7,4,5,10,12})
                         if(!talents.toggle(1,node)){finish("Spike talent setup failed");return;}
                     if(!talents.toggle(12,0)){finish("Focus setup failed");return;}
                 }
@@ -377,7 +377,7 @@
                     talents.enabled=true;
                     forge.enabled=true;
                     for(int i=0;i<10;++i)talents.pickups.insert(genesis::mapShards[i]);
-                    for(int node:{0,5,6,10,13})
+                    for(int node:{4,5,6,10,13})
                         if(!talents.toggle(4,node)){finish("bow talent setup failed");return;}
                     for(int node:{0,6,8,9,11})
                         if(!talents.toggle(12,node)){finish("offense talent setup failed");return;}
@@ -670,7 +670,7 @@
                         talents.selected.fill(0);
                         captured=false;layers=fieldsSeen=0;
                         effects.forget(trainingEnemy.get());seals.erase(trainingEnemy.get());
-                        for(int n:{2,4,9})if(!talents.toggle(tree,n)){finish("branch allocation failed");return;}
+                        for(int n:{5,4,9})if(!talents.toggle(tree,n)){finish("branch allocation failed");return;}
                         if(!talents.toggle(12,0) || !talents.toggle(13,1)){finish("general setup failed");return;}
                         auto* spells=p->fields.PlayerSpells;
                         if(!PlayerAbilities::HasAbility(p->fields.PlayerAbilities,ability)){

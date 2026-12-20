@@ -233,13 +233,13 @@ inline constexpr Preference mapOptions[]={
     {"EnableMinimap","Minimap",0},
     {"WorldMapEnabled","World map",1},
     {"SelectInLogicFilterByDefault","Start on In Logic filter",1},
-    {"AlwaysShowWarps","Always show warps",0},
+    {"AlwaysShowWarps","Always show warps",1},
     {"AlwaysShowKeystones","Always show keystones",0},
     {"AlwaysShowKeystoneDoors","Always show keystone doors",0},
     {"MapIconTransparency","Icon transparency",0,0,100,5},
     {"MapPanSpeed","Map pan speed",100,25,200,5},
     {"HideQuestFilter","Hide quest filter",0},
-    {"HideWarpFilter","Hide warp filter",0},
+    {"HideWarpFilter","Hide warp filter",1},
     {"HideCollectableFilter","Hide collectible filter",0},
     {"DisableShowSecrets","Show secrets",1,0,1,1,true}
 };
@@ -263,11 +263,14 @@ template<size_t N> constexpr auto defaultsFor(const Preference (&items)[N]){
 struct Campaign : SeedValue {
     Skulls skulls;
     int skullCursor=-1;
-    static constexpr int pageCount=7;
+    // Only grouped settings, map, controls and presets are visible tabs.
+    static constexpr int tabs[]={5,6,7,4};
     decltype(defaultsFor(mapOptions)) mapValues=defaultsFor(mapOptions);
     decltype(defaultsFor(playOptions)) playValues=defaultsFor(playOptions);
     void turnPage(int d){
-        page=1+(page-1+pageCount+d)%pageCount;
+        constexpr int n=int(std::size(tabs));
+        int i=int(std::find(std::begin(tabs),std::end(tabs),page)-std::begin(tabs));
+        page=tabs[(i+n+d)%n];
         option=0;
     }
     bool disableFilter=false;
@@ -328,7 +331,7 @@ struct Campaign : SeedValue {
         if(enabled("no_quests") && (quests || enabled("quests")))
             return "Turn off All quests or Skip quests.";
         if(enabled("relics") && (relics || relicChance))
-            return "Choose one relic source. World or Headers.";
+            return "Choose one relic setting in Goals.";
         if(enabled("util_twillen") && enabled("black_market")){
             for(size_t i=0;i<values.size();++i)
                 if(std::string_view(headers[parameters[i].header])=="black_market" &&
@@ -398,12 +401,14 @@ struct Campaign : SeedValue {
         else if(row==3)elements=!elements;
         else if(row==8)combatLock=!combatLock;
     }
+    std::vector<int> mainRows()const{
+        if(shuffle)return {0,1,2,3,4,6,7,8,15,9};
+        return {0,1,2,3,7,8,15,9};
+    }
     void move(int direction){
-        int index=row==9?15:row>9?row-1:row;
-        do {
-            index=(index+direction+16)%16;
-            row=index==15?9:index>=9?index+1:index;
-        }while(!shuffle && ((row>=4 && row<=6) || (row>=10 && row<=14)));
+        auto rows=mainRows();
+        int n=int(rows.size()),i=int(std::find(rows.begin(),rows.end(),row)-rows.begin());
+        row=rows[(i+n+direction)%n];
     }
 };
 }

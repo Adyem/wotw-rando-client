@@ -70,8 +70,8 @@ struct Regen {
     };
     void cycle(){if(phase==Idle) kind=Element((kind+1)%Count);}
     // A fresh press replaces a lingering benefit. Never stack two auras.
-    bool start(bool queued=false){
-        if(phase==Casting) return false;
+    bool start(bool queued=false,bool grounded=true){
+        if(!grounded || phase==Casting) return false;
         reset();phase=Casting;autoCharge=queued;
         return true;
     }
@@ -130,7 +130,8 @@ struct Regen {
             gap=0;
         }
     }
-    void advance(double dt,bool held,double maxHealth){
+    void advance(double dt,bool held,double maxHealth,bool grounded=true){
+        if(!grounded && phase==Casting){interrupt();return;}
         if(dt<=0 || phase==Idle) return;
         age+=dt;
         if(phase==Release){if(age>=.48) reset();return;}

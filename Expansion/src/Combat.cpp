@@ -512,8 +512,12 @@ namespace {
         recast={};
     }
     bool hollow();
+    bool regen_grounded(){
+        auto* p=regen_player();
+        return p && app::classes::SeinCharacter::get_IsOnGround(p);
+    }
     void begin_regen(const char* source,bool queued=false){
-        if(hollow() || playingRegen || !regen.start(queued)) return;
+        if(hollow() || playingRegen || !regen.start(queued,regen_grounded())) return;
         recast={};
         if(review::running){review::cast=true;review::note("cast");}
         lastCast=std::format("Last cast    /    {}    /    {}",regen.name(),source);
@@ -769,6 +773,10 @@ namespace {
         }
         auto* button=Core::Input::GetCommand(SpellInventory::BindingToButton(slot));
         bool held=button && button->fields.IsPressed;
+        if(!SeinCharacter::get_IsOnGround(p)){
+            // Consume a held airborne press so landing cannot cast or buffer it.
+            wheelHeld=held;recast={};return;
+        }
         if(held && !wheelHeld && !button->fields.WasPressed && !button->fields.Used){
             if(playingRegen)recast.press(Regen::RecastInput::Wheel,regen,regenHealDuration);
             else begin_regen("Ability wheel");
@@ -794,7 +802,8 @@ namespace {
         float cap=SeinHealthController::get_MaxHealth(hp);
         auto prev=regen.phase;
         const bool fullyCharged=regen.fullRadiant(dt);
-        regen.advance(dt,regenHeld || wheelHeld,cap);
+        regen.advance(dt,regenHeld || wheelHeld,cap,SeinCharacter::get_IsOnGround(p));
+        if(prev==Regen::Casting && regen.phase==Regen::Idle){recast={};return;}
         if(talent_bound(5)){
             const float energy=SeinEnergy::get_Current(mp);
             const float cost=regen.applyTalents(talents,prev,fullyCharged,life,cap,energy);
@@ -880,6 +889,7 @@ namespace {
                 wheel_cast(self);
                 using Input=Regen::RecastInput;
                 bool held=recast.source==Input::Wheel?wheelHeld:regenHeld;
+                if(!regen_grounded())recast={};
                 auto input=recast.consume(regen,U::Time::get_fixedDeltaTime(),playingRegen,held);
                 if(input!=Input::None){
                     if(review::running && input==Input::Wheel)review::note("wheel-buffered");
@@ -900,6 +910,7 @@ namespace {
     }
 
     // Each weapon keeps its own timing window.
+    std::array<genesis::StrikeMemory,Forge::weaponCount> lastStrike{};
     std::array<float,Forge::weaponCount> lastContact{-100,-100,-100,-100,-100,-100,-100,-100,-100,-100};
     // Floating text reads the original damage object after ResolveDamage has
     // returned. Keep the resolved value scoped to this receiver's current tick.
@@ -1042,6 +1053,7 @@ namespace {
         hit->fields.m_amount*=skullFactor;
         bool linger=player && boundWeapon && talents.has(tree,8);
         genesis::Response bonus;
+        genesis::StrikeMemory currentStrike;
         app::Vector3 measuredOri{},measuredEnemy{};
         if(player){
             using namespace app::classes;
@@ -1054,7 +1066,8 @@ namespace {
             genesis::Contact contact{gap<0?100:gap,std::hypot(target.x-pos.x,target.y-pos.y),
                 !SeinCharacter::get_IsOnGround(player),charged,
                 effects.marked(enemy),element!=Affinity::Original,!forge.enabled};
-            bonus=talents.weaponHit(tree,contact,full,boundWeapon);
+            currentStrike={reinterpret_cast<std::uintptr_t>(enemy),contact.range,contact.air,contact.charged};
+            bonus=talents.weaponHit(tree,contact,full,boundWeapon,lastStrike[contactIndex],currentStrike.target);
             if(movement.pending){
                 auto extra=talents.motionHit(movement.tree,now-movement.start,contact);
                 bonus.power+=extra.power-1;bonus.force*=extra.force;
@@ -1115,7 +1128,7 @@ namespace {
                 auto* hp=player->fields.Mortality->fields.Health;
                 auto* mp=player->fields.Energy;
                 float life=SeinHealthController::get_Amount(hp);
-                lastContact[contactIndex]=now;
+                lastContact[contactIndex]=now;lastStrike[contactIndex]=currentStrike;
                 float reward=bonus.life;
                 const float energyBefore=measure?SeinEnergy::get_Current(mp):0;
                 if(life>0 && reward>0)SeinHealthController::set_Amount(hp,std::min(life+reward,SeinHealthController::get_MaxHealth(hp)));
@@ -1265,7 +1278,7 @@ namespace {
         resolving = nullptr;
         effects.clear();
         clear_fields();arsenal.advance(10);
-        lastContact.fill(-100);movement={};followUp=false;lastLaunch=-100;
+        lastStrike={};lastContact.fill(-100);movement={};followUp=false;lastLaunch=-100;
         seals.clear();
         reset_regen_player();
         next::SeinDamageReciever::OnKill(self, hit);
@@ -2209,9 +2222,9 @@ namespace {
         if(review::talentCheck && inWorld && !talents.enabled){
             talents.enabled=true;
             for(int i=1;i<=5;i++)talents.pickups.insert(i);
-            talents.toggle(0,0);talents.toggle(0,4);
+            talents.toggle(0,4);talents.toggle(0,8);
             if(light_balance()<genesis::Talents::refundCost)add_debug_light(genesis::LightGrant{});
-            talentTree=0;talentNode=8;
+            talentTree=0;talentNode=12;
             if(!std::filesystem::exists(modloader::base_path()/"shop.flag"))change(1);
             save_talents();
         }
@@ -2223,10 +2236,10 @@ namespace {
             // Feed the same button edges the controller handler consumes on the next frame.
             struct Step {int tree,node,spent;unsigned button;const char* picture;};
             static constexpr Step steps[]={
-                {0,8,2,Accept,nullptr},{0,8,3,Up,"Allocated"},
-                {0,4,3,Accept,nullptr},{0,4,3,Down,"Required"},
-                {0,8,3,Accept,nullptr},{0,8,2,Up,nullptr},
-                {0,4,2,Up,nullptr},{0,0,2,Up,nullptr},{0,0,2,Right,nullptr},
+                {0,12,2,Accept,nullptr},{0,12,3,Up,"Allocated"},
+                {0,8,3,Accept,nullptr},{0,8,3,Down,"Required"},
+                {0,12,3,Accept,nullptr},{0,12,2,Up,nullptr},
+                {0,8,2,Up,nullptr},{0,4,2,Up,nullptr},{0,4,2,Right,nullptr},
                 {4,0,0,Down,nullptr},{4,0,0,Up,"ArcBranch"},
                 {4,0,0,Right,nullptr},{3,0,0,Right,nullptr},{1,0,0,Right,"SpikeBranch"},{2,0,0,Right,nullptr},
                 {15,0,0,Right,"SpiritStarBranch"},{16,0,0,Right,"BlazeBranch"},
@@ -2243,12 +2256,12 @@ namespace {
             static float due=now+.65f;
             if(step<std::size(steps) && now>=due){
                 auto check=steps[step];
-                bool ok=talentTree==check.tree && talentNode==check.node && talents.spent(check.tree)==check.spent &&
+                bool ok=talentTree==check.tree && talentNode==std::max(check.node,genesis::firstNode(check.tree)) && talents.spent(check.tree)==check.spent &&
                         talents.unspent()==5-talents.spent(0) && talents.valid() && branchFocus==(step>=8 && step!=10 && step!=33 && step<39) &&
                         treeSelector.top==((step>=19 && step<=20) || (step>=23 && step<=24) || (step>=31 && step<=32) || (step>=34 && step<=37));
                 static int beforeRefund=0;
                 if(step==0)beforeRefund=light_balance();
-                if(step==3)ok=ok && feedback==talents.hint(0,4) && light_balance()==beforeRefund;
+                if(step==3)ok=ok && feedback==talents.hint(0,8) && light_balance()==beforeRefund;
                 if(step==5)ok=ok && light_balance()==beforeRefund-genesis::Talents::refundCost;
                 if(check.picture)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(std::string(check.picture)+".png")).wstring()));
                 if(!ok || !check.button){
@@ -2291,6 +2304,7 @@ namespace {
         if(active.equipped("regen")){
             regenHeld=U::Input::GetKey(Key::H);
             bool pressed=U::Input::GetKeyDown_1(Key::H);
+            if(!regen_grounded()){pressed=false;queuedCast=false;recast={};}
             if(pressed && playingRegen)recast.press(Regen::RecastInput::Keyboard,regen,regenHealDuration);
             if((queuedCast || pressed) && !playingRegen && regen.phase!=Regen::Casting){
                 begin_regen(queuedCast?"On resume":"Keyboard",queuedCast);queuedCast=false;
@@ -2498,7 +2512,7 @@ void draw_genesis(bool title) {
         // world keeps the selected affinity via reset_regen_player().
         reset_regen_player();
         regen.kind=Regen{}.kind;
-        lastContact.fill(-100);
+        lastStrike={};lastContact.fill(-100);
         ironDeath=ironReturn=false;explosions.clear();
         lastElement.clear();
         lastCast=noCast;

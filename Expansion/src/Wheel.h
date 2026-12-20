@@ -2,6 +2,15 @@
 #include <array>
 #include <algorithm>
 namespace genesis {
+// Map, Shards/Talents and Inventory use the game's native transitions.
+// Genesis fills the gap between Inventory and Map in both directions.
+enum class BookTab { Map, Talents, Inventory, Wheel, Affinities, Debug };
+constexpr BookTab adjacentTab(BookTab page,bool right,bool affinities){
+    int step=right?1:5;
+    auto next=BookTab((int(page)+step)%6);
+    if(!affinities && next==BookTab::Affinities)next=right?BookTab::Debug:BookTab::Wheel;
+    return next;
+}
 struct Wheel {
     // IDs 0..11 match the game's native EquipmentRadialSelection indices.
     static constexpr int count=12, launch=11, torch=12, shield=13, skills=14;

@@ -65,7 +65,7 @@
                 U::GUIStyle::set_fontSize(style,20);
                 label(59,492,std::format("{} Regenerate",Regen::nameOf(mode)),white);
                 U::GUIStyle::set_fontSize(style,14);
-                label(59,527,!available?"Base ability required":mode==regen.kind?"Equipped":fighting?"Owned":"Available",fighting?(available?known:unknown):available?jade:gold);
+                label(59,527,!available?"Base ability required":mode==regen.kind?"Equipped   /   Ground cast only":fighting?"Owned   /   Ground cast only":"Available   /   Ground cast only",fighting?(available?known:unknown):available?jade:gold);
                 label(443,491,Regen::description(mode),cyan);
                 if(mode==Regen::Fire || mode==Regen::Frost)label(443,519,"Also restore 1 energy over 5s.",dim);
                 if(mode==Regen::Lightning)label(443,519,talents.has(5,10) && talent_bound(5)?

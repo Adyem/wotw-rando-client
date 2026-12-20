@@ -316,6 +316,9 @@
         setupUI=self;campaignSlot=slot->fields.SaveSlotIndex;campaignOpen=true;campaignFresh=true;
         if(setupCheck && review::playing())review::loaded=true;
         campaignHint.clear();
+        // Keep the original route and quest choices. Add travel support for
+        // new randomized games without changing recorded fixture item pools.
+        if(!review::requested)campaign.header[40]=campaign.header[41]=true;
         if(sharedWorld())campaign.shuffle=true;
         modloader::info("Genesis",std::format("Campaign options slot {}",campaignSlot));
     }

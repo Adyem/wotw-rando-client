@@ -66,6 +66,11 @@ for inverse, section, key, initial in re.findall(
     if bool(inverse) != (key in {"DisableAutoaim", "DisableShowSecrets"}):
         raise ValueError(f"Check polarity of {key}")
     defaults[section][key] = initial == "true" if section == "Flags" else float(initial.rstrip("f"))
+# Genesis shows wells on In Logic and skips the redundant Warps tab.
+for key in ("AlwaysShowWarps", "HideWarpFilter"):
+    if key not in defaults["Flags"]:
+        raise ValueError(f"Missing client flag {key}")
+    defaults["Flags"][key] = True
 if defaults != menu["clientDefaults"]:
     raise ValueError(f"Client defaults differ from menu {defaults} vs {menu['clientDefaults']}")
 for section, items in defaults.items():

@@ -29,6 +29,7 @@
             moonwell(width,height,scale,true);
             label(57,27,"G E N E S I S      /      T A L E N T S",cyan);
             bool seeker=talentTree==7;
+            const int first=genesis::firstNode(talentTree);
             int group=genesis::group(talentTree);
             label(554,27,seeker?std::format("{} Seeker points free    /    {} ore finds",talents.seekerFree(),talents.discoveries.size()):
                 std::format("{} shared points free    /    {} of 5 in this branch",talents.unspent(),talents.spent(talentTree)),gold);
@@ -64,16 +65,17 @@
             }
             U::GUIStyle::set_fontSize(style,13);
             label(57,131,treeSelector.top?"Left / Right   Change tree":branchFocus?"Left / Right   Change branch     Up   Choose tree":
-                talentNode<4?"Press Up to choose a branch or tree":"Up from the top row   Choose a weapon or tree",
-                branchFocus || talentNode<4?gold:cyan);
+                talentNode<first+4?"Press Up to choose a branch or tree":"Up from the top row   Choose a weapon or tree",
+                branchFocus || talentNode<first+4?gold:cyan);
             if(treeSelector.top)label(555,131,seeker?"Down or A   Enter Seeker":"Down or A   Choose a branch",gold);
             else if(branchFocus)label(555,131,std::format("Down or A   Enter {}",genesis::treeNames[talentTree]),gold);
             U::GUIStyle::set_fontSize(style,14);
             const char* tiers[]={"I    RELIABILITY","II   SKILL IDENTITY",forge.enabled?"III  AFFINITY":"III  MASTERY","IV  CAPSTONE"};
-            for(int i=0;i<(seeker?int(std::size(genesis::seeker)):15);i++){
+            const char* weaponTiers[]={"I    TECHNIQUE","II   MASTERY","III  CAPSTONE"};
+            for(int i=first;i<(seeker?int(std::size(genesis::seeker)):15);i++){
                 int row=i/4;
-                float x=202+194*(i%4)+(row==3?97:0),y=156+82*row;
-                if(i%4==0)label(57,y+15,seeker?(row?"INSIGHT":"DISCOVERY"):tiers[row],dim);
+                float x=202+194*(i%4)+(row==3?97:0),y=first?176+103*(row-1):156+82*row;
+                if(i%4==0)label(57,y+15,seeker?(row?"INSIGHT":"DISCOVERY"):first?weaponTiers[row-1]:tiers[row],dim);
                 bool focus=!branchFocus && i==talentNode,bought=talents.has(talentTree,i);
                 bool available=talents.choice(talentTree,i)==genesis::Talents::Choice::Buy;
                 if(fighting && (bought || focus))emberGlow(x+88,y+26,185);
@@ -107,7 +109,7 @@
                     label(59,544,"Earn 1 Seeker point for every 3 Gorlek Ore found.",cyan);
                     label(59,573,"Combat shrines grant combat points only.",cyan);
                 }else{
-                    label(59,544,treeSelector.top?std::format("{} branches with {} choices each",branches,genesis::Talents::choices):
+                    label(59,544,treeSelector.top?std::format("{} branches    /    5 points per branch",branches):
                         std::format("{} of {} points spent in this branch",talents.spent(talentTree),genesis::Talents::limit),cyan);
                     label(59,573,"Up to 5 per branch, including 1 capstone.",cyan);
                 }
@@ -123,7 +125,7 @@
                 label(59,544,tip.substr(0,split),cyan);
                 if(split!=std::string::npos)label(59,573,tip.substr(split+1),cyan);
                 bool owned=talents.has(talentTree,talentNode);
-                bool needsElement=forge.enabled && genesis::treeWeapon(talentTree)!=Weapon::Count && talentNode>=8 && talentNode<12 && arsenal.get(genesis::treeWeapon(talentTree)).element==Affinity::Original;
+                bool needsElement=forge.enabled && genesis::treeWeapon(talentTree)!=Weapon::Count && talentNode==8 && arsenal.get(genesis::treeWeapon(talentTree)).element==Affinity::Original;
                 const bool incompatible=talentTree==5 && !regen.supportsTalent(talentNode);
                 const char* status=seeker?(owned?"Exploration bonus active":"Exploration bonus"):
                     talentTree>=12 && talentTree<=14?(owned?"Always active":"General talent"):
@@ -140,12 +142,12 @@
                 if(!fighting && !feedback.empty() && feedback!=talents.hint(talentTree,talentNode))label(555,573,feedback,dim);
             }
             label(59,612,treeSelector.top?"Left / Right   Change tree     Down   Enter":branchFocus?"Left / Right   Change branch     Down   Enter":fighting?"D-pad   Inspect talents":"D-pad   Move     A   Choose or refund",white);
-            label(555,612,"LB / RB   Screens     B   Close",white);
+            label(555,612,"LB   Map      RB   Inventory      B   Close",white);
             if(!tabShot){screenshot();tabShot=true;}
         } else if(!open){
             if((forge.enabled || talents.enabled) && (at_twillen() || app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory)){
                 rect(781,87,222,31,{.012f,.06f,.11f,.88f});
-                label(795,91,at_twillen()?"LS   /   F7      FORGE":"RB    /    LS     AFFINITIES",gold);
+                label(795,91,at_twillen()?"LS   /   F7      FORGE":"RB    ABILITY WHEEL",gold);
             }
             if(!at_twillen()){
             rect(781,50,222,31,{.012f,.06f,.11f,.88f});
@@ -156,9 +158,7 @@
             auto* p=regen_player();
             moonwell(width,height,scale,true);
             label(58,21,"G E N E S I S     /     PRACTICE",cyan);
-            label(400,21,(forge.enabled || talents.enabled)?
-                (talents.enabled?"MAP       TALENTS       INVENTORY       AFFINITIES":"MAP       SHARDS       INVENTORY       AFFINITIES"):
-                (talents.enabled?"MAP           TALENTS           INVENTORY":"MAP           SHARDS           INVENTORY"),dim);
+            label(400,21,forge.enabled || talents.enabled?"LB    Affinities           Map    RB":"LB    Ability Wheel           Map    RB",dim);
             label(844,21,"DEBUGGER",white);
             rect(837,49,94,2,cyan);
             rect(58,57,913,1,{.26f,.58f,.71f,.55f});

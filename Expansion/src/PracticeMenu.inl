@@ -91,7 +91,7 @@
         else if(adjust && (keys&(Left|Right)))menu_sound(keys&Left?Cue::Decrease:Cue::Increase);
         else if(keys&(Up|Down|Left|Right|Prev|Next))menu_sound(Cue::Navigate);
     }
-    app::MenuTabManager* tabs=nullptr;
+    using genesis::BookTab;
     int enteredFrom=0;
     void enter_debug(int from){
         debugSkull=-1;
@@ -105,23 +105,47 @@
         wheelPage=false;lightGrant.editing=false;clear_shop();talentPage=false;open=false;pending=0;
         suppressUntil=U::Time::get_unscaledTime()+.16f;
     }
+    // The randomizer can step between native screens without calling OpenNextTab.
+    // Capture only the two edges where Genesis inserts pages, once per press.
+    bool bumperHeld=false;
+    void return_to_book(ScreenId page){
+        leave_debug();
+        auto* menu=app::classes::Game::UI::get_Menu();
+        if(menu && menu->fields.CurrentScreen!=page)app::classes::MenuScreenManager::ChangeScreen(menu,page);
+    }
+    void cycle_page(BookTab page,bool right){
+        auto next=genesis::adjacentTab(page,right,forge.enabled || talents.enabled);
+        if(page==BookTab::Inventory || page==BookTab::Map)enteredFrom=right?1:-1;
+        wheelPage=false;
+        if(page==BookTab::Affinities)clear_shop();
+        lightGrant.editing=false;
+        switch(next){
+            case BookTab::Wheel:enter_wheel(enteredFrom);break;
+            case BookTab::Affinities:enter_affinities(enteredFrom);break;
+            case BookTab::Debug:enter_debug(enteredFrom);break;
+            case BookTab::Inventory:return_to_book(ScreenId::Inventory);break;
+            case BookTab::Map:return_to_book(ScreenId::WorldMap);break;
+            default:break;
+        }
+    }
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenNextTab, app::MenuTabManager* self){
+        if(open && !talentPage)return;
         if(book() && app::classes::Game::UI::get_Menu()->fields.CurrentScreen==ScreenId::Inventory){
-            tabs=self;
             menu_sound(Cue::Navigate);
-            enter_wheel(1);
+            cycle_page(BookTab::Inventory,true);
             return;
         }
         next::MenuTabManager::OpenNextTab(self);
     }
     IL2CPP_INTERCEPT(void, MenuTabManager, OpenPreviousTab, app::MenuTabManager* self){
+        if(open && !talentPage)return;
         if(book() && self->fields.Tabs){
             auto i=app::classes::MenuTabManager::GetPreviousPageIndex(self);
             auto& list=self->fields.Tabs->fields;
             if(i>=0 && i<list._size && list._items && list._items->vector[i] &&
                 list._items->vector[i]->fields.Screen==ScreenId::Inventory){
                 menu_sound(Cue::Navigate);
-                tabs=self; enter_debug(-1);return;
+                cycle_page(BookTab::Map,false);return;
             }
         }
         next::MenuTabManager::OpenPreviousTab(self);
@@ -165,9 +189,18 @@
         }
         float now=U::Time::get_unscaledTime();
         if(open && !book()) leave_debug();
+        auto& f=self->fields;
+        auto held=[](auto* b){return b && next::SmartInput::CompoundButtonInput::GetValue(b);};
+        const bool leftPage=held(f.MenuPageLeft)||U::Input::GetKey(Key::Q)||U::Input::GetKey(Key::JoystickButton4);
+        const bool rightPage=held(f.MenuPageRight)||U::Input::GetKey(Key::E)||U::Input::GetKey(Key::JoystickButton5);
+        const bool fresh=!bumperHeld && leftPage!=rightPage;
+        bumperHeld=leftPage || rightPage;
+        if(fresh && !open && !campaignOpen && now>=suppressUntil && book() && !at_twillen()){
+            auto screen=app::classes::Game::UI::get_Menu()->fields.CurrentScreen;
+            if(rightPage && screen==ScreenId::Inventory){menu_sound(Cue::Navigate);cycle_page(BookTab::Inventory,true);}
+            else if(leftPage && screen==ScreenId::WorldMap){menu_sound(Cue::Navigate);cycle_page(BookTab::Map,false);}
+        }
         if(open || campaignOpen){
-            auto& f=self->fields;
-            auto held=[](auto* b){return b && next::SmartInput::CompoundButtonInput::GetValue(b);};
             auto axis=[](auto* b){return b?next::SmartInput::CompoundAxisInput::GetValue(b):0.f;};
             float x=axis(f.HorizontalAnalogLeft)+axis(f.HorizontalDigiPad);
             float y=axis(f.VerticalAnalogLeft)+axis(f.VerticalDigiPad);
@@ -179,8 +212,8 @@
             if(wheelPage && (U::Input::GetKey(Key::JoystickButton2)||U::Input::GetKey(Key::X)))keys|=MoveSlot;
             if(held(f.MenuSelect)||U::Input::GetKey(Key::Return)) keys|=Accept;
             if(held(f.MenuBack)||held(f.MenuClose)||U::Input::GetKey(Key::Escape)) keys|=Back;
-            if(held(f.MenuPageLeft)||U::Input::GetKey(Key::Q)) keys|=Prev;
-            if(held(f.MenuPageRight)||U::Input::GetKey(Key::E)) keys|=Next;
+            if(leftPage)keys|=Prev;
+            if(rightPage)keys|=Next;
             // Keep letter bindings (especially Q and E) out of keyboard text entry.
             if(campaignOpen && seedEditor.open){
                 keys=0;
@@ -355,21 +388,23 @@
             if(branchFocus){
                 if(keys&(Left|Right)){
                     talentTree=treeSelector.move(talentTree,(keys&Left)?-1:1);
-                    talentNode=0;
+                    talentNode=genesis::firstNode(talentTree);
                 }
                 if(keys&Up)treeSelector.top=true;
                 if(keys&(Accept|Down)){
                     branchFocus=treeSelector.top && talentTree!=7;
-                    treeSelector.top=false;talentNode=0;feedback.clear();
+                    treeSelector.top=false;talentNode=genesis::firstNode(talentTree);feedback.clear();
                 }
                 return;
             }
             if(keys&(Up|Down|Left|Right))feedback.clear();
-            int y=talentNode/4,x=talentNode%4;
+            int first=genesis::firstNode(talentTree)/4;
+            int y=talentNode/4-first,x=talentNode%4;
             if((keys&Up) && y==0){branchFocus=true;treeSelector.top=talentTree==7;feedback.clear();return;}
-            const int rows=talentTree==7?2:4;
+            const int rows=talentTree==7?2:4-first;
             if(keys&Up)y=(y+rows-1)%rows;
             if(keys&Down)y=(y+1)%rows;
+            y+=first;
             int cols=y==3?3:4;
             if(keys&Left)x=(x+cols-1)%cols;
             if(keys&Right)x=(x+1)%cols;
@@ -425,23 +460,8 @@
             else if((k&Accept) && add_debug_light(lightGrant))lightGrant.editing=false;
             return;
         }
-        if(!toggle && (k&Prev) && enteredFrom){
-            if(!forge.enabled && !talents.enabled){enter_wheel(enteredFrom);return;}
-            lightGrant.editing=false;
-            enter_affinities(enteredFrom);return;
-        }
-        if(toggle || (k&(Back|Prev|Next))){
-            leave_debug();
-            if(!toggle && !(k&Back) && (k&Next) && enteredFrom>0 && (!tabs || !il2cpp::unity::is_valid(tabs))){
-                app::classes::MenuScreenManager::ChangeScreen(app::classes::Game::UI::get_Menu(),ScreenId::WorldMap);
-                return;
-            }
-            if(!toggle && !(k&Back) && enteredFrom && tabs && il2cpp::unity::is_valid(tabs)){
-                if((k&Next) && enteredFrom>0) next::MenuTabManager::OpenNextTab(tabs);
-                if((k&Prev) && enteredFrom<0) next::MenuTabManager::OpenPreviousTab(tabs);
-            }
-            return;
-        }
+        if(toggle || (k&Back)){leave_debug();return;}
+        if(k&(Prev|Next)){cycle_page(BookTab::Debug,bool(k&Next));return;}
         if(k&Up) cursor=(cursor+Rows-1)%Rows;
         else if(k&Down) cursor=(cursor+1)%Rows;
         else if(cursor==GrantLight){

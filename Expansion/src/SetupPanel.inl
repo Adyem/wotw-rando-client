@@ -14,15 +14,39 @@
         static constexpr const char* labels[]={"Start and logic","Goals","Launch Fragments","Items and upgrades","Travel and shortcuts","Templates"};
         static constexpr int launch=genesis::templates::fragments;
         static constexpr int worldBase=100,trickBase=200;
+        // Old templates can express the same goal as a header or a generator
+        // goal. Read both, then write just the selected goal when it changes.
+        static void mergeGoal(genesis::Campaign& c,int id){
+            if(id>=103 && id<=105){
+                constexpr int aliases[]={48,43,30};
+                bool* goals[]={&c.wisps,&c.trees,&c.quests};
+                auto& header=c.header[aliases[id-103]];
+                *goals[id-103]|=header;header=false;
+            }else if((id==106 || id==107) && c.header[34]){
+                for(size_t i=0;i<std::size(genesis::parameters);++i){
+                    auto& p=genesis::parameters[i];
+                    if(p.header!=34)continue;
+                    if(std::string_view(p.key)=="relic_count")c.relics=c.values[i];
+                    else c.relicChance=c.values[i];
+                }
+                if(c.relics)c.relicChance=0;
+                c.header[34]=false;
+            }
+        }
+        static genesis::Campaign displayGoals(genesis::Campaign c){
+            for(int id:{103,104,105,106})mergeGoal(c,id);
+            return c;
+        }
         static const std::vector<int>& rows(int id){
             static const auto groups=[]{
                 std::array<std::vector<int>,5> g;
                 g[0]={100,101,0,39,108};
                 for(int i=0;i<int(std::size(genesis::tricks));i++)g[0].push_back(trickBase+i);
-                g[1]={103,104,105,106,107,34,48,43,30,17,21,3,16};
+                g[1]={103,104,105,106,107,17,21,3,16};
                 g[2]={launch};
                 g[4]={102,40,41,18,29,1,2,10,19,20,22,23,24,25,26,27,38};
                 for(int i=0;i<int(std::size(genesis::headers));i++){
+                    if(i==34 || i==48 || i==43 || i==30)continue;
                     bool found=false;
                     for(auto& list:g)if(std::find(list.begin(),list.end(),i)!=list.end())found=true;
                     if(!found)g[3].push_back(i);
@@ -45,7 +69,10 @@
             }
             int enabled=0;
             for(auto i:rows(id))if(i<worldBase && c.header[i])enabled++;
-            if(id==1)enabled+=c.wisps+c.trees+c.quests+bool(c.relics || c.relicChance);
+            if(id==1){
+                auto goals=displayGoals(c);
+                enabled+=goals.wisps+goals.trees+goals.quests+bool(goals.relics || goals.relicChance);
+            }
             if(id==4)enabled+=c.doors;
             return std::format("{} enabled",enabled);
         }
@@ -215,6 +242,7 @@
                 if(!fields(id).empty())openFeature(id);
                 else c.header[id]=!c.header[id];
             }else{
+                mergeGoal(c,id);
                 auto page=c.page,option=c.option;
                 c.page=id>=trickBase?2:1;c.option=id%100;
                 c.configure(direction);c.page=page;c.option=option;

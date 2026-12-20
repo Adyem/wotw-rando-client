@@ -140,8 +140,8 @@
             static int step=0;
             if(now-start<.45f*step+.55f)return;
             static bool generate=std::filesystem::exists(modloader::base_path()/"generate.flag");
-            constexpr unsigned actions[]={Right,Down,Accept,0,0,Down,Down,Down,Accept,Up,Right,Down,Accept,Down,Down,Accept,Right,0,Next,0,Next,Down,Accept,0,Next,0,Next,0,0,Next,Down,Accept,Right,Down,0,Accept,0,Prev,Prev,Down,Down,Accept,0,Down,Down,Down,Down,Accept,0,Down,Accept,0,Accept,0,Back,Back};
-            constexpr unsigned launch[]={Down,Accept,Down,Down,Down,Accept,Right,Left,Accept,Down,Down,Accept,Prev,Left,0,Prev,Accept,0,Back,Down,Down,Down,Down,Down,Down,Down,Down,Down,Accept};
+            constexpr unsigned launch[]={Down,Accept,Down,Down,Down,Accept,Right,Left,Accept,Down,Accept,Prev,Prev,Left,0,Prev,Accept,0,Back,Down,Down,Down,Down,Accept};
+            constexpr int startStep=int(std::size(launch))-1;
             if(standardCheck){
                 constexpr unsigned standard[]={Right,Down,Down,Down,Accept,Down,Down,Accept,Down,Down,Accept};
                 if(genesis::unified() && step==2 && c.shuffle){k=Accept;start+=.45f;}
@@ -174,23 +174,24 @@
                 // In the combined client, try Start with conflicting settings
                 // and undo both changes through the normal menu input path.
                 static const auto editQuests=[]{
-                    std::vector<unsigned> buttons{Up,Up,Up,Up,Up,Up,Up,Up,Up,Accept,Up,Up,Up,Up,Accept,Next,Next};
-                    const auto header=std::find(std::begin(genesis::headers),std::end(genesis::headers),std::string_view("no_quests"));
-                    buttons.insert(buttons.end(),header-std::begin(genesis::headers),Down);
-                    buttons.insert(buttons.end(),{Accept,Back,Down,Down,Down,Down,Down,Down,Down,Down,Down});
+                    std::vector<unsigned> buttons{Up,Up,Up,Up,Accept,Down,Accept,Down,Down,Accept,Back,Down,Down,Down,Accept};
+                    const auto& list=SetupPanel::rows(4);
+                    buttons.insert(buttons.end(),std::find(list.begin(),list.end(),22)-list.begin(),Down);
+                    buttons.insert(buttons.end(),{Accept,Back,Back,Down,Down,Down,Down});
                     return buttons;
                 }();
                 static size_t conflictStep=0;
                 static size_t goalStep=0;
                 static const auto utilityKeys=[]{
-                    std::vector<unsigned> buttons{Up,Up,Up,Up,Up,Up,Up,Up,Up,Accept,Next,Next};
-                    buttons.insert(buttons.end(),std::size(genesis::headers)-genesis::utilityHeader,Up);
-                    buttons.insert(buttons.end(),{Accept,0,Back,Down,Down,Down,Down,Down,Down,Down,Down,Down});
+                    std::vector<unsigned> buttons{Up,Up,Up,Up,Accept,Down,Down,Down,Accept};
+                    const auto& list=SetupPanel::rows(3);
+                    buttons.insert(buttons.end(),std::find(list.begin(),list.end(),genesis::utilityHeader)-list.begin(),Down);
+                    buttons.insert(buttons.end(),{Accept,0,Back,Back,Down,Down,Down,Down});
                     return buttons;
                 }();
-                constexpr unsigned setGoals[]={Up,Up,Up,Up,Up,Up,Up,Up,Up,Accept,Down,Down,Down,Accept,Down,Accept,Down,Accept,Down,Down,Left,Left,0,Back,Down,Down,Down,Down,Down,Down,Down,Down,Down};
+                constexpr unsigned setGoals[]={Up,Up,Up,Up,Accept,Down,Accept,Accept,Down,Accept,Down,Accept,Down,Down,Left,Left,0,Back,Back,Down,Down,Down,Down};
                 const auto n=editQuests.size();
-                if(genesis::unified() && step==28 && conflictStep<2*n+3){
+                if(genesis::unified() && step==startStep && conflictStep<2*n+3){
                     const auto action=conflictStep++;
                     if(action==n){
                         if(c.page || c.row!=9 || !c.quests || !*c.setupWarning()){
@@ -214,28 +215,28 @@
                         k=0;
                     }else k=editQuests[action<n?action:action-n-2];
                     start+=action==n+1?1.2f:.14f;
-                }else if(review::utilityCheck && step==28 && goalStep<utilityKeys.size()){
+                }else if(review::utilityCheck && step==startStep && goalStep<utilityKeys.size()){
                     k=utilityKeys[goalStep++];
                     if(!k){
-                        if(c.page!=3 || c.option!=genesis::utilityHeader || !genesis::talentShop(c) || *c.setupWarning()){
+                        if(setupPanel.group!=3 || setupPanel.mode!=SetupPanel::Group || !genesis::talentShop(c) || *c.setupWarning()){
                             review::finish("utility selection failed");return;
                         }
                         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"UtilityHeader.png").wstring()));
                     }
                     start+=k?.18f:1.f;
-                }else if(review::goalCheck && step==28 && goalStep<std::size(setGoals)){
+                }else if(review::goalCheck && step==startStep && goalStep<std::size(setGoals)){
                     k=setGoals[goalStep++];
                     if(!k){
-                        if(c.page!=1 || !c.wisps || !c.trees || !c.quests || c.relicChance!=99){
+                        if(setupPanel.group!=1 || !c.wisps || !c.trees || !c.quests || c.relicChance!=99){
                             review::finish("goal selection failed");return;
                         }
                         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Goals.png").wstring()));
                     }
                     start+=k?.18f:1.f;
                 }else{
-                if(step==26 && review::secondSeed){c.mapValues[0]=0;c.playValues[0]=65;}
+                if(step==startStep && review::secondSeed){c.mapValues[0]=0;c.playValues[0]=65;}
                 if(step==14 || step==17)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(step==14?"Controls.png":"Map.png")).wstring()));
-                if(step==26)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Campaign.png").wstring()));
+                if(step==startStep)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"Campaign.png").wstring()));
                 if(step>=int(std::size(launch))){review::finish("generation failed");return;}
                 // The preloaded client already has Randomizer selected.
                 if(step==1 && sharedWorld() && !c.shuffle){review::finish("randomizer default missing");return;}
@@ -243,49 +244,32 @@
                 ++step;
                 }
             }else{
-            if(step==3 || step==17 || step==19 || step==23 || step==25 || step==28 || step==34 || step==36 || step==42 || step==48 || step==53){
-                auto path=modloader::base_path()/(step==34?std::string("SpawnPicker.png"):step==36?std::string("SpawnSelected.png"):step==42?std::string("PresetApplied.png"):step==48?std::string("SpawnSupport.png"):step==53?std::string("PresetUndo.png"):step==3?std::string("Campaign.png"):std::format("Randomizer-{}.png",c.page));
-                U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new(path.wstring()));
-            }
-            static int featureKey=0;
-            constexpr unsigned editStomp[]={Accept,Down,Accept,Back};
-            static int extra=0;
-            constexpr unsigned clientPages[]={Next,Accept,0,Next,Left,0};
-            static size_t groupsKey=0;
-            constexpr unsigned grouped[]={Down,Down,Down,Down,Down,Accept,Accept,Down,Right,Right,Down,Right,0,Back,
-                Down,Down,Down,Accept,Down,Down,Right,0,Back,Accept,Accept,Down,Accept,0,
-                Up,Up,Up,Up,Up,Up,Up,Up};
-            if(step==55 && groupsKey<std::size(grouped)){
-                k=grouped[groupsKey++];
-                if(!k){
-                    bool preview=groupsKey==22;
-                    if(preview?setupPanel.mode!=SetupPanel::Preview:SetupPanel::summary(c,2)!="4 needed / 7 placed"){
-                        review::finish("grouped settings or template undo failed");return;
-                    }
-                    auto shot=preview?"TemplatePreview.png":groupsKey==13?"LaunchFragments.png":"TemplateUndo.png";
-                    U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/shot).wstring()));
+                // Exercise the same grouped navigation as the player, including Back from a feature.
+                struct Input {unsigned key;const char* shot=nullptr;};
+                static const Input actions[]={
+                    {Right},{Down},{Accept},{Down,"Campaign.png"},{Down},{Down},
+                    {Accept},{Up},{Right},{Down},{Accept},
+                    {Next},{Accept},{Down},{Accept},{Right},{Accept},{0,"SeedEditor.png"},{Next},{0,"SeedApplied.png"},
+                    {Down},{Accept},{0,"Randomizer-5.png"},
+                    {Next},{Accept},{0,"Map.png"},{Next},{Left},{0,"Controls.png"},
+                    {Next},{Down},{Down},{Accept},{0,"PresetApplied.png"},
+                    {Down},{Down},{Down},{Down},{Accept},{0,"SpawnSupport.png"},
+                    {Down},{Accept},{Accept},{0,"PresetUndo.png"},
+                    {Next},{Accept},{Right},{Down},{Accept},{0,"SpawnPicker.png"},
+                    {Right},{Down},{Accept},{0,"SpawnSelected.png"},{Back},
+                    {Down},{Down},{Accept},{Accept},{Down},{Right},{Right},{Down},{Right},{0,"LaunchFragments.png"},{Back},
+                    {Down},{Down},{Accept},{Down},{Down},{Down},{Down},{Accept},{Down},{Accept},{Back},{Back},{Back},
+                    {Down},{Down},{Down},{Accept},{Down},{Down},{Right},{0,"TemplatePreview.png"},
+                    {Back},{Accept},{Accept},{Down},{Accept},{0,"TemplateUndo.png"},{Up},{Up},{Up},{Back}
+                };
+                if(step>=int(std::size(actions))){review::finish("setup navigation failed");return;}
+                auto action=actions[step];
+                if(action.shot)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/action.shot).wstring()));
+                if(step==int(std::size(actions))-1 && (c.textSeed!="0AB" || SetupPanel::summary(c,2)!="4 needed / 7 placed")){
+                    review::finish("seed or grouped template undo failed");return;
                 }
-                start+=k?.22f:.9f;
-            }else if(step==23 && featureKey<int(std::size(editStomp))){
-                k=editStomp[featureKey++];start+=.25f;
-            }else if((step==29 && extra<6) || (step==37 && extra<8)){
-                if(extra==2 || extra==5)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(extra==2?"Map.png":"Controls.png")).wstring()));
-                if(step==29 && extra<6){
-                    k=clientPages[extra++];start+=.45f;
-                }else{
-                    k=Prev;extra++;start+=.45f;
-                }
-            }else{
-            static int typing=0;
-            constexpr unsigned enterText[]={Next,Accept,Down,Accept,Right,Accept,0,Next,0,Next,Accept,Back};
-            if(step==13 && typing<int(std::size(enterText))){
-                if(typing==6 || typing==8)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(typing==6?"SeedEditor.png":"SeedApplied.png")).wstring()));
-                k=enterText[typing++];
-                start+=.45f;
-            }else if(step==13 && c.textSeed!="0AB"){review::finish("text seed failed");return;}
-            else if(step==2 && c.shuffle){++step;k=0;}
-            else k=step<int(std::size(actions))?actions[step++]:unsigned(Back);
-            }
+                k=step==2 && c.shuffle?0u:action.key;
+                ++step;
             }
         }
         if((k&Accept) && c.row==9 && !c.page && c.shuffle && *c.setupWarning())menu_sound(Cue::Invalid);
@@ -319,10 +303,6 @@
             if(k&Back){c.page=0;return;}
             if(k&(Prev|Next)){c.turnPage(k&Next?1:-1);}
             if(k&(Up|Down))c.option=(c.option+((k&Down)?1:c.count()-1))%c.count();
-            if(c.page==1 && c.option==1 && (k&Accept)){browser.open();return;}
-            if(c.page==3 && (k&(Accept|Left|Right)) && !SetupPanel::fields(c.option).empty()){
-                setupPanel.group=-1;setupPanel.openFeature(c.option);return;
-            }
             if(c.page==5){if(k&Accept)setupPanel.open(c.option);return;}
             if(c.page==4){if(k&Accept)browser.preset();return;}
             if(k&(Accept|Left|Right))c.configure((k&Left)?-1:1);
@@ -339,6 +319,9 @@
                 seedEditor={};
             }
             return;
+        }
+        if(c.row==4 && !c.editing && (k&Prev)){
+            c.textSeed.clear();c.seed=roll_seed();campaignHint.clear();return;
         }
         if(c.row==4 && !c.editing && ((k&Next) || (!c.textSeed.empty() && (k&Accept)))){
             seedEditor.begin(c.seedValue());return;
@@ -371,10 +354,9 @@
         if(k&(Accept|Left|Right)){
             if(c.row<4 || c.row==8)c.adjust(k&Left?-1:1);
             else if(c.row==4){if(c.textSeed.empty())c.beginDigits();else seedEditor.begin(c.textSeed);}
-            else if(c.row==5){c.textSeed.clear();c.seed=roll_seed();}
-            else if(c.row==6){c.page=1;c.option=0;}
+            else if(c.row==6){c.page=5;c.option=0;}
             else if(c.row==7)c.skullCursor=0;
-            else if(c.row>=10)setupPanel.open(c.row-10);
+            else if(c.row==15)setupPanel.open(5);
             else if(k&Accept){
                 auto* slot=SaveSlotsUI::get_CurrentSaveSlot(setupUI);
                 if(!slot || slot->fields.SaveSlotIndex!=campaignSlot || SaveSlotUI::get_HasSave(slot))return;

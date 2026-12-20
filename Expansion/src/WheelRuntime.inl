@@ -281,13 +281,8 @@
             return;
         }
         if(k&(Prev|Next)){
-            menu_sound(Cue::Navigate);wheelPage=false;
-            if(k&Next){
-                if(forge.enabled || talents.enabled)enter_affinities(enteredFrom);else enter_debug(enteredFrom);
-            }else{
-                leave_debug();
-                if(enteredFrom<0 && tabs && il2cpp::unity::is_valid(tabs))next::MenuTabManager::OpenPreviousTab(tabs);
-            }
+            menu_sound(Cue::Navigate);
+            cycle_page(BookTab::Wheel,bool(k&Next));
             return;
         }
         if(k&(Up|Down|Left|Right)){

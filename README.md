@@ -2,7 +2,7 @@
 
 Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori and the Will of the Wisps*. This fork builds on the Ori Randomizer client and modloader. Start a standard adventure or generate a randomized world, then choose which expansion systems to enable for that save.
 
-**Genesis 0.1.5** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
+**Genesis 0.1.6** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
 
 > **Development build.** You need your own Steam installation of Ori. Keep backups of your saves. Use the local build and launch scripts below.
 
@@ -40,7 +40,7 @@ Start Steam, close any running copy of Ori, then choose a launcher.
 
 | Launcher | Purpose |
 | --- | --- |
-| [Launch.cmd](Expansion/Launch.cmd) | Start Genesis through Ori’s Steam entry after [one-time setup](Expansion/README.md#steam-launch-options). Play in Steam still opens the original game. |
+| [Launch.cmd](Launch.cmd) | Start Genesis through Ori’s Steam entry after [one-time setup](Expansion/README.md#steam-launch-options). Play in Steam still opens the original game. |
 | [Standard.cmd](Expansion/Standard.cmd) | Play standard campaigns with the expansion. Only the first build command is needed. |
 | [Practice.cmd](Expansion/Practice.cmd) | Start practice using the same persistent save folders as Launch. |
 | [WorldPreview.cmd](Expansion/WorldPreview.cmd) | Try the combined client using a fresh copy of the practice saves. |
@@ -63,7 +63,13 @@ The [launcher](Expansion/Play.ps1) checks the executable, Unity libraries and me
 
 The combined client can switch between standard and randomized saves through the title screen without restarting Ori. Each randomized slot keeps its seed, reward placements and settings.
 
-At the bottom of New World, open **Start and logic**, **Goals**, **Launch Fragments**, **Items and upgrades**, **Travel and shortcuts** or **Templates**. Changes take effect immediately. B returns to the list and keeps your changes. In Templates, use Right to preview, A to load and **Undo last template** to restore your previous settings. Templates leave the seed and progress alone.
+On **New World**, highlight a setting for help. On **Seed**, use LB or Q to roll a new seed, RB or E to enter text, or A to edit the current seed.
+
+Open **Randomizer settings** for **Start and logic**, **Goals**, **Launch Fragments**, **Items and upgrades** and **Travel and shortcuts**. Use LB and RB to reach **Map**, **Controls** and **Presets**. Changes take effect immediately. B returns to the list and keeps your changes.
+
+New randomized worlds and the four built-in templates start on **In Logic**, show Spirit Wells there and skip the separate **Warps** filter. A start at a Spirit Well grants that destination. Other teleporter pickups remain shuffled when enabled. Personal templates keep their saved map choices.
+
+Open **Templates** from New World. Use Right to preview, A to load and **Undo last template** to restore your previous settings. Templates leave the seed and progress alone.
 
 ### Talents and progression
 
@@ -76,7 +82,7 @@ With talents enabled, the Talents page replaces the Shards screen. Each of the 2
 | Movement | General, Double Jump, Dash, Bash, Grapple, Launch |
 | Seeker | Secret, Magnet, Prospector, Treasure Chain, Archivist, Keen Eye, Merchant’s Memory, Echoes |
 
-The 16 combat branches offer **240 single-rank talents**. Offense, Utility and Movement share 27 points. Spend up to five points per branch, including one capstone. Pick at least one talent in each preceding tier. Weapon, Regenerate and Launch bonuses require the corresponding skill on the hotbar. Seeker earns one point per three unique Gorlek Ore finds, up to four. Combat points cannot be spent on Seeker.
+The 16 combat branches offer **212 single-rank talents**. Each of the seven weapon branches has 11 choices across three tiers. When loading an older save, Genesis returns points from the four retired starter talents to the shared pool for free. Existing weapon-specific choices stay learned. Offense, Utility and Movement share 27 points. Spend up to five points per branch, including one capstone. Pick at least one talent in each preceding tier. Weapon, Regenerate and Launch bonuses require the corresponding skill on the hotbar. Seeker earns one point per three unique Gorlek Ore finds, up to four. Combat points cannot be spent on Seeker.
 
 **Refunding one talent costs 50 Spirit Light**, including Seeker talents. Spending a point is free. Remove dependent talents first.
 
@@ -133,7 +139,7 @@ The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch.
 
 **Light rewards timing.** Give a seal three seconds to mature. An early weapon hit restarts the timer. The weapon that breaks the ready seal determines the bonus after native damage adjustments. Spirit Smash deals 2.5× damage and creates a burst. Other weapons deal 4×. You can apply a seal with one weapon and break it with another.
 
-**Regenerate** has six modes. Base restores energy, Fire heals over time, Radiant charges a heal, Frost grants a temporary barrier, Lightning rewards attacking and Wind shortens the cast. The modes come with the ability. You can cast at full health, and a fresh press near the end of the animation can queue the next cast.
+**Regenerate** has six modes. Base restores energy, Fire heals over time, Radiant charges a heal, Frost grants a temporary barrier, Lightning rewards attacking and Wind shortens the cast. The modes come with the ability. Stay on the ground until the cast completes. Jumping during the charge cancels it. Completed auras continue in the air. Base, Wind, Fire and Frost restore 1 energy over 5 seconds. You can cast at full health, and a fresh press near the end of the animation can queue the next cast.
 
 ### Skulls
 
@@ -145,7 +151,7 @@ Combine **Titan**, **Wrath**, **Colossus**, **Fury**, **Famine**, **Hollow**, **
 
 | Where | Input | Action |
 | --- | --- | --- |
-| Pause menu | LB / RB | Move from Inventory to Ability Wheel, then Affinities when enabled. |
+| Pause menu | LB / RB | Cycle both ways through Map, Talents (or Shards), Inventory, Ability Wheel, Affinities when enabled, and Debugger. |
 | Ability Wheel | D-pad, A | Choose a slot, browse abilities and press A again to equip. B goes back. |
 | Ability Wheel | X, D-pad, A | Move the selected ability by swapping two slots. |
 | Talents | D-pad Up | Move from the first row to the branch selector. Press Up again to choose a tree. |
@@ -185,7 +191,7 @@ The second command watches for edits and repeats the checks. Stop it with Ctrl+C
 
 ## Patch notes
 
-[Latest patch · 0.1.5](patch-notes/0.1.5.md) · [All patch notes](PATCH_NOTES.md)
+[Latest patch · 0.1.6](patch-notes/0.1.6.md) · [All patch notes](PATCH_NOTES.md)
 
 ## Upstream project
 

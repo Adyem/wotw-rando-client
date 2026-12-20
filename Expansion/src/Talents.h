@@ -4,6 +4,7 @@
 #include <array>
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <set>
 #include <string>
 #include <cstdint>
@@ -14,9 +15,42 @@ inline constexpr const char* treeNames[]={"Spirit Edge","Spike","Sentry","Spirit
 // the description so the controller UI and combat use the same thresholds.
 struct Contact {float gap=100,range=0; bool air=false,charged=false,marked=false,elemental=false,baseOnly=false;};
 struct Response {float power=1,force=1,stun=0,life=0,energy=0;};
-inline constexpr Talent comfort[]={
-    {"Steady Hand","Each hit adds 0.06s of stun."},{"Firm Grip","Hits with this weapon add 15% knockback."},
-    {"Energy Harvest","Recover 0.04 energy per hit."},{"Life Harvest","Restore 0.2 life per hit."}
+inline constexpr bool weaponBranch(int tree){return (tree>=0 && tree<5)||tree==15||tree==16;}
+inline constexpr int firstNode(int tree){return weaponBranch(tree)?4:0;}
+struct StrikeMemory{
+    std::uintptr_t target=0;
+    float range=0;
+    bool air=false,charged=false;
+};
+inline constexpr Talent techniques[][4]={
+    {{"First Cut","After 1s without hitting, deal 18% more damage."},
+     {"Riposte","Hit the same foe within 0.45s to add\n0.12s stun and halve knockback."},
+     {"Vault Cut","Go from ground to air within 1s of a hit.\nYour next airborne cut deals 30% more damage."},
+     {"Sweeping Arc","Cut a different foe within 0.6s to\nrestore 0.25 energy and 0.5 life."}},
+    {{"Javelin","Hits beyond 6m gain 30% knockback."},
+     {"Run Through","Hit a different enemy within 0.35s\nfor 35% more damage."},
+     {"Brace","A charged hit within 3m adds 0.35s stun\nand doubles knockback."},
+     {"Retreat","Hit the same foe from 2m farther away\nwithin 3s to recover 0.7 energy."}},
+    {{"Outer Ring","Shots beyond 5m add 0.1s of stun."},
+     {"Cover Fire","Shots within 2m of Ori push enemies\naway with triple knockback."},
+     {"Target Lock","Shots hitting the same foe within 0.7s\ngain 15% damage and lose half their push."},
+     {"Handoff","Switch targets within 0.7s to stun the\nnew target for an extra 0.25s."}},
+    {{"Anvil","Grounded strikes gain 25% knockback."},
+     {"Touchdown","Follow an airborne smash with a ground\nhit within 1.5s for 40% more damage."},
+     {"Crater","A charged ground hit adds 0.5s stun\nand removes knockback."},
+     {"Rebound","After a charged hit, land an uncharged\nhit within 2s to regain 0.5 energy."}},
+    {{"Still Aim","After 1.5s between shots that hit,\ngain 20% damage."},
+     {"Rangefinder","Hit the same foe within 2s from within\n1m of your last range for 20% more damage."},
+     {"Snap Draw","Follow a charged hit with a quick shot\nwithin 1s for 35% more damage."},
+     {"Scattershot","Hit a new foe within 0.5s to recover\n0.2 energy and add 0.15s stun."}},
+    {{"Outer Rim","Hits beyond 5m deal 15% more damage."},
+     {"Return Path","Hit the same foe within 1.3s for\n0.25s extra stun and zero knockback."},
+     {"Slingshot","Hit beyond 4m, then within 3m in 1.5s\nto gain 0.35 energy."},
+     {"Weave","Switch targets within 0.8s to gain\n25% damage and 0.25 life."}},
+    {{"Flare","Hits within 2m add 0.2s of stun."},
+     {"Chain Reaction","Directly hit a different foe within 0.4s\nfor 30% more damage and 0.2s extra stun."},
+     {"Firebreak","After 2s without a Blaze hit, hits within\n3m triple knockback and restore 1 life."},
+     {"Bellows","Hit the same foe within 0.5s at a greater\nrange for 25% more damage and 0.2 energy."}}
 };
 inline constexpr Talent identity[][4]={
     {{"Follow Through","Hit again within 0.55s to deal 15% more damage."},{"Rising Cut","Hits while Ori is airborne add 0.2s of stun."},{"Inside Guard","Hits within 2m restore 0.5 life."},{"Crosscut","Hits within 0.55s of the last hit\nrestore 0.12 energy."}},
@@ -24,10 +58,6 @@ inline constexpr Talent identity[][4]={
     {{"Crossfire","Sentry shots deal 20% more damage to\nenemies within 5m of Ori."},{"Suppress","Hits within 0.65s of the last hit\nadd 0.08s of stun."},{"Watchtower","Hits beyond 5m restore 0.08 energy."},{"Relay","Hits while Ori is airborne restore 0.25 life."}},
     {{"Fracture","Each hammer hit adds 0.2s of stun."},{"Aftershock","Wait at least 1s between hammer hits\nto deal 20% more damage."},{"Earthbound","Ground hits restore 0.5 life."},{"Launchpad","Air hits gain 60% knockback."}},
     {{"Quickshot","Hit again within 0.6s to restore 0.1 energy."},{"Draw Weight","Charged shots gain 25% damage."},{"Long Sight","Hits beyond 7m gain 15% damage."},{"Wingclip","Hits while Ori is airborne add 0.15s of stun."}}
-};
-inline constexpr Talent affinityNodes[]={
-    {"Lingering Element","Extends elemental effects while equipped."},{"Catalyst","Elemental hits restore 0.1 energy."},
-    {"Resonance","Elemental hits extend stun by 0.12s."},{"Overflow","At full energy, elemental hits restore 0.4 life."}
 };
 inline constexpr Talent patterns[][3]={
     {{"Open Guard","Hits add 0.2s of stun but deal 15% less damage."},{"Measured Cuts","Hits spaced 0.22 to 0.38s apart deal 45% more\ndamage. All other hits deal 10% less damage."},{"Sky Dance","Air hits restore 1 life.\nGround hits deal 15% less damage."}},
@@ -146,12 +176,6 @@ inline Talent node(int tree,int i,bool elements=true){
     if(!elements){
         if(tree==6 && i==7)return {"Tailwind","Gain 0.1 energy when launching sideways\nor downward."};
         if(i>=8 && i<12){
-            static constexpr Talent strikes[]={
-                {"Opening Strike","Your first hit with this weapon deals 12% more\ndamage. Wait 1s between hits to repeat."},
-                {"Close Current","Hits within 4m restore 0.1 energy."},
-                {"Distant Echo","Hits beyond 4m add 0.12s of stun."},
-                {"Overflow","At full energy, hits restore 0.4 life."}
-            };
             static constexpr Talent afterLaunch[]={
                 {"Wake","Your first hit within 2s of Launch\ndeals 12% more damage."},
                 {"Momentum","Your first hit within 2s of Launch\nadds 0.15s of stun."},
@@ -164,7 +188,7 @@ inline Talent node(int tree,int i,bool elements=true){
                 {"Surge","Your first hit adds 40% knockback."},
                 {"Current","Your first hit restores 0.2 energy."}
             };
-            if(tree<5 || tree>=15)return strikes[i-8];
+
             if(tree==6)return afterLaunch[i-8];
             if(tree>=8 && tree<=11)return afterMove[i-8];
         }
@@ -174,6 +198,11 @@ inline Talent node(int tree,int i,bool elements=true){
         if(tree==13 && i==10)return {"Reclaim","Hit again with the same weapon in under 1s\nto restore 0.1 energy."};
         if(tree==14 && i==8)return {"Updraft","Airborne hits add 0.16s of stun."};
         if(tree==14 && i==9)return {"Conduit","Grounded hits restore 0.1 energy."};
+    }
+    if(weaponBranch(tree)){
+        if(i<4)return {"Retired","Point returned to the shared pool."};
+        if(i==8 && elements)return {"Lingering Element","Strengthen this weapon's elemental effect."};
+        if(i>=8 && i<12)return techniques[tree<5?tree:tree-10][i-8];
     }
     if(tree==15 || tree==16){
         static constexpr Talent special[][7]={
@@ -188,16 +217,14 @@ inline Talent node(int tree,int i,bool elements=true){
              {"Core Heat","Deal 40% more direct damage within 3m of Ori\nand 20% less beyond 3m."},
              {"Cinders","Each direct hit restores 1 life\nbut deals 20% less damage."}}
         };
-        return i<4?comfort[i]:i<8?special[tree-15][i-4]:i<12?affinityNodes[i-8]:special[tree-15][i-8];
+        return special[tree-15][i<8?i-4:i-8];
     }
     if(tree>=12)return general[tree-12][i];
     if(tree>=8)return i<4?motionBase[i]:i<8?motionSkill[tree-8][i-4]:motionFinish[i-8];
     if(tree==7)return seeker[i];
     if(tree==6)return launch[i];
     if(tree==5)return recovery[i];
-    if(i<4)return comfort[i];
     if(i<8)return identity[tree][i-4];
-    if(i<12)return affinityNodes[i-8];
     return patterns[tree][i-12];
 }
 inline constexpr Talent lessons[]={
@@ -255,27 +282,28 @@ struct Talents {
         const bool energy=vertical>0?has(6,2):baseOnly && has(6,7);
         return {energy?.1f:0.f,has(6,3)?.3f:0.f,!baseOnly && activeTempo && has(6,7)?.6f:0.f};
     }
-    static bool valid_tree(unsigned v){
+    static bool valid_tree(unsigned v,int tree=-1){
         if(v>0x7fff || std::popcount(v)>limit || std::popcount(v>>12)>1)return false;
-        for(int i=1;i<4;i++) if((v>>(4*i)) && !(v&(15u<<(4*(i-1)))))return false;
+        if(weaponBranch(tree) && (v&15u))return false;
+        for(int i=weaponBranch(tree)?2:1;i<4;i++) if((v>>(4*i)) && !(v&(15u<<(4*(i-1)))))return false;
         return true;
     }
     bool valid()const{
         if(upgrades>255 || pickups.size()>mapPointCount || shrines.size()>shrinePointCount ||
            selected[7]>=(1u<<std::size(seeker)) || seekerFree()<0 || unspent()<0)return false;
-        for(int i=0;i<=trees;i++)if(i!=7 && !valid_tree(selected[i]))return false;
+        for(int i=0;i<=trees;i++)if(i!=7 && !valid_tree(selected[i],i))return false;
         return true;
     }
     enum class Choice { Buy, Refund, Disabled, Prerequisite, Dependent, Capstone, Full, Shared, Exploration };
     Choice choice(int tree,int i)const{
         using enum Choice;
-        if(!enabled || tree<0 || tree>trees || i<0 || i>=(tree==7?int(std::size(seeker)):choices))return Disabled;
+        if(!enabled || tree<0 || tree>trees || i<firstNode(tree) || i>=(tree==7?int(std::size(seeker)):choices))return Disabled;
         unsigned mask=selected[tree],bit=1u<<i;
-        if(mask&bit)return tree==7 || valid_tree(mask^bit)?Refund:Dependent;
+        if(mask&bit)return tree==7 || valid_tree(mask^bit,tree)?Refund:Dependent;
         if(tree==7)return seekerFree()>0?Buy:Exploration;
         if(i>=12 && (mask>>12))return Capstone;
         if(spent(tree)>=limit)return Full;
-        if(!valid_tree(mask|bit))return Prerequisite;
+        if(!valid_tree(mask|bit,tree))return Prerequisite;
         return unspent()>0?Buy:Shared;
     }
     const char* hint(int tree,int i)const{
@@ -431,12 +459,12 @@ struct Talents {
         if(m(12))r.power+=c.air?.25f:-.15f;
         if(m(13))r.power+=c.air?-.15f:.25f;
     }
-    Response weaponHit(int tree,Contact c,bool full,bool bound)const{
-        Response result=bound?contact(tree,c,full):Response{};
+    Response weaponHit(int tree,Contact c,bool full,bool bound,StrikeMemory prior={},std::uintptr_t target=0)const{
+        Response result=bound?contact(tree,c,full,prior,target):Response{};
         generalHit(result,c,full);
         return result;
     }
-    Response contact(int tree,Contact c,bool full)const{
+    Response contact(int tree,Contact c,bool full,StrikeMemory prior={},std::uintptr_t target=0)const{
         Response r;
         if(!enabled || tree<0 || (tree>=5 && tree!=15 && tree!=16))return r;
         auto on=[&](int i){return has(tree,i);};
@@ -447,19 +475,52 @@ struct Talents {
             if(tree==3)r.energy+=.12f;
             if(tree==4 && c.gap<=.6f)r.stun+=.08f;
         }
-        if(on(0))r.stun+=.06f;
-        if(on(1))r.force+=.15f;
-        if(on(2))r.energy+=.04f;
-        if(on(3))r.life+=.2f;
-        if(c.baseOnly){
-            if(on(8)&&c.gap>=1)r.power+=.12f;
-            if(on(9)&&c.range<=4)r.energy+=.1f;
-            if(on(10)&&c.range>4)r.stun+=.12f;
-            if(on(11)&&full)r.life+=.4f;
-        }else if(c.elemental){
-            if(on(9))r.energy+=.1f;
-            if(on(10))r.stun+=.12f;
-            if(on(11)&&full)r.life+=.4f;
+        const bool same=target && prior.target==target;
+        const bool swap=target && prior.target && !same;
+        const bool plain=c.baseOnly && on(8);
+        switch(tree){
+            case 0:
+                if(plain && c.gap>=1)r.power+=.18f;
+                if(on(9)&&same&&c.gap<=.45f){r.stun+=.12f;r.force*=.5f;}
+                if(on(10)&&prior.target&&!prior.air&&c.air&&c.gap<=1)r.power+=.3f;
+                if(on(11)&&swap&&c.gap<=.6f){r.energy+=.25f;r.life+=.5f;}
+                break;
+            case 1:
+                if(plain && c.range>6)r.force+=.3f;
+                if(on(9)&&swap&&c.gap<=.35f)r.power+=.35f;
+                if(on(10)&&c.charged&&c.range<=3){r.stun+=.35f;r.force*=2;}
+                if(on(11)&&same&&c.range>=prior.range+2&&c.gap<=3)r.energy+=.7f;
+                break;
+            case 2:
+                if(plain && c.range>5)r.stun+=.1f;
+                if(on(9)&&c.range<=2)r.force*=3;
+                if(on(10)&&same&&c.gap<=.7f){r.power+=.15f;r.force*=.5f;}
+                if(on(11)&&swap&&c.gap<=.7f)r.stun+=.25f;
+                break;
+            case 3:
+                if(plain && !c.air)r.force+=.25f;
+                if(on(9)&&prior.air&&!c.air&&c.gap<=1.5f)r.power+=.4f;
+                if(on(10)&&c.charged&&!c.air){r.stun+=.5f;r.force=0;}
+                if(on(11)&&prior.charged&&!c.charged&&c.gap<=2)r.energy+=.5f;
+                break;
+            case 4:
+                if(plain && c.gap>=1.5f)r.power+=.2f;
+                if(on(9)&&same&&c.gap<=2&&std::abs(c.range-prior.range)<=1)r.power+=.2f;
+                if(on(10)&&prior.charged&&!c.charged&&c.gap<=1)r.power+=.35f;
+                if(on(11)&&swap&&c.gap<=.5f){r.energy+=.2f;r.stun+=.15f;}
+                break;
+            case 15:
+                if(plain && c.range>5)r.power+=.15f;
+                if(on(9)&&same&&c.gap<=1.3f){r.stun+=.25f;r.force=0;}
+                if(on(10)&&prior.range>4&&c.range<=3&&c.gap<=1.5f)r.energy+=.35f;
+                if(on(11)&&swap&&c.gap<=.8f){r.power+=.25f;r.life+=.25f;}
+                break;
+            case 16:
+                if(plain && c.range<=2)r.stun+=.2f;
+                if(on(9)&&swap&&c.gap<=.4f){r.power+=.3f;r.stun+=.2f;}
+                if(on(10)&&c.gap>=2&&c.range<=3){r.force*=3;r.life+=1;}
+                if(on(11)&&same&&c.gap<=.5f&&c.range>prior.range){r.power+=.25f;r.energy+=.2f;}
+                break;
         }
         switch(tree){
             case 0:
