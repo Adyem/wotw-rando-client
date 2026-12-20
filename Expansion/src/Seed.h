@@ -1,5 +1,6 @@
 #pragma once
 #include "Campaign.h"
+#include "TalentPoints.h"
 #include "Arsenal.h"
 #include <nlohmann/json.hpp>
 #include <format>
@@ -10,11 +11,12 @@
 #include <stdexcept>
 namespace genesis {
 // Shard ids from loc_data.csv (Resource and Quest rows excluded), in map order.
-inline constexpr std::array<int,22> mapShards={18,27,13,44,8,39,14,9,47,4,33,23,35,32,25,34,46,36,43,41,28,38};
+inline constexpr std::array<int,mapPointCount> mapShards={18,27,13,44,8,39,14,9,47,4,33,23,35,32,25,34,46,36,43,41,28,38};
 // Custom integer states 30..99 are unused by the installed header set.
 // Version 1 worlds used booleans 100..146, which overlap several headers.
 inline constexpr int rewardBase=50;
-inline constexpr int pointCount=22, buildCount=5, weaponStart=pointCount+buildCount;
+// Keep existing seed IDs, including the five former slot rewards at indices 22–26.
+inline constexpr int weaponStart=combatPointCount;
 inline constexpr int torchReward=weaponStart+variantCount;
 inline constexpr int shieldReward=torchReward+1;
 inline constexpr int rewardCount=shieldReward+1;
@@ -31,16 +33,14 @@ inline constexpr int rewardIndex(int state){
 inline std::string rewardName(int index){
     if(index==shieldReward)return "Shield";
     if(index==torchReward)return "Torch";
-    if(index<pointCount)return "Talent Point";
-    if(index<weaponStart)return "Talent Build Slot";
+    if(index<weaponStart)return "Talent Point";
     int item=index-weaponStart;
     return weapons[rewardWeapon(item)][rewardVariant(item)].name;
 }
 inline std::string shopRewardDescription(int index){
     if(index==shieldReward)return "Unlock the Shield for the ability wheel.";
     if(index==torchReward)return "Unlock the Torch for the ability wheel.";
-    if(index<pointCount)return "Gain one talent point to spend on Offense, Utility or Movement.";
-    if(index<weaponStart)return "Unlock one more talent build. All builds share the same point budget.";
+    if(index<weaponStart)return "Gain one talent point to spend on Offense, Utility or Movement.";
     const int item=index-weaponStart,w=rewardWeapon(item);
     const auto& variant=weapons[w][rewardVariant(item)];
     std::string effect=variant.detail;
@@ -59,12 +59,14 @@ inline std::string shopRewardDescription(int index){
     return std::format("{} for {}. {} Requires the base ability to equip.",variant.name,weapons[w][0].name,effect);
 }
 inline std::string currentShopTitle(const std::string& text){
+    if(text=="Talent Build Slot")return rewardName(0);
     if(text=="Tempest Arc")return rewardName(weaponStart+16);
     if(text=="Tempest Sentry")return rewardName(weaponStart+8);
     if(text=="Gale Star")return rewardName(weaponStart+25);
     return text;
 }
 inline std::string currentShopDescription(const std::string& text){
+    if(text=="Unlock one more talent build. All builds share the same point budget.")return shopRewardDescription(0);
     if(text=="Tempest Arc for Spirit Arc. Hits send a gust past the target. Requires the base ability to equip.")return shopRewardDescription(weaponStart+16);
     if(text=="Tempest Sentry for Sentry. Wind shots reach 20% farther. Requires the base ability to equip.")return shopRewardDescription(weaponStart+8);
     if(text=="Gale Star for Spirit Star. Hits send a cutting gust past the target. Requires the base ability to equip.")return shopRewardDescription(weaponStart+25);
@@ -91,8 +93,7 @@ inline std::string_view shopRewardIcon(std::string_view description,std::string_
     const auto found=std::find(descriptions.begin(),descriptions.end(),description);
     if(found==descriptions.end())return {};
     const auto index=int(found-descriptions.begin());
-    if(index<pointCount)return "file:assets/icons/game/save.png";
-    if(index<weaponStart)return "file:assets/icons/game/shardslot.png";
+    if(index<weaponStart)return "file:assets/icons/game/save.png";
     // EquipmentType ids in weapon order. Use the same artwork as the wheel.
     constexpr std::string_view icons[]={"spell:1002","spell:2012","spell:2017","spell:1000","spell:1001","spell:2010","spell:2015","spell:2016","spell:1003","spell:2006"};
     static_assert(std::size(icons)==int(Weapon::Count));

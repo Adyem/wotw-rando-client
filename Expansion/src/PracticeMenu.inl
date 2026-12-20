@@ -350,15 +350,6 @@
                 app::classes::MenuScreenManager::HideMenuScreen(menu,false,true);
                 return;
             }
-            if(U::Input::GetKeyDown_1(Key::JoystickButton3)||U::Input::GetKeyDown_1(Key::Tab)){
-                auto old=talents;
-                if(combat.locked())feedback=combatMessage;
-                else if(!talents.nextBuild())feedback="Complete a shrine to unlock a build.";
-                else if(!save_talents()){talents=old;feedback="Unable to save build.";}
-                else feedback=std::format("Using build {}.",talents.profile+1);
-                menu_sound(talents.profile==old.profile?Cue::Invalid:Cue::Navigate);
-                return;
-            }
             if(keys&(Prev|Next))return;
             if(branchFocus || !(keys&Accept))sound_input(keys);
             if(branchFocus){
@@ -376,22 +367,26 @@
             if(keys&(Up|Down|Left|Right))feedback.clear();
             int y=talentNode/4,x=talentNode%4;
             if((keys&Up) && y==0){branchFocus=true;treeSelector.top=talentTree==7;feedback.clear();return;}
-            if(talentTree!=7){
-                if(keys&Up)y=(y+3)%4;
-                if(keys&Down)y=(y+1)%4;
-            }
+            const int rows=talentTree==7?2:4;
+            if(keys&Up)y=(y+rows-1)%rows;
+            if(keys&Down)y=(y+1)%rows;
             int cols=y==3?3:4;
             if(keys&Left)x=(x+cols-1)%cols;
             if(keys&Right)x=(x+1)%cols;
             talentNode=y*4+std::min(x,cols-1);
             if(keys&Accept){
-                auto old=talents;
                 if(combat.locked()){feedback=combatMessage;menu_sound(Cue::Invalid);return;}
-                if(!talents.toggle(talentTree,talentNode))feedback=talents.hint(talentTree,talentNode);
-                else if(!save_talents()){talents=old;feedback="Could not save this allocation.";}
-                else feedback="Allocation saved.";
-                bool learned=talents.has(talentTree,talentNode);
-                menu_sound(old.has(talentTree,talentNode)==learned?Cue::Invalid:learned?Cue::Equip:Cue::Remove);
+                using Edit=genesis::Talents::Edit;
+                auto result=talents.editChoice(talentTree,talentNode,light_balance(),
+                    [](int fee){return fee?buy(fee,true):save_talents();});
+                switch(result){
+                    case Edit::Denied:feedback=talents.hint(talentTree,talentNode);break;
+                    case Edit::Insufficient:feedback="Need 50 Spirit Light to refund.";break;
+                    case Edit::Failed:feedback="Unable to save. No payment taken.";break;
+                    case Edit::Learned:feedback="Allocation saved.";break;
+                    case Edit::Refunded:feedback="Point returned. Paid 50 Spirit Light.";break;
+                }
+                menu_sound(result==Edit::Learned?Cue::Equip:result==Edit::Refunded?Cue::Remove:Cue::Invalid);
             }
             return;
         }

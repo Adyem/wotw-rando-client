@@ -2,7 +2,7 @@
 
 Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori and the Will of the Wisps*. This fork builds on the Ori Randomizer client and modloader. Start a standard adventure or generate a randomized world, then choose which expansion systems to enable for that save.
 
-**Genesis 0.1.4** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
+**Genesis 0.1.5** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
 
 > **Development build.** You need your own Steam installation of Ori. Keep backups of your saves. Use the local build and launch scripts below.
 
@@ -12,7 +12,7 @@ Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori a
 | --- | --- |
 | New Game | An empty slot opens one setup screen for difficulty, randomization, talents, elemental weapons and skulls. |
 | Existing worlds | The save card shows Vanilla or Randomized. Select it to go directly to Continue, Quick Access and Backup Saves. A read-only panel shows the world's settings. |
-| Talents | Spend 22 shared points across Offense, Utility and Movement. Earn separate exploration points for Seeker. |
+| Talents | Spend 27 shared points across Offense, Utility and Movement. Earn separate exploration points for Seeker. |
 | Ability Wheel | Arrange 12 slots per save and preview an ability’s elemental variants before equipping it. |
 | Affinities | Change how attacks behave, from timing a Light seal to planting delayed ice crystals. |
 | Skulls | Combine up to twelve optional difficulty modifiers when creating a world. |
@@ -67,16 +67,33 @@ At the bottom of New World, open **Start and logic**, **Goals**, **Launch Fragme
 
 ### Talents and progression
 
-With talents enabled, the Talents page replaces the Shards screen. The 22 map shard pickups each grant one shared point. Randomized worlds shuffle those points. Twillen's lessons improve individual talents, and the five combat shrines unlock extra saved builds. Neither increases the 22-point budget.
+With talents enabled, the Talents page replaces the Shards screen. Each of the 22 map shard pickups and five combat shrines gives one combat point. Randomized worlds shuffle all 27 points. Twillen’s lessons improve individual talents. Older saves keep the active allocation and receive one point per recorded shrine reward. Inactive builds are discarded on save.
 
 | Tree | Branches |
 | --- | --- |
 | Offense | General, Spirit Edge, Spirit Arc, Spirit Smash, Spike, Sentry, Spirit Star, Blaze |
 | Utility | General, Regenerate |
 | Movement | General, Double Jump, Dash, Bash, Grapple, Launch |
-| Seeker | Map Sense, Magnet, Prospector, Treasure Chain |
+| Seeker | Secret, Magnet, Prospector, Treasure Chain, Archivist, Keen Eye, Merchant’s Memory, Echoes |
 
-The 16 combat branches offer **240 single-rank talents**. Each build has 22 shared points. Spend up to five points per branch, including one capstone. Pick at least one talent in each preceding tier. Weapon, Regenerate and Launch bonuses require the corresponding skill on the hotbar. Seeker earns one point per three unique Gorlek Ore finds, up to four, and keeps its selections across builds.
+The 16 combat branches offer **240 single-rank talents**. Offense, Utility and Movement share 27 points. Spend up to five points per branch, including one capstone. Pick at least one talent in each preceding tier. Weapon, Regenerate and Launch bonuses require the corresponding skill on the hotbar. Seeker earns one point per three unique Gorlek Ore finds, up to four. Combat points cannot be spent on Seeker.
+
+**Refunding one talent costs 50 Spirit Light**, including Seeker talents. Spending a point is free. Remove dependent talents first.
+
+### Seeker
+
+Choose any four talents from one branch. Both rows are available immediately. Earn points at 3, 6, 9 and 12 distinct Gorlek Ore finds. On the map, press the left stick or F7 to cycle through learned reports and close them.
+
+| Talent | Effect |
+| --- | --- |
+| Secret | Reveals hidden passages using the original Secret shard effect. Replaces Map Sense in older saves. In talent worlds this controls secret visibility. |
+| Magnet | Doubles pickup attraction distance outside combat. |
+| Prospector | Highlights nearby ore locations within 12 m outside combat. Twillen’s lesson extends the range to 20 m. In randomized worlds the marker indicates the original ore location, regardless of the shuffled reward. |
+| Treasure Chain | Collect another ore within 90 seconds outside combat for 50 Spirit Light. |
+| Archivist | Shows remaining field pickups by region, excluding shops and quests. |
+| Keen Eye | Highlights breakable walls within 12 m outside combat. |
+| Merchant’s Memory | Lists Twillen’s lessons and standard Torch and Shield offers, plus unlearned Opher skills. In randomizer worlds it reads visible, unpurchased offers from Twillen, Opher and Lupo. |
+| Echoes | Stand still for a second outside combat to see the direction of the nearest remaining field pickup. The signal points straight toward it, even through terrain. |
 
 ### Elemental weapons
 
@@ -133,13 +150,13 @@ Combine **Titan**, **Wrath**, **Colossus**, **Fury**, **Famine**, **Hollow**, **
 | Ability Wheel | X, D-pad, A | Move the selected ability by swapping two slots. |
 | Talents | D-pad Up | Move from the first row to the branch selector. Press Up again to choose a tree. |
 | Talents | D-pad Left / Right, then Down or A | Choose a tree or branch and enter it. |
-| Talent node | A | Spend or refund a point, subject to prerequisites. |
-| Talents | Y / Tab | Cycle unlocked builds after five seconds out of combat. |
+| World map | LS / F7 | Cycle through learned Seeker reports and close them. |
+| Talent node | A | Spend a point or pay 50 Spirit Light to refund it. |
 | Affinities | D-pad, then A | Select a weapon and equip an unlocked variant. |
 | Twillen | LB / RB, Up / Down, A | Change tabs, select an offer, preview its price and confirm with A again. B cancels. |
 | Paused | Right stick click / F6 | Open the debugger. |
 
-**Combat lock** defaults to On in New World settings and on older saves. A soft red glow marks combat. You can still browse talents and affinities and bind abilities to X, Y and B on the wheel. Light grey variants are yours, dark grey variants still need unlocking. Changes to the wheel layout, variants, Regenerate modes and talent builds resume after five seconds of gameplay clear of damage, nearby aggressive enemies, combat shrines and bosses. Choose Off at world creation to skip the lock and glow.
+**Combat lock** defaults to On in New World settings and on older saves. A soft red glow marks combat. You can still browse talents and affinities and bind abilities to X, Y and B on the wheel. Light grey variants are yours, dark grey variants still need unlocking. Changes to the wheel layout, variants, Regenerate modes and talent choices resume after five seconds of gameplay clear of damage, nearby aggressive enemies, combat shrines and bosses. Choose Off at world creation to skip the lock and glow.
 
 The debugger can grant abilities or Spirit Light, change health and energy limits, prepare a low-health test with full energy, select affinities, change skulls and place a stationary practice target. Use a disposable save for experiments. Some actions persist.
 
@@ -168,7 +185,7 @@ The second command watches for edits and repeats the checks. Stop it with Ctrl+C
 
 ## Patch notes
 
-[Latest patch · 0.1.4](patch-notes/0.1.4.md) · [All patch notes](PATCH_NOTES.md)
+[Latest patch · 0.1.5](patch-notes/0.1.5.md) · [All patch notes](PATCH_NOTES.md)
 
 ## Upstream project
 

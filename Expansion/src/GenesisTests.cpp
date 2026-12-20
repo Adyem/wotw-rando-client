@@ -1,4 +1,5 @@
 #include "Generator.h"
+#include "Seeker.h"
 #include "CombatLock.h"
 #include "WindRules.h"
 #include "Shield.h"
@@ -242,8 +243,7 @@ int main(int argc, char** argv) {
             const auto icon=shopRewardIcon(description,"shard:0");
             CHECK(shopRewardIcon(description,"shard:39").empty());
             CHECK(shopRewardIcon(description+" custom","shard:0").empty());
-            if(i<pointCount)CHECK(icon=="file:assets/icons/game/save.png");
-            else if(i<weaponStart)CHECK(icon=="file:assets/icons/game/shardslot.png");
+            if(i<combatPointCount)CHECK(icon=="file:assets/icons/game/save.png");
             else{
                 constexpr int equipment[]={1002,2012,2017,1000,1001,2010,2015,2016,1003,2006};
                 CHECK(icon==std::format("spell:{}",equipment[i==shieldReward?9:i==torchReward?8:rewardWeapon(i-weaponStart)]));
@@ -312,6 +312,9 @@ int main(int argc, char** argv) {
             CHECK(menu.values[i]==p.initial);
         }
         Campaign preferences;
+        // The unrestricted client preference catalog is available with classic shards.
+        // The talent-mode override is tested separately in GenesisRules.
+        preferences.talents=false;
         catalog["clientDefaults"]=clientPreferences(preferences);
         for(int page:{6,7}){
             preferences.page=page;
@@ -396,7 +399,7 @@ int main(int argc, char** argv) {
         CHECK(Json::parse(std::ifstream(standard/"test-progress.json.bak"))==initial);
         Talents loaded;Forge gear;SeedValue copy;
         CHECK(decodeProgress(Json::parse(std::ifstream(progress)),loaded,gear,copy));
-        CHECK(loaded.budget()==1 && loaded.nextBuild() && loaded.discoveries.size()==1 && !gear.owned);
+        CHECK(loaded.budget()==2 && loaded.seekerFree()==0 && loaded.discoveries.size()==1 && !gear.owned);
         std::cout<<"Collection retry and failed purchase isolation passed."<<std::endl;
         std::ofstream(random/"campaign.json")<<"{\"slot\":4}";
         CHECK(inspectSlot(root,4)==WorldKind::Randomized);
@@ -409,17 +412,17 @@ int main(int argc, char** argv) {
         Talents t;Forge f;SeedValue seed;
         CHECK(decodeProgress(data,t,f,seed));
         auto snapshot=encodeProgress(t,f,seed);
-        if(t.shrines.empty())t.shrines.insert("test-only");
-        for(size_t n=0;n<=t.shrines.size();n++)CHECK(t.nextBuild() && t.valid());
-        t.shrines.erase("test-only");
+        CHECK(t.valid() && !snapshot.contains("builds") && !snapshot.contains("profile"));
         CHECK(snapshot==encodeProgress(t,f,seed));
         Talents restored;Forge gear;SeedValue copy;
         CHECK(decodeProgress(Json::parse(snapshot.dump()),restored,gear,copy));
         CHECK(snapshot==encodeProgress(restored,gear,copy));
-        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 11\n";
+        std::cout<<"Read-only progress check passed, schema "<<data.at("schema")<<" to 12\n";
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--world-isolation"){
+        const auto locations=readFieldPickups(std::filesystem::current_path());
+        CHECK(locations.size()>=280 && std::count_if(locations.begin(),locations.end(),[](auto& p){return p.ore;})==38);
         // Same physical pickup and two presets as the recorded switch test.
         // No existing world files are used. Reload into the same live objects.
         Talents talents;
@@ -508,7 +511,7 @@ int main(int argc, char** argv) {
             CHECK(talents.skulls.wellSaved==!i && talents.skulls.x==(i?0:135) &&
                   talents.skulls.y==(i?0:-77) && talents.skulls.z==(i?0:2));
             CHECK(seed.seedValue()==(i?"67897":"12345") && forge.randomized && forge.enabled);
-            CHECK(talents.enabled==!i && talents.budget()==(i?0:1) && talents.shrines.size()==(i?0:1));
+            CHECK(talents.enabled==!i && talents.budget()==(i?0:2) && talents.shrines.size()==(i?0:1));
             CHECK(forge.owned==(i?Forge::bit(0,3):Forge::bit(0,5)|Forge::bit(5,4)|Forge::bit(3,4)));
             CHECK(forge.equipped[0]==(i?3:0) && forge.equipped[5]==(i?0:4));
             CHECK(data==encodeProgress(talents,forge,seed));
@@ -571,7 +574,7 @@ int main(int argc, char** argv) {
             Forge f;f.enabled=gear;
             auto all=[](int){return true;};
             CHECK(collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6,version>=7)==(points||gear));
-            CHECK(t.budget()==(points?22:0) && t.shrines.size()==(points?5:0));
+            CHECK(t.budget()==(points?27:0) && t.shrines.size()==(points?5:0));
             CHECK(std::popcount(f.owned)==(gear?(version==7?41:version==6?37:version==5?33:version==4?25:version==3?21:20):0));
             CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6,version>=7));
         }
@@ -724,9 +727,8 @@ int main(int argc, char** argv) {
                 utility.pickups={mapShards[14],mapShards[1]};
                 CHECK(utility.toggle(13,0) && utility.toggle(13,4) && !utility.unspent());
                 utility.shrines.insert("seed-0");
-                CHECK(utility.nextBuild() && !utility.has(13,4));
-                CHECK(utility.nextBuild() && utility.has(13,4));
-                CHECK(utility.toggle(13,4) && !utility.has(13,4) && utility.unspent()==1);
+                CHECK(utility.unspent()==1 && utility.has(13,4));
+                CHECK(utility.toggle(13,4) && !utility.has(13,4) && utility.unspent()==2);
             }else if(i>=31){
                 auto goals=effectiveGoals(world);
                 CHECK(goals.size()==4);
@@ -815,18 +817,18 @@ int main(int argc, char** argv) {
                 snapshots[slot]=encodeProgress(t,f,saved);
                 std::set<int> flags;
                 auto picked=[&](int n){return flags.contains(n);};
-                int points=0,builds=0;
+                int points=0,shrinePoints=0;
                 std::uint64_t variants=0;
                 CHECK(!collectWorldRewards(t,f,true,true,picked));
                 for(const auto& item:items){
                     const int n=rewardIndex(item.at("state").get<int>());
                     CHECK(n>=0 && n<rewardCount && flags.insert(n).second);
                     CHECK(item.at("name")==rewardName(n));
-                    if(n<pointCount)++points;
-                    else if(n<weaponStart)++builds;
+                    if(n<mapPointCount)++points;
+                    else if(n<weaponStart)++shrinePoints;
                     else if(n!=torchReward && n!=shieldReward)variants|=Forge::bit(rewardWeapon(n-weaponStart),rewardVariant(n-weaponStart));
                     CHECK(collectWorldRewards(t,f,true,true,picked));
-                    CHECK(t.budget()==points && t.shrines.size()==size_t(builds) && f.owned==variants && f.torch==flags.contains(torchReward) && f.shield==flags.contains(shieldReward));
+                    CHECK(t.budget()==points+shrinePoints && t.shrines.size()==size_t(shrinePoints) && f.owned==variants && f.torch==flags.contains(torchReward) && f.shield==flags.contains(shieldReward));
                     const auto data=encodeProgress(t,f,saved);
                     t=Talents{};f=Forge{};saved=SeedValue{};
                     CHECK(restoreRandomizedProgress(meta,slot,Json::parse(data.dump()),t,f,saved));
@@ -835,7 +837,7 @@ int main(int argc, char** argv) {
                     ++reloads;
                     if(flags.size()==(items.size()+1)/2)snapshots[slot]=data;
                 }
-                CHECK(points==(c.talents?22:0) && builds==(c.talents?5:0));
+                CHECK(points==(c.talents?22:0) && shrinePoints==(c.talents?5:0));
                 CHECK(std::popcount(variants)==(c.elements?variantCount:0));
             }
             if(c.talents){
@@ -1047,6 +1049,12 @@ int main(int argc, char** argv) {
             prefs.configure(d);
             auto settings=clientPreferences(prefs);
             auto section=item.max==1?"Flags":"Values";
+            if(page==6 && i+1==prefs.count() && prefs.talents){
+                CHECK(settings==defaults);
+                prefs.talents=false;prefs.configure(d);
+                CHECK(clientPreferences(prefs).at(section).at(item.key)!=defaults.at(section).at(item.key));
+                prefs.configure(-d);prefs.talents=true;continue;
+            }
             CHECK(settings.at(section).at(item.key)!=defaults.at(section).at(item.key));
             CHECK(arguments(prefs)==originalArgs);
             prefs.configure(-d);CHECK(clientPreferences(prefs)==defaults);
@@ -1333,7 +1341,6 @@ int main(int argc, char** argv) {
         prior["equipped"].get_ref<Json::array_t&>().resize(8);prior["variants"]=0x1ffffffffull;
         CHECK(decodeProgress(prior,restored,copy,seed) && !copy.torch && copy.wheel.position(11)==11);
         data["schema"]=7;data["trees"].get_ref<Json::array_t&>().resize(15);
-        for(auto& row:data["builds"])row.get_ref<Json::array_t&>().resize(14);
         data["equipped"].get_ref<Json::array_t&>().resize(6);
         CHECK(!decodeProgress(data,restored,copy,seed));
         data["variants"]=0x1ffffff;
@@ -1384,12 +1391,45 @@ int main(int argc, char** argv) {
     CHECK(preview.choice(0,13)==Choice::Capstone && preview.choice(0,4)==Choice::Dependent);
     preview.selected[0]|=2;
     CHECK(preview.choice(0,2)==Choice::Full);
+    {
+        using Edit=Talents::Edit;
+        for(int tree:{0,7}){
+            Talents t;t.enabled=true;t.syncOre(3);t.pickups.insert(18);
+            LightAccount money{49,17};bool writable=true;
+            auto commit=[&](int price){
+                return checkout(price,[&]{return money;},[&](int cost){
+                    money.balance-=cost;money.totalSpent+=cost;return true;
+                },[&](auto prior){money=prior;},[&]{return writable;});
+            };
+            CHECK(t.editChoice(tree,0,49,commit)==Edit::Learned && money.balance==49);
+            CHECK(t.editChoice(tree,0,49,commit)==Edit::Insufficient && t.has(tree,0));
+            money.balance=50;writable=false;
+            CHECK(t.editChoice(tree,0,50,commit)==Edit::Failed && t.has(tree,0));
+            CHECK(money.balance==50 && money.totalSpent==17);
+            writable=true;
+            CHECK(t.editChoice(tree,0,50,commit)==Edit::Refunded && !t.has(tree,0));
+            CHECK(money.balance==0 && money.totalSpent==67 && t.seekerFree()==1 && t.unspent()==1);
+        }
+        Talents s;s.enabled=true;s.syncOre(12);
+        for(int i:{4,5,6,7})CHECK(s.toggle(7,i));
+        CHECK(!s.toggle(7,0) && s.valid() && !s.seekerFree() && !s.unspent());
+        CHECK(s.choice(7,7)==Talents::Choice::Refund && s.choice(7,8)==Talents::Choice::Disabled);
+        Forge gear;SeedValue seed;Talents restored;
+        CHECK(decodeProgress(encodeProgress(s,gear,seed),restored,gear,seed) && restored.selected==s.selected);
+        CHECK(s.toggle(7,4) && s.toggle(7,0) && s.seekerFree()==0);
+        CombatLock lock;lock.restrictChanges=false;lock.engage();CHECK(lock.danger() && !lock.locked());
+        std::istringstream input("a, Marsh, Resource, Ore, group, 1, ore, 5, , 2, 1, 0, 0\nb, Marsh, Shard, xx, group, 1, shard, 6, , 9, 5, 0, 0\nc, Other, Shop, Ore, group, 1, xx, 7, , 2, 1, 0, 0\n");
+        auto list=parseFieldPickups(input);CHECK(list.size()==2);
+        FieldSurvey scan;scan.scan(list,0,1,12,[](int,int id){return id==6;});
+        CHECK(scan.ore.size()==1 && scan.dx==2 && !scan.dy && scan.remaining.at("Marsh")==1);
+        scan.scan(list,0,1,12,[](int,int){return 1;});
+        CHECK(scan.ore.empty() && scan.remaining.at("Marsh")==0 && scan.nearest>1e19f);
+    }
     Talents points;
     points.enabled=true;
     CHECK(!points.toggle(0,0));
     for(int id=0;id<22;++id)points.pickups.insert(id);
     points.upgrades=255;
-    CHECK(!points.nextBuild());
     CHECK(points.unspent()==22 && !points.toggle(0,4));
     for(int i=0;i<5;i++){
         for(int node:{0,4,8,12})CHECK(points.toggle(i,node));
@@ -1407,45 +1447,21 @@ int main(int argc, char** argv) {
     points.enabled=true;
     CHECK(points.toggle(7,1) && points.pickupRange(3)==3 && points.toggle(7,0));
     points.shrines={"one","two","three","four","five"};
-    CHECK(points.unspent()==0 && points.seekerFree()==0 && points.budget()==22);
-    CHECK(!points.toggle(6,0));
-    auto initial=points.selected;
-    for(int i=1;i<=5;i++){
-        CHECK(points.nextBuild() && points.profile==i && points.unspent()==22);
-        CHECK(points.toggle(6,0) && points.unspent()==21 && points.has(7,0) && points.valid());
-    }
-    CHECK(points.nextBuild() && points.profile==0 && points.selected==initial && points.valid());
+    CHECK(points.unspent()==5 && points.seekerFree()==0 && points.budget()==27);
+    CHECK(!points.toggle(7,1));
+    for(int node:{0,1,4,8,12})CHECK(points.toggle(6,node));
+    CHECK(points.valid() && !points.unspent() && !points.toggle(5,0));
     {
-        // Fill all six profiles differently, with mixed combat branches,
-        // and load each one from serialized progress. Seeker stays shared.
-        Talents builds;builds.enabled=true;
-        builds.pickups.insert(mapShards.begin(),mapShards.end());
-        builds.shrines=points.shrines;builds.syncOre(12);
-        for(int i=0;i<4;i++)CHECK(builds.toggle(7,i));
-        std::array<decltype(builds.selected),6> expected{};
-        Forge gear;SeedValue seed;
-        for(int profile=0;profile<6;++profile){
-            CHECK(builds.profile==profile && builds.unspent()==22);
-            for(int j=0;j<5;++j){
-                const int tree=std::array{12,13,14,profile,8+profile%4}[j];
-                for(int tier=0;tier<4;++tier)CHECK(builds.toggle(tree,4*tier+profile%3));
-                if(j<2)CHECK(builds.toggle(tree,3));
-            }
-            CHECK(builds.unspent()==0 && builds.seekerFree()==0 && !builds.toggle(6,0));
-            expected[profile]=builds.selected;
-            CHECK(builds.nextBuild());
-        }
-        for(int profile=0;profile<6;++profile){
-            auto saved=Json::parse(encodeProgress(builds,gear,seed).dump());
-            builds={};
-            CHECK(decodeProgress(saved,builds,gear,seed));
-            CHECK(builds.profile==profile && builds.selected==expected[profile]);
-            CHECK(builds.unspent()==0 && builds.selected[7]==15 && builds.nextBuild());
-        }
-        auto invalid=encodeProgress(builds,gear,seed);
-        invalid["builds"][1][6]=1;
-        CHECK(!decodeProgress(invalid,builds,gear,seed));
-        CHECK(builds.profile==0 && builds.selected==expected[0]);
+        Forge gear;SeedValue seed;Talents restored;
+        auto saved=Json::parse(encodeProgress(points,gear,seed).dump());
+        CHECK(saved["schema"]==12 && !saved.contains("profile") && !saved.contains("builds"));
+        CHECK(decodeProgress(saved,restored,gear,seed) && restored.selected==points.selected);
+        CHECK(restored.unspent()==0 && restored.budget()==27 && restored.seekerFree()==0);
+        saved["shrines"].push_back("sixth");
+        CHECK(!decodeProgress(saved,restored,gear,seed));
+        CHECK(currentShopTitle("Talent Build Slot")=="Talent Point");
+        CHECK(currentShopDescription("Unlock one more talent build. All builds share the same point budget.")==shopRewardDescription(0));
+        for(int i=0;i<27;i++)CHECK(rewardName(i)=="Talent Point");
     }
     CHECK(points.contact(0,{.3f},false).energy>=.1f);
     points.upgrades=0;
@@ -1454,7 +1470,7 @@ int main(int argc, char** argv) {
     CHECK(points.contact(2,{},false).force==2);
     CHECK(points.contact(3,{},false).life==1.5f);
     CHECK(points.contact(4,{},false).energy==.2f);
-    for(int i=0;i<=Talents::trees;i++)for(int n=0;n<(i==7?4:Talents::choices);n++){
+    for(int i=0;i<=Talents::trees;i++)for(int n=0;n<(i==7?int(std::size(seeker)):Talents::choices);n++){
         const auto talent=node(i,n);
         CHECK(*talent.name && *talent.tip);
         std::string tip=talent.tip;
@@ -1465,18 +1481,22 @@ int main(int argc, char** argv) {
         Talents old;Forge gear;SeedValue seed;
         old.enabled=true;old.shrines={"arena"};old.discoveries={"1","2","3"};
         old.pickups={8,18}; old.selected[7]=2; old.selected[6]=17;
-        old.builds[1][4]=17;
         auto legacy=encodeProgress(old,gear,seed);
         legacy["schema"]=5;legacy["equipped"].get_ref<Json::array_t&>().resize(5);
         legacy["trees"].get_ref<Json::array_t&>().resize(8);
-        for(auto& row:legacy["builds"])row.get_ref<Json::array_t&>().resize(7);
+        legacy["profile"]=1;
+        legacy["builds"]=std::array<std::array<unsigned,7>,6>{};
+        legacy["builds"][0][4]=17;
         Talents migrated;
         CHECK(decodeProgress(legacy,migrated,gear,seed));
-        CHECK(migrated.selected==old.selected && migrated.builds==old.builds);
-        CHECK(migrated.nextBuild() && migrated.has(4,4) && migrated.has(7,1) && migrated.unspent()==0);
-        auto before=encodeProgress(migrated,gear,seed);
-        legacy["builds"][1].erase(0);
-        CHECK(!decodeProgress(legacy,migrated,gear,seed) && before==encodeProgress(migrated,gear,seed));
+        CHECK(migrated.selected==old.selected && migrated.has(7,1) && migrated.unspent()==1);
+        auto v11=encodeProgress(old,gear,seed);
+        v11["schema"]=11;v11["profile"]=1;
+        v11["builds"]=std::array<std::array<unsigned,Talents::trees>,6>{};
+        v11["builds"][0][4]=17;
+        CHECK(decodeProgress(v11,migrated,gear,seed) && migrated.selected==old.selected);
+        CHECK(migrated.budget()==3 && migrated.unspent()==1 && migrated.seekerFree()==0);
+        CHECK(encodeProgress(migrated,gear,seed)==encodeProgress(old,gear,seed));
     }
     {
         Talents seekerProgress;seekerProgress.enabled=true;
@@ -1493,7 +1513,7 @@ int main(int argc, char** argv) {
     {
         Talents t;t.enabled=true;
         int replacements=0;
-        for(int tree=0;tree<=Talents::trees;++tree)for(int i=0;i<(tree==7?4:15);++i){
+        for(int tree=0;tree<=Talents::trees;++tree)for(int i=0;i<(tree==7?int(std::size(seeker)):15);++i){
             std::string tip=node(tree,i,false).tip;
             if(tip==node(tree,i,true).tip)continue;
             ++replacements;
@@ -1550,7 +1570,6 @@ int main(int argc, char** argv) {
     Talents branches;
     branches.enabled=true;
     branches.pickups=points.pickups;
-    branches.shrines={"arena"};
     CHECK(branches.toggle(13,3) && std::abs(branches.incoming()-.85f)<.001f);
     CHECK(branches.toggle(13,3) && branches.incoming()==1);
     int current=12;
@@ -1565,9 +1584,6 @@ int main(int argc, char** argv) {
     CHECK(branches.allocated(3)==0 && branches.branchCount(3)==1);
     branches.discoveries={"one","two","three"};
     CHECK(branches.toggle(7,0) && branches.allocated(3)==1 && branches.unspent()==6);
-    auto activeTrees=branches.selected;
-    CHECK(branches.nextBuild() && branches.unspent()==22 && branches.allocated(3)==1);
-    CHECK(branches.nextBuild() && branches.selected==activeTrees);
     for(int branch=8;branch<=11;branch++){
         CHECK(branches.toggle(branch,5));
         CHECK(branches.motionGuard(branch,.5f)==.1f && branches.motionGuard(branch,1.1f)==0);
@@ -1719,11 +1735,11 @@ int main(int argc, char** argv) {
         t.selected={};t.upgrades=0;
         t.pickups.insert(mapShards.begin(),mapShards.end());t.syncOre(12);
         for(int i=0;i<4;i++)CHECK(t.toggle(7,i));
-        CHECK(t.revealRange()==3 && t.pickupRange(4)==8 && t.toggle(13,0) && t.pickupRange(4)==10);
-        CHECK(t.oreReward(90).energy==1 && t.oreReward(90).light==50 && !t.oreReward(90).life);
+        CHECK(t.has(7,0) && t.pickupRange(4)==8 && t.toggle(13,0) && t.pickupRange(4)==10);
+        CHECK(t.oreRange()==12 && t.chainReward(90)==50 && t.pickupRange(4,false)==5);
         t.upgrades=1u<<7;
-        CHECK(t.oreReward(0).life==2 && !t.oreReward(-1).light && !t.oreReward(90.01f).light);
-        CHECK(t.toggle(7,2) && !t.oreReward(0).life && !t.oreReward(0).energy && t.oreReward(0).light==50);
+        CHECK(t.oreRange()==20 && !t.chainReward(-1) && !t.chainReward(90.01f));
+        CHECK(t.toggle(7,2) && !t.oreRange() && t.chainReward(0)==50);
         for(int tree=8;tree<=11;tree++){
             CHECK(t.motionScale(tree)==1 && t.toggle(tree,0) && t.toggle(tree,4));
             CHECK(t.motionScale(tree)==1.1f);
@@ -1735,8 +1751,8 @@ int main(int argc, char** argv) {
         CHECK(t.toggle(12,0) && t.toggle(12,4) && t.toggle(14,0));
         CHECK(equal(t.weaponHit(0,air,false,true),{.power=1.23f}));
         t.enabled=false;
-        CHECK(t.revealRange()==0 && t.pickupRange(4)==4 && t.motionScale(10)==1);
-        CHECK(!t.oreReward(0).light && !t.launchReward(1,true).energy && t.launchCooldown(10)==10);
+        CHECK(!t.has(7,0) && t.pickupRange(4)==4 && t.motionScale(10)==1);
+        CHECK(!t.chainReward(0) && !t.launchReward(1,true).energy && t.launchCooldown(10)==10);
         CHECK(equal(t.weaponHit(0,air,false,true),{}));
         t.enabled=true;
         CHECK(t.valid() && t.motionScale(10)==1.1f && t.pickupRange(4)==10);

@@ -48,6 +48,7 @@
 #include "WorldSlot.h"
 #ifdef GENESIS_WORLD_CLIENT
 #include "WorldRules.h"
+#include "SeekerRules.h"
 #endif
 #include <Modloader/app/methods/SeinInventory.h>
 #include <Modloader/app/methods/Moon/uberSerializationWisp/PlayerUberStateInventory.h>
@@ -65,6 +66,13 @@
 #include <Modloader/app/types/PlayerUberStateInventory_InventoryItem.h>
 #include <Modloader/app/methods/SeinChargeJump.h>
 #include <Modloader/app/methods/GameWorld.h>
+#include <Modloader/app/structs/PlayerUberStateShards_Shard.h>
+#include <Modloader/app/types/BreakableWallLogic.h>
+#include <Modloader/app/structs/BreakableWallLogic.h>
+#include <Modloader/app/methods/Moon/SerializedByteUberState.h>
+#include <Modloader/app/types/SerializedByteUberState.h>
+#include <Modloader/app/methods/UnityEngine/Collider.h>
+#include "Seeker.h"
 #include <Modloader/app/methods/SeinLevel.h>
 #include <Modloader/app/methods/MenuScreenManager.h>
 #include "Progress.h"
@@ -832,7 +840,7 @@ namespace {
     // Sample the native AI decision on live enemies. No scene scans or retained actor pointers.
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnUpdate, app::EnemyEntity* self){
         using namespace app::classes;
-        if(enabled && inWorld && talents.combatLock && self!=trainingEnemy.get() &&
+        if(enabled && inWorld && self!=trainingEnemy.get() &&
            self->fields._.VitalState==app::Entity_EntityVitalState__Enum::Alive){
             auto* entity=reinterpret_cast<app::Entity*>(self);
             if(Moon::Entity::get_IsAggroed(entity)){
@@ -847,7 +855,7 @@ namespace {
     }
     void boss_combat(){
         skullEncounter.signal(Unity::Time::get_fixedTime());
-        if(talents.combatLock)combat.engage();
+        combat.engage();
         if(review::encounterCheck)review::bossVisibleAt=U::Time::get_unscaledTime();
     }
     IL2CPP_INTERCEPT(void, BossHealthbar, FixedUpdate,app::BossHealthbar* self){
@@ -1714,6 +1722,7 @@ namespace {
         for(int w=1;w<Forge::weaponCount;w++)arsenal.select(Weapon(w),forge.enabled?forge.equipped[w]:0);
         restoreGear=false;
     }
+    void update_seeker();
     int light_balance();
     enum class BarrierCue {Raise,Contact,Break};
     void barrier_sound(app::SeinCharacter*,BarrierCue);
@@ -1896,7 +1905,7 @@ namespace {
                     }
                     review::note(std::format("Twillen spent {} expected {} flags match {} owned {} points {} shard {}",balance-light_balance(),vendorPrice,flagsMatch,forge.owned,talents.budget(),shard));
                     const bool ok=balance-light_balance()==vendorPrice && flagsMatch && !shard &&
-                        (review::utilityCheck?utilityInventory(true):talents.budget()==1 &&
+                        (review::utilityCheck?utilityInventory(true):talents.budget()==2 &&
                         talents.pickups.contains(genesis::mapShards[1]) && talents.shrines.size()==1 && talents.shrines.contains("seed-4") &&
                         forge.owned==(Forge::bit(0,5)|Forge::bit(5,4)|Forge::bit(3,4)));
                     if(!ok){review::finish("vendor reward mismatch");return;}
@@ -2001,7 +2010,7 @@ namespace {
                 const bool purchased=vendorPrice>0 && review::visits==3 && !second;
                 const bool rewards=review::utilityCheck?utilityInventory(purchased):burstRewards && forge.enabled && talents.enabled==!second &&
                     (second ? talents.pickups.empty() && talents.shrines.empty() && forge.owned==Forge::bit(0,3) :
-                     talents.budget()==1 && talents.pickups.contains(genesis::mapShards[1]) &&
+                     talents.budget()==2 && talents.pickups.contains(genesis::mapShards[1]) &&
                      talents.shrines.size()==1 && talents.shrines.contains("seed-4") &&
                      forge.owned==(Forge::bit(0,5)|Forge::bit(int(Weapon::Burst),4)|(purchased?Forge::bit(3,4):0)));
                 bool flags=true;
@@ -2118,9 +2127,9 @@ namespace {
                                     int(GameController::get_GameDifficultyMode(self))==2 &&
                                     world_flag(29) && !world_flag(51) && forge.owned==Forge::bit(0,3);
                             }
-                            bool intact=(fangReward?forge.unlocked(0,5) && world_flag(47):forge.unlocked(3,1) && world_flag(39)) && talents.budget()==1 && talents.pickups.contains(genesis::mapShards[1]) &&
+                            bool intact=(fangReward?forge.unlocked(0,5) && world_flag(47):forge.unlocked(3,1) && world_flag(39)) && talents.budget()==2 && talents.pickups.contains(genesis::mapShards[1]) &&
                                 talents.shrines.size()==1 && savedCampaign.seedValue()=="12345" && world_flag(1) && world_flag(slotIndex);
-                            review::note(std::format("seed {} points {} weapon {} build slots {} flags {} {} {}",savedCampaign.seedValue(),talents.budget(),
+                            review::note(std::format("seed {} points {} weapon {} shrine points {} flags {} {} {}",savedCampaign.seedValue(),talents.budget(),
                                 fangReward?forge.unlocked(0,5):forge.unlocked(3,1),talents.shrines.size(),world_flag(fangReward?47:39),world_flag(1),world_flag(slotIndex)));
                             if(burstRewards)intact=intact && forge.unlocked(int(Weapon::Burst),4) && world_flag(51);
                             return intact;
@@ -2187,7 +2196,8 @@ namespace {
         }
         const bool reviewing=review::playing();
         if(!reviewing)load_talents(inWorld);
-        if(inWorld && talents.combatLock && regen_player()){
+        if(inWorld && regen_player()){
+            combat.restrictChanges=talents.combatLock;
             const auto* ui=app::classes::Game::UI::get_Menu();
             combat.tick(U::Time::get_deltaTime(),open || (ui && ui->fields.m_isPaused) ||
                 app::classes::GameController::get_IsSuspended(self),app::classes::ShrineCombat::IsAnyShrineRunning(),false);
@@ -2200,11 +2210,13 @@ namespace {
             talents.enabled=true;
             for(int i=1;i<=5;i++)talents.pickups.insert(i);
             talents.toggle(0,0);talents.toggle(0,4);
+            if(light_balance()<genesis::Talents::refundCost)add_debug_light(genesis::LightGrant{});
             talentTree=0;talentNode=8;
             if(!std::filesystem::exists(modloader::base_path()/"shop.flag"))change(1);
             save_talents();
         }
         menu_update();
+        update_seeker();
         static bool masteryRun=false;
         if(masteryRun && inWorld)check_mastery(now);
         else if(review::talentCheck && open && talentPage && tabShot && !std::filesystem::exists(modloader::base_path()/"shop.flag")){
@@ -2234,7 +2246,10 @@ namespace {
                 bool ok=talentTree==check.tree && talentNode==check.node && talents.spent(check.tree)==check.spent &&
                         talents.unspent()==5-talents.spent(0) && talents.valid() && branchFocus==(step>=8 && step!=10 && step!=33 && step<39) &&
                         treeSelector.top==((step>=19 && step<=20) || (step>=23 && step<=24) || (step>=31 && step<=32) || (step>=34 && step<=37));
-                if(step==3)ok=ok && feedback==talents.hint(0,4);
+                static int beforeRefund=0;
+                if(step==0)beforeRefund=light_balance();
+                if(step==3)ok=ok && feedback==talents.hint(0,4) && light_balance()==beforeRefund;
+                if(step==5)ok=ok && light_balance()==beforeRefund-genesis::Talents::refundCost;
                 if(check.picture)U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/(std::string(check.picture)+".png")).wstring()));
                 if(!ok || !check.button){
                     if(ok)masteryRun=true;
@@ -2457,6 +2472,7 @@ namespace {
 #ifdef GENESIS_GLADES_TRIAL
     #include "GladesView.inl"
 #endif
+    #include "Seeker.inl"
     #include "PracticeView.inl"
 }
 
@@ -2496,6 +2512,7 @@ void draw_genesis(bool title) {
     const float height=static_cast<float>(U::Screen::get_height());
     soft=glow_texture();
     if(!title){draw_custom_binding(width,height,Wheel::torch,forge.torchButton);draw_custom_binding(width,height,Wheel::shield,forge.shieldButton);if(review::wheelTesting && review::running && (holding_story_torch() || review::permanentCheck))label(width*.32f,height*.12f,(review::originalCheck || review::permanentCheck)?review::baselineCaption:"ORIGINAL TORCH",white);}else{permanentStick=nullptr;practiceStick=nullptr;torchBurns.clear();}
+    if(!title && talents.enabled && talents.selected[7])draw_seeker(width,height);
     if(!title && !book() && talents.combatLock && combat.locked())draw_combat_glow(height);
     if(title && campaignOpen)draw_campaign(width,height);
     if(title && !campaignOpen && review::requested)label(width*.04f,height*.09f,"GENESIS TEST COPY   /   Launch.cmd for normal play",white);
@@ -2579,7 +2596,7 @@ void draw_genesis(bool title) {
         glow(-158,23,18,6,white,alpha);
         label(-134,9,foundVariant,{.78f,1,.96f,alpha});
         if(foundVariant.starts_with("Talent point found")){
-            for(int i=0;i<22;i++)rect(-131+i*12,39,9,2,{.37f,1,.84f,(i<talents.budget()?1.f:.18f)*alpha});
+            for(int i=0;i<genesis::combatPointCount;i++)rect(-134+i*10,39,8,2,{.37f,1,.84f,(i<talents.budget()?1.f:.18f)*alpha});
         }
         U::GUIStyle::set_fontSize(style,size);
         U::GUI::set_matrix(matrix);

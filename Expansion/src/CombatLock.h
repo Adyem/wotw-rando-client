@@ -6,7 +6,9 @@ namespace genesis {
 struct CombatLock {
     static constexpr float cooldown=5.f, radius=18.f;
     float remaining=0;
-    bool locked()const{return remaining>0;}
+    bool restrictChanges=true;
+    bool danger()const{return remaining>0;}
+    bool locked()const{return restrictChanges && danger();}
     void engage(){remaining=cooldown;}
     void damage(float actual){if(actual>0)engage();}
     void enemy(bool alive,bool aggro,float dx,float dy){

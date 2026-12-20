@@ -70,10 +70,10 @@
             else if(branchFocus)label(555,131,std::format("Down or A   Enter {}",genesis::treeNames[talentTree]),gold);
             U::GUIStyle::set_fontSize(style,14);
             const char* tiers[]={"I    RELIABILITY","II   SKILL IDENTITY",forge.enabled?"III  AFFINITY":"III  MASTERY","IV  CAPSTONE"};
-            for(int i=0;i<(seeker?4:15);i++){
+            for(int i=0;i<(seeker?int(std::size(genesis::seeker)):15);i++){
                 int row=i/4;
                 float x=202+194*(i%4)+(row==3?97:0),y=156+82*row;
-                if(i%4==0)label(57,y+15,seeker?"DISCOVERIES":tiers[row],dim);
+                if(i%4==0)label(57,y+15,seeker?(row?"INSIGHT":"DISCOVERY"):tiers[row],dim);
                 bool focus=!branchFocus && i==talentNode,bought=talents.has(talentTree,i);
                 bool available=talents.choice(talentTree,i)==genesis::Talents::Choice::Buy;
                 if(fighting && (bought || focus))emberGlow(x+88,y+26,185);
@@ -87,11 +87,11 @@
                 label(x+12,y+14,std::string(bought?"  ":"")+genesis::node(talentTree,i,forge.enabled).name,ink);
             }
             if(seeker){
-                label(202,269,"Seeker points stay separate from combat.",cyan);
-                label(202,311,"Explore new routes to find Gorlek Ore.",white);
+                label(202,316,"Choose any four. Both rows use Seeker points.",cyan);
+                label(202,386,"Map     LS / F7   Browse learned exploration reports",white);
                 label(202,350,std::format("{} / 12 discoveries toward 4 points",std::min(size_t(12),talents.discoveries.size())),gold);
             }
-            label(59,454,fighting?combatMessage:std::format("Y / Tab   Build {} of {}     |     {} / 22 points found",talents.profile+1,talents.shrines.size()+1,talents.budget()),fighting?warning:gold);
+            label(59,454,fighting?combatMessage:std::format("{} Spirit Light     /     {} of 27 combat points",light_balance(),talents.budget()),fighting?warning:gold);
             if(!branchFocus && talentTree<8 && talentNode==talents.lessonNode(talentTree)){
                 if(talents.trained(talentTree))
                     label(555,454,genesis::lessons[talentTree].tip,jade);
@@ -105,14 +105,14 @@
                 U::GUIStyle::set_fontSize(style,14);
                 if(seeker){
                     label(59,544,"Earn 1 Seeker point for every 3 Gorlek Ore found.",cyan);
-                    label(59,573,"Seeker choices carry across all builds.",cyan);
+                    label(59,573,"Combat shrines grant combat points only.",cyan);
                 }else{
                     label(59,544,treeSelector.top?std::format("{} branches with {} choices each",branches,genesis::Talents::choices):
                         std::format("{} of {} points spent in this branch",talents.spent(talentTree),genesis::Talents::limit),cyan);
                     label(59,573,"Up to 5 per branch, including 1 capstone.",cyan);
                 }
                 label(555,510,std::format("{} points spent in {}",talents.allocated(group),genesis::groups[group]),gold);
-                label(555,544,seeker?"Seeker uses a separate pool.":"Offense, Utility and Movement share 22 points.",cyan);
+                label(555,544,seeker?"Seeker uses a separate pool.":"Offense, Utility and Movement share 27 points.",cyan);
                 label(555,573,treeSelector.top?"Down or A   Enter this tree":"Up   Change tree     Down   Choose talents",cyan);
             }else{
                 U::GUIStyle::set_fontSize(style,18);

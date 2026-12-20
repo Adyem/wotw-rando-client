@@ -69,6 +69,7 @@
     }
     void sync_overflow(){
 #ifdef GENESIS_WORLD_CLIENT
+        genesis::setSeekerMode(talents.enabled && !talentFile.empty());
         using Source=genesis::OverflowSource;
         genesis::setOverflowSource(!worldClient || !talents.enabled || talentFile.empty()?Source::Shard:
             talents.has(13,4)?Source::Learned:Source::Unspent);
@@ -160,10 +161,10 @@
     }
     // Classic saves retain the original inventory and rewards.
     IL2CPP_INTERCEPT(bool, PlayerSpiritShards, IsGlobalShardEquipped_1,app::PlayerSpiritShards* self,app::SpiritShardType__Enum type){
-        return !talents.enabled && next::PlayerSpiritShards::IsGlobalShardEquipped_1(self,type);
+        return talents.enabled?(type==app::SpiritShardType__Enum::Sense && talents.has(7,0)):next::PlayerSpiritShards::IsGlobalShardEquipped_1(self,type);
     }
     IL2CPP_INTERCEPT(bool, PlayerSpiritShards, IsGlobalShardEquipped_2,app::PlayerSpiritShards* self,app::PlayerUberStateShards_Shard* shard){
-        return !talents.enabled && next::PlayerSpiritShards::IsGlobalShardEquipped_2(self,shard);
+        return talents.enabled?(shard && shard->fields.m_type==app::SpiritShardType__Enum::Sense && talents.has(7,0)):next::PlayerSpiritShards::IsGlobalShardEquipped_2(self,shard);
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectSpiritShardPickup, app::SeinPickupProcessor* self,app::SpiritShardPickup* pickup){
         if(worldClient || !talents.enabled || !pickup || talentFile.empty())
@@ -172,10 +173,10 @@
         int id=int(pickup->fields.SpiritShardType);
         if(std::find(genesis::mapShards.begin(),genesis::mapShards.end(),id)==genesis::mapShards.end())
             return next::SeinPickupProcessor::OnCollectSpiritShardPickup(self,pickup);
-        if(talents.pickups.contains(id) || talents.pickups.size()>=22)return;
+        if(talents.pickups.contains(id) || talents.pickups.size()>=genesis::mapPointCount)return;
         talents.pickups.insert(id);
         if(!save_collected())return;
-        announce(std::format("Talent point found    /    {} of 22",talents.budget()));
+        announce(std::format("Combat point found    /    {} of 27",talents.budget()));
     }
     std::string discovery_key(app::Component_1* pickup){
         auto pos=U::Transform::get_position(U::Component::get_transform(pickup));
@@ -183,10 +184,10 @@
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectedShardSlotUpgrade,app::SeinPickupProcessor* self,app::ShardSlotUpgradePickup* item){
         if(!worldClient && talents.enabled && item && !talentFile.empty()){
-            if(talents.shrines.size()>=5)return;
+            if(talents.shrines.size()>=genesis::shrinePointCount)return;
             auto key=discovery_key(reinterpret_cast<app::Component_1*>(item));
             if(talents.shrines.insert(key).second){
-                if(save_collected())announce(std::format("New talent build unlocked    /    {} slots",1+talents.shrines.size()));
+                if(save_collected())announce(std::format("Combat shrine    /    +1 combat point    /    {} of 27",talents.budget()));
             }
             return;
         }
@@ -195,16 +196,9 @@
     void apply_ore_bonus(){
         auto* p=regen_player();
         float now=U::Time::get_time();
-        const auto reward=talents.oreReward(now-lastOre);
-        if(p && reward.energy>0)app::classes::SeinEnergy::Gain(p->fields.Energy,reward.energy);
-        if(p && reward.life>0 && p->fields.Mortality && p->fields.Mortality->fields.Health){
-            using namespace app::classes;
-            auto* hp=p->fields.Mortality->fields.Health;
-            auto amount=SeinHealthController::get_Amount(hp);
-            if(amount>0)SeinHealthController::set_Amount(hp,std::min(amount+reward.life,SeinHealthController::get_MaxHealth(hp)));
-        }
-        if(p && p->fields.Level && reward.light>0)
-            app::classes::SeinLevel::GainExperience(p->fields.Level,reward.light);
+        if(combat.danger()){lastOre=-100;return;}
+        const int light=talents.chainReward(now-lastOre);
+        if(p && p->fields.Level && light>0)app::classes::SeinLevel::GainExperience(p->fields.Level,light);
         lastOre=now;
     }
     IL2CPP_INTERCEPT(void, SeinPickupProcessor, OnCollectOrePickup,app::SeinPickupProcessor* self,app::OrePickup* item){
@@ -227,17 +221,8 @@
         auto* ore=randomized_stat(5); // RandoStats.oreCollected, unaffected by spending.
         return ore?app::classes::Moon::SerializedIntUberState::get_Value(ore):-1;
     }
-    IL2CPP_INTERCEPT(void, GameWorld, VisitMapAreasAtPosition,app::GameWorld* self,app::Vector3 where){
-        next::GameWorld::VisitMapAreasAtPosition(self,where);
-        const auto range=talents.revealRange();
-        if(range<=0)return;
-        for(float d:{-range,range}){
-            next::GameWorld::VisitMapAreasAtPosition(self,{where.x+d,where.y,where.z});
-            next::GameWorld::VisitMapAreasAtPosition(self,{where.x,where.y+d,where.z});
-        }
-    }
     IL2CPP_INTERCEPT(float, SeinSpiritMagnet, get_AttractionDistance,app::SeinSpiritMagnet* self){
-        return talents.pickupRange(next::SeinSpiritMagnet::get_AttractionDistance(self));
+        return talents.pickupRange(next::SeinSpiritMagnet::get_AttractionDistance(self),!combat.danger());
     }
     IL2CPP_INTERCEPT(float, SeinChargeJump, get_MoveCooldown,app::SeinChargeJump* self){
         auto base=next::SeinChargeJump::get_MoveCooldown(self);

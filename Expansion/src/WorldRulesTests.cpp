@@ -1,4 +1,5 @@
 #include "WorldRules.h"
+#include "SeekerRules.h"
 #include "ControllerMode.h"
 #include "WorldSlot.h"
 #include <Common/event_bus.h>
@@ -18,6 +19,13 @@ int main(){
         genesis::setRandomizerRules(true);
         if(genesis::refillBoth(true,false) || !genesis::refillBoth(true,true))return 10;
     }
+    genesis::setRandomizerRules(true);
+    genesis::setSeekerMode(true);
+    if(genesis::useSecretSetting())return 20;
+    genesis::setRandomizerRules(false);
+    if(genesis::useSecretSetting())return 21;
+    genesis::setRandomizerRules(true);
+    if(!genesis::useSecretSetting())return 22;
     genesis::initializeControllerMode(false);
     if(genesis::useNativeController())return 4;
     for(bool enabled : {true,false,true,false,true}){

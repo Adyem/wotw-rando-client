@@ -48,7 +48,7 @@
                 label(543,324,genesis::lessons[shopRow].tip,white);
                 label(543,382,lesson_status(shopRow),gold);
                 label(543,422,shopRow==7?"Seeker uses separate exploration points.":
-                    std::format("{} of 22 map points found",talents.budget()),dim);
+                    std::format("{} of 27 combat points found",talents.budget()),dim);
             }else{
                 int w=shopTab-1;
                 const bool base=owns_weapon(w);

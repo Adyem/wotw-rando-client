@@ -12,11 +12,11 @@ template<class HasFlag>
 bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasFlag hasFlag,bool extended=true,bool torchRewards=true,bool shieldRewards=true){
     bool changed=false;
     if(talents.enabled){
-        for(int i=0;i<pointCount;i++)
+        for(int i=0;i<mapPointCount;i++)
             if(!talents.pickups.contains(mapShards[i]) && hasFlag(i))
                 changed|=talents.pickups.insert(mapShards[i]).second;
-        for(int i=0;i<buildCount;i++)
-            if(hasFlag(pointCount+i))changed|=talents.shrines.insert("seed-"+std::to_string(i)).second;
+        for(int i=0;i<shrinePointCount;i++)
+            if(hasFlag(mapPointCount+i))changed|=talents.shrines.insert("seed-"+std::to_string(i)).second;
     }
     if(forge.enabled && shieldRewards && !forge.shield && hasFlag(shieldReward))forge.shield=changed=true;
     if(forge.enabled && torchRewards && !forge.torch && hasFlag(torchReward))forge.torch=changed=true;
@@ -34,8 +34,8 @@ bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasF
 }
 
 inline nlohmann::json encodeProgress(const Talents& talents,const Forge& forge,const SeedValue& savedCampaign){
-    return {{"schema",11},{"glades",{{"memories",forge.glades.memories},{"accepted",forge.glades.accepted},
-        {"cleared",forge.glades.cleared},{"crafted",forge.glades.crafted}}},{"shield",forge.shield},{"shieldButton",forge.shieldButton},{"wheel",forge.wheel.slots},{"torch",forge.torch},{"torchButton",forge.torchButton},{"combatLock",talents.combatLock},{"profile",talents.profile},{"builds",talents.builds},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
+    return {{"schema",12},{"glades",{{"memories",forge.glades.memories},{"accepted",forge.glades.accepted},
+        {"cleared",forge.glades.cleared},{"crafted",forge.glades.crafted}}},{"shield",forge.shield},{"shieldButton",forge.shieldButton},{"wheel",forge.wheel.slots},{"torch",forge.torch},{"torchButton",forge.torchButton},{"combatLock",talents.combatLock},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
         {"regenerate",int(forge.recovery)},
         {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
         {"pickups",talents.pickups},{"upgrades",talents.upgrades},{"skulls",talents.skulls.mask},
@@ -69,12 +69,11 @@ struct ProgressWriter {
     }
 };
 
-// Old files keep stable branch IDs. Saved builds omit Seeker, which is shared
-// by every build. Never use the presentation order when reading these arrays.
+// In schemas 5–11, trees already holds the active selection. Ignore inactive presets.
 inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& forge,SeedValue& savedCampaign){
     try{
         int version=data.at("schema");
-        if(version<1 || version>11)return false;
+        if(version<1 || version>12)return false;
         if(!data.at("trees").is_array() || data.at("trees").size()!=(version==1?6:version<6?8:version<8?15:17))return false;
         genesis::Talents pending;
         pending.combatLock=data.value("combatLock",true);
@@ -95,19 +94,11 @@ inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& fo
         data.at("pickups").get_to(pending.pickups);
         if(version>=5){
             data.at("upgrades").get_to(pending.upgrades);
-            data.at("profile").get_to(pending.profile);
-            const auto& builds=data.at("builds");
-            if(!builds.is_array() || builds.size()!=pending.builds.size())return false;
-            for(size_t n=0;n<builds.size();n++){
-                const auto& row=builds.at(n);
-                if(!row.is_array() || row.size()!=(version==5?7:version<8?14:genesis::Talents::trees))return false;
-                for(size_t i=0;i<row.size();i++)pending.builds[n][i]=row.at(i).get<unsigned>();
-            }
         }else{
             int count=data.at("shop").get<int>();
             if(count<0 || count>8)return false;
             pending.upgrades=(1u<<count)-1;
-            // Reallocate old builds that used retired merchant or shrine points.
+            // Reallocate overspent legacy merchant points.
             if(pending.unspent()<0)for(int i=0;i<7;i++)pending.selected[i]=0;
         }
         if(!pending.valid())return false;

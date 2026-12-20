@@ -25,11 +25,11 @@
         auto* inv=currency_inventory();
         return inv?inv->fields.m_experience:0;
     }
-    bool buy(int price){
+    bool buy(int price,bool refund=false){
         using namespace app::classes;
         if(talentFile.empty() || !talents.valid() || !forge.valid() || Grdk::Wrapper::get_InitializedOk())return false;
         if(!price)return save_talents();
-        if(!at_twillen() || !merchant || price<0)return false;
+        if(price<0 || (refund?(!talentPage || price!=genesis::Talents::refundCost):(!at_twillen() || !merchant)))return false;
         auto* inv=currency_inventory();
         int balance=light_balance();
         auto* ui=types::UI::get_class()->static_fields->SeinUI;

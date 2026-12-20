@@ -19,8 +19,8 @@ if($UtilityCheck){
 function Assert-UtilityOffers([string]$folder){
     $lines=Get-Content -LiteralPath "$folder\world.wotwr" -Encoding UTF8
     $points=@(Get-Content -Raw -LiteralPath "$folder\rewards.json" | ConvertFrom-Json | ForEach-Object {$_} | Where-Object name -eq 'Talent Point')
-    if($points.Count -ne 22 -or $lines -cnotcontains '2|19|2|23' -or $lines -cnotcontains '3|1|8|2|119|int|375'){
-        throw 'Expected 22 points and Water Breath at 375 Spirit Light.'
+    if($points.Count -ne 27 -or $lines -cnotcontains '2|19|2|23' -or $lines -cnotcontains '3|1|8|2|119|int|375'){
+        throw 'Expected 27 points and Water Breath at 375 Spirit Light.'
     }
     $slots=22,40,26,1,5
     $prices=100,200,300,300,400
@@ -570,8 +570,8 @@ if($PickupCheck){
     if($ShrineCheck){
         if((Get-Content "$session\done.txt") -ne 'shrines ready'){throw 'Combat shrine check incomplete'}
         $progress=Get-Content -Raw "$run\SandboxSaves\talents-0-*.json" | ConvertFrom-Json
-        if($progress.shrines.Count -ne 5 -or $progress.pickups.Count -ne 1 -or $progress.profile -ne 0){throw 'Build save mismatch'}
-        Write-Output 'Verified five separate rewards, duplicate handling, and six restored builds.'
+        if($progress.shrines.Count -ne 5 -or @($progress.pickups).Count -ne 0 -or $null -ne $progress.profile -or $null -ne $progress.builds){throw 'Shrine point save mismatch'}
+        Write-Output 'Verified five combat points, duplicate handling and restored allocations.'
         return
     }
     if((Get-Content "$session\done.txt") -ne 'all pickups'){throw 'Standard pickup check incomplete'}

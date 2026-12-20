@@ -45,7 +45,7 @@ function Start-GenesisSteamGame([string]$Game,[string]$Runtime,[string]$Tools){
     do{
         if($ori.HasExited){throw 'Ori exited before Genesis was ready.'}
         if((Test-Path -LiteralPath "$Runtime\Expansion.log") -and
-           (Select-String -Quiet -LiteralPath "$Runtime\Expansion.log" -SimpleMatch 'Genesis 0.1.4 GameReady')){
+           (Select-String -Quiet -LiteralPath "$Runtime\Expansion.log" -SimpleMatch 'Genesis 0.1.5 GameReady')){
             Write-Host 'Genesis is ready.'
             return $ori
         }

@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "Generator.h"
+#include "Seeker.h"
 #include "WorldSlot.h"
 #include "Seed.h"
 #include "WorldPreferences.h"
@@ -102,6 +103,17 @@ static void store(const fs::path& path,const std::string& data){
             throw fs::filesystem_error("Saving generated file",temp,path,error);
         Sleep(5u<<attempt);
     }
+}
+std::vector<FieldPickup> readFieldPickups(const fs::path& session){
+    std::ifstream input(session/"loc_data.csv");
+    if(!input)input.open(installation()/"loc_data.csv");
+    return parseFieldPickups(input);
+}
+void readShopOffers(void (*emitOffer)(const char*,const char*,int)){
+    auto module=GetModuleHandleW(L"Randomizer.dll");
+    if(!module)return;
+    using Read=void(*)(decltype(emitOffer));
+    if(auto read=reinterpret_cast<Read>(GetProcAddress(module,"GenesisReadOffers")))read(emitOffer);
 }
 SeedLoad loadLocalSeed(const fs::path& path){
     auto module=GetModuleHandleW(L"Randomizer.dll");

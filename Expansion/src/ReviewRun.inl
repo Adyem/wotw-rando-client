@@ -163,27 +163,21 @@
                 {44310,9902,-635.35f,-4015.19f},{58674,29265,1361.1f,-4063.04f},
                 {18793,31937,212.81f,-4510.07f}
             };
-            static_assert(std::size(sites)==genesis::buildCount);
+            static_assert(std::size(sites)==genesis::shrinePointCount);
             static size_t site=0;
             static float since=-1;
             const auto now=U::Time::get_unscaledTime();
             if(site==std::size(sites)){
-                // One synthetic shared point and one Seeker point in this copy.
-                talents.pickups.insert(genesis::mapShards[0]);
-                talents.discoveries.insert({"test-a","test-b","test-c"});
-                if(!talents.toggle(7,1)){finish("seeker setup failed");return;}
-                for(int i=0;i<6;++i){
-                    if(talents.profile!=i || talents.unspent()!=1 || !talents.toggle(i,0) ||
-                       !talents.nextBuild() || !save_talents()){finish("build write failed");return;}
+                if(talents.unspent()!=5 || talents.seekerFree()!=0){finish("shrine pool mismatch");return;}
+                for(int i=0;i<5;++i){
+                    if(!talents.toggle(i,0)){finish("shrine allocation failed");return;}
                 }
-                for(int i=0;i<6;++i){
-                    load_talents(false);load_talents(true);
-                    if(talents.profile!=i || talents.unspent()!=0 || !talents.has(i,0) || !talents.has(7,1) ||
-                       talents.seekerFree()!=0 || !talents.nextBuild() || !save_talents()){
-                        finish("build restore failed");return;
-                    }
-                    note(std::format("restored build {} with Magnet",i+1));
+                if(!save_talents()){finish("shrine write failed");return;}
+                load_talents(false);load_talents(true);
+                if(talents.budget()!=5 || talents.unspent()!=0 || talents.seekerFree()!=0){
+                    finish("shrine restore failed");return;
                 }
+                for(int i=0;i<5;++i)if(!talents.has(i,0)){finish("lost shrine allocation");return;}
                 visit_point(p,home);finish("shrines ready");return;
             }
             const auto& spot=sites[site];
@@ -232,11 +226,11 @@
                 const int slots=state->fields.m_shardSlotCount;
                 for(int repeat=0;repeat<2;++repeat){
                     SeinPickupProcessor::OnCollectedShardSlotUpgrade(p->fields.PickupHandler,reinterpret_cast<app::ShardSlotUpgradePickup*>(reward));
-                    if(talents.shrines.size()!=site+1 || talents.budget()!=0 || state->fields.m_shardSlotCount!=slots){
+                    if(talents.shrines.size()!=site+1 || talents.budget()!=int(site+1) || state->fields.m_shardSlotCount!=slots){
                         finish("unexpected shrine reward");return;
                     }
                 }
-                note(std::format("shrine {}|{} builds {} points {} native slots {}",spot.group,spot.state,talents.shrines.size()+1,talents.budget(),slots));
+                note(std::format("shrine {}|{} combat points {} native slots {}",spot.group,spot.state,talents.budget(),slots));
                 ++site;since=-1;return;
             }
             if(now-since>5){
@@ -262,11 +256,11 @@
                 load_talents(false);
                 load_talents(true);
                 const bool restored=talentFile==saved && talents.enabled && !forge.randomized &&
-                    talents.unspent()==genesis::pointCount && talents.budget()==genesis::pointCount &&
+                    talents.unspent()==genesis::mapPointCount && talents.budget()==genesis::mapPointCount &&
                     talents.pickups==std::set<int>(genesis::mapShards.begin(),genesis::mapShards.end());
                 visit_point(p,home);
                 note(std::format("Physical pickups {} budget {} restored {}",passed,talents.budget(),restored));
-                finish(passed==genesis::pointCount && restored?"all pickups":"partial pickups");return;
+                finish(passed==genesis::mapPointCount && restored?"all pickups":"partial pickups");return;
             }
             const auto& site=shardSites[index];
             auto id=genesis::mapShards[index];

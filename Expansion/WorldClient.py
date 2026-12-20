@@ -86,6 +86,28 @@ for path in (projects / "Randomizer").rglob("*"):
         continue
     rel = path.relative_to(projects)
     source = read(rel)
+    if rel.as_posix() == "Randomizer/features/secrets.cpp":
+        assert source.count("core::settings::show_secrets()") == 1
+        source = '#include "SeekerRules.h"\n' + source.replace(
+            "core::settings::show_secrets()", "genesis::useSecretSetting() && core::settings::show_secrets()")
+    if rel.as_posix() == "Randomizer/game/shops/shop.cpp":
+        source += """
+// Only surface visible stock from the currently loaded world. Keep hidden offers private.
+extern "C" __declspec(dllexport) void GenesisReadOffers(void (*emitOffer)(const char*,const char*,int)) {
+    using namespace randomizer::game::shops;
+    if(!initialized || !emitOffer)return;
+    const auto list=[&](const char* vendor,auto& shop){
+        for(auto* item:shop.slots()){
+            if(item->visibility!=SlotVisibility::Visible || is_owned(*item))continue;
+            const auto title=item->normal.name.get();
+            if(!title.empty())emitOffer(vendor,title.c_str(),item->cost.get<int>());
+        }
+    };
+    list("Twillen",twillen_shop());
+    list("Opher",opher_shop());
+    list("Lupo",lupo_shop());
+}
+"""
     if rel.as_posix() == "Randomizer/seed/items/refill.cpp":
         start = source.index("        const auto refill_both =")
         end = source.index("        const auto actual_type", start)

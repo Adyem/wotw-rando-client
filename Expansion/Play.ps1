@@ -212,7 +212,7 @@ if ($WaitForExit -or $CheckStartup) {
         startupCheck = [bool]$CheckStartup
         processId = $process.Id
         endedUtc = [DateTime]::UtcNow.ToString('o')
-        gameReady = $events -contains 'Genesis 0.1.4 GameReady'
+        gameReady = $events -contains 'Genesis 0.1.5 GameReady'
         titleSubmitted = $events -contains 'Title screen label submitted'
         loaderShutdown = $events -contains 'Loader shutdown complete'
         exitCode = $process.ExitCode

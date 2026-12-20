@@ -358,7 +358,7 @@ struct Campaign : SeedValue {
     }
     void configure(int d){
         if(page==6 || page==7){
-            if(page==6 && option==2 && disableFilter)return;
+            if(page==6 && ((option==2 && disableFilter) || (talents && option+1==std::size(mapOptions))))return;
             const auto& opt=page==6?mapOptions[option]:playOptions[option];
             auto& current=page==6?mapValues[option]:playValues[option];
             current=opt.max==1?!current:std::clamp(current+opt.step*d,opt.min,opt.max);

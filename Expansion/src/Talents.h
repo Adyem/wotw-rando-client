@@ -1,5 +1,6 @@
 #pragma once
 #include "Skulls.h"
+#include "TalentPoints.h"
 #include <array>
 #include <algorithm>
 #include <bit>
@@ -58,8 +59,14 @@ inline constexpr Talent launch[]={
     {"Gale","Your first hit within 2s of Launch deals 15%\nless damage and doubles knockback."}
 };
 inline constexpr Talent seeker[]={
-    {"Map Sense","Reveal terrain 3m farther up, down, left\nand right as Ori explores."},{"Magnet","Double the distance from which Ori attracts\nnearby pickups."},
-    {"Prospector","Each new Gorlek Ore pickup restores 1 energy."},{"Treasure Chain","Find Gorlek Ore within 90s of the last pickup\nto gain 50 Spirit Light."}
+    {"Secret","Reveal hidden passages with the original\nSecret shard effect."},
+    {"Magnet","Double pickup attraction range outside combat."},
+    {"Prospector","Highlight uncollected ore within 12m.\nIn shuffled worlds, mark ore locations."},
+    {"Treasure Chain","Find two ores within 90s outside combat.\nGain 50 Spirit Light on the second find."},
+    {"Archivist","View remaining field pickups by region.\nOn the map, press LS or F7."},
+    {"Keen Eye","Highlight breakable walls within 12m\nwhile outside combat."},
+    {"Merchant's Memory","Read shop offers without buying.\nOn the map, press LS or F7."},
+    {"Echoes","Stand still for 1s outside combat to sense\nthe direction of the nearest field pickup."}
 };
 // Seeker stays at index 7 in existing saves and in the merchant inventory.
 inline constexpr int branchOrder[]={12,0,4,3,1,2,15,16,13,5,14,8,10,9,11,6,7};
@@ -201,9 +208,10 @@ inline constexpr Talent lessons[]={
     {"Quickshot","Hit again within 0.6s to add 0.08s of stun."},
     {"Last Light","Release below 30% life to gain 0.5 energy."},
     {"Dive","First hit within 2s of a dive restores 1 life."},
-    {"Prospector","Each new Gorlek Ore pickup restores 2 life."}
+    {"Prospector","Extend ore highlights from 12m to 20m."}
 };
 struct Talents {
+    static constexpr int refundCost=50;
     bool combatLock=true;
     Skulls skulls; // Independent of the talent system toggle.
     static constexpr int trees=16, choices=15, limit=5;
@@ -212,23 +220,10 @@ struct Talents {
     std::set<std::string> shrines,discoveries;
     std::set<int> pickups;
     unsigned upgrades=0;
-    int profile=0;
-    std::array<std::array<unsigned,trees>,6> builds{};
     int lessonNode(int index)const{return index==7?2:4;}
     bool trained(int n)const{return (upgrades&(1u<<n))!=0;}
-    bool nextBuild(){
-        if(shrines.empty())return false;
-        int target=(profile+1)%int(shrines.size()+1);
-        for(int i=0;i<trees;i++){
-            int branch=i<7?i:i+1;
-            builds[profile][i]=selected[branch];
-            selected[branch]=builds[target][i];
-            builds[target][i]=0;
-        }
-        profile=target;return true;
-    }
     int spent(int tree) const {return std::popcount(selected[tree]);}
-    int budget()const{return std::min(22,int(pickups.size()));}
+    int budget()const{return int(pickups.size()+shrines.size());}
     static constexpr int branchCount(int section){
         int count=0;
         for(int tree=0;tree<=trees;tree++)if(group(tree)==section)++count;
@@ -250,14 +245,9 @@ struct Talents {
     }
     int seekerFree()const{return std::min(4,int(discoveries.size())/3)-spent(7);}
     bool has(int tree,int i)const{return enabled && (selected[tree] & (1u<<i));}
-    float pickupRange(float base)const{return base*(has(7,1)?2.f:1.f)*(has(13,0)?1.25f:1.f);}
-    float revealRange()const{return has(7,0)?3.f:0.f;}
-    struct OreReward {float energy,life;int light;};
-    OreReward oreReward(float elapsed)const{
-        const bool prospector=has(7,2);
-        return {prospector?1.f:0.f,prospector && trained(7)?2.f:0.f,
-                has(7,3) && elapsed>=0 && elapsed<=90?50:0};
-    }
+    float pickupRange(float base,bool safe=true)const{return base*(safe && has(7,1)?2.f:1.f)*(has(13,0)?1.25f:1.f);}
+    float oreRange()const{return has(7,2)?(trained(7)?20.f:12.f):0.f;}
+    int chainReward(float elapsed)const{return has(7,3) && elapsed>=0 && elapsed<=90?50:0;}
     float motionScale(int tree)const{return tree>=8 && tree<=11 && has(tree,4)?1.1f:1.f;}
     float launchCooldown(float base)const{return has(6,0)?base*.9f:base;}
     struct LaunchReward {float energy,life,tempo;};
@@ -271,21 +261,17 @@ struct Talents {
         return true;
     }
     bool valid()const{
-        if(profile<0 || profile>int(shrines.size()) || profile>=6 || upgrades>255)return false;
-        for(int i=0;i<6;i++){
-            int n=0;
-            for(unsigned v:builds[i]){if(!valid_tree(v))return false;n+=std::popcount(v);}
-            if(n>budget() || (n && (i==profile || i>int(shrines.size()))))return false;
-        }
-        return pickups.size()<=22 && shrines.size()<=5 && selected[7]<16 && seekerFree()>=0 && unspent()>=0 &&
-            std::all_of(selected.begin(),selected.end(),valid_tree);
+        if(upgrades>255 || pickups.size()>mapPointCount || shrines.size()>shrinePointCount ||
+           selected[7]>=(1u<<std::size(seeker)) || seekerFree()<0 || unspent()<0)return false;
+        for(int i=0;i<=trees;i++)if(i!=7 && !valid_tree(selected[i]))return false;
+        return true;
     }
     enum class Choice { Buy, Refund, Disabled, Prerequisite, Dependent, Capstone, Full, Shared, Exploration };
     Choice choice(int tree,int i)const{
         using enum Choice;
-        if(!enabled || tree<0 || tree>trees || i<0 || i>=(tree==7?4:choices))return Disabled;
+        if(!enabled || tree<0 || tree>trees || i<0 || i>=(tree==7?int(std::size(seeker)):choices))return Disabled;
         unsigned mask=selected[tree],bit=1u<<i;
-        if(mask&bit)return valid_tree(mask^bit)?Refund:Dependent;
+        if(mask&bit)return tree==7 || valid_tree(mask^bit)?Refund:Dependent;
         if(tree==7)return seekerFree()>0?Buy:Exploration;
         if(i>=12 && (mask>>12))return Capstone;
         if(spent(tree)>=limit)return Full;
@@ -296,13 +282,13 @@ struct Talents {
         using enum Choice;
         switch(choice(tree,i)){
             case Buy:return tree==7?"A   Spend 1 Seeker point":"A   Spend 1 shared point";
-            case Refund:return tree==7?"A   Refund 1 Seeker point":"A   Refund 1 shared point";
+            case Refund:return "A   Refund 1 point for 50 Spirit Light";
             case Dependent:return "Refund later tiers first.";
             case Capstone:return "Refund your current capstone first.";
             case Full:return "Branch full. Refund one of its 5 points.";
             case Prerequisite:return "Choose a talent in the previous tier first.";
-            case Shared:return budget()==22?"All 22 points spent. Refund one to switch.":"Find a talent point or refund a choice.";
-            case Exploration:return "Find 3 unique ores per Seeker point.";
+            case Shared:return budget()==combatPointCount?"All 27 points spent. Refund one to switch.":"Find a talent point or refund a choice.";
+            case Exploration:return discoveries.size()>=12?"All 4 Seeker points spent.":"Find 3 unique ores per Seeker point.";
             default:return "Talents unavailable.";
         }
     }
@@ -313,6 +299,19 @@ struct Talents {
         v^=1u<<i;
         if(valid())return true;
         v^=1u<<i;return false;
+    }
+    enum class Edit { Denied, Insufficient, Failed, Learned, Refunded };
+    template<class Commit>
+    Edit editChoice(int tree,int i,int light,Commit commit){
+        const auto action=choice(tree,i);
+        if(action!=Choice::Buy && action!=Choice::Refund)return Edit::Denied;
+        const int price=action==Choice::Refund?refundCost:0;
+        if(price && light<price)return Edit::Insufficient;
+        const auto prior=selected[tree];
+        if(!toggle(tree,i))return Edit::Denied;
+        if(commit(price))return price?Edit::Refunded:Edit::Learned;
+        selected[tree]=prior;
+        return Edit::Failed;
     }
     float regenGuard(bool aura)const{
         return (has(5,1)?.04f:0.f)+(aura && has(5,5)?.15f:0.f);
@@ -536,5 +535,5 @@ static_assert([]{
     for(int tree:branchOrder)seen|=1u<<tree;
     return std::popcount(seen)==Talents::trees+1;
 }());
-static_assert(Talents::choices==Talents::limit*3 && Talents::trees*Talents::limit>=22);
+static_assert(Talents::choices==Talents::limit*3 && Talents::trees*Talents::limit>=combatPointCount);
 }

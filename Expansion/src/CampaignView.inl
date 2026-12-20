@@ -155,6 +155,9 @@
                 if(c.page==6 || c.page==7){
                     const auto& p=c.page==6?genesis::mapOptions[i]:genesis::playOptions[i];
                     int value=c.page==6?c.mapValues[i]:c.playValues[i];
+                    if(c.page==6 && c.talents && i+1==std::size(genesis::mapOptions)){
+                        label(83,y+8,p.name,dim);label(570,y+8,"Requires Secret in Seeker",dim);continue;
+                    }
                     bool disabled=c.page==6 && i==2 && c.disableFilter;
                     label(83,y+8,p.name,disabled?dim:white);
                     label(disabled?570:830,y+8,disabled?"Disabled by world logic filter":
@@ -197,7 +200,7 @@
                         const int index=c.option;
                         const std::string_view key=genesis::headers[index];
                         const char* hint=genesis::headerInfo[index].hint;
-                        if(c.talents && index==genesis::utilityHeader)hint="Twillen sells 5 of the 22 talent points and Water Breath.";
+                        if(c.talents && index==genesis::utilityHeader)hint="Twillen sells 5 of the 27 combat points and Water Breath.";
                         if(c.talents && key=="fragment_overflow")hint="With General Utility's Overflow, life and energy fragments refill both resources.";
                         label(83,531,hint,dim);
                     }
@@ -246,7 +249,7 @@
             leaf(560,141,gold);
             label(600,129,std::format("World settings     {} / {}",current+1,order.size()),gold);
             filament(552,162,326,gold);
-            label(600,184,c.talents?"22 shard pickups grant talent points.":"Classic Spirit Shards and slots.",white);
+            label(600,184,c.talents?"22 map points and 5 shrine points.":"Classic Spirit Shards and slots.",white);
             if(c.talents)label(600,219,"Seeker earns separate exploration points.",dim);
             label(600,285,!c.elements?"Original weapons only.":c.shuffle?"Find elemental variants in the world.":"Buy variants at Twillen's workshop.",white);
             label(600,353,c.shuffle?std::format("Logic    /    {}",genesis::logicNames[c.logic]):"Original world layout",cyan);
