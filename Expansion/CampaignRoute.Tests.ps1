@@ -25,7 +25,7 @@ foreach($slot in 0..9){
     if($back.ReturnSlot -cne $other -or $null -ne $back.World){throw 'Wrong return slot'}
     Assert-RejectedRoute $folder $true $true
     Assert-RejectedRoute $folder $false
-    foreach($options in '000','011','101','110','211','2111010010011','21110100100110','21110100100111'){
+    foreach($options in '000','011','101','110','211','2111010010011','21110100100110','21110100100111','21110100100111010400','21110100100110400050','2111100000000110010400200100'){
         [IO.File]::WriteAllText("$folder\next-world.txt","standard:${other}:$options")
         $standard=& $route -Runtime $folder -FromWorld
         if($standard.ReturnSlot -cne $other -or $standard.Options -cne $options -or $standard.World){throw 'Wrong standard campaign settings'}

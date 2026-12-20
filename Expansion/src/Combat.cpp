@@ -846,19 +846,20 @@ namespace {
         next::Moon::EnemyEntity::OnUpdate(self);
     }
     void boss_combat(){
-        combat.engage();
+        skullEncounter.signal(Unity::Time::get_fixedTime());
+        if(talents.combatLock)combat.engage();
         if(review::encounterCheck)review::bossVisibleAt=U::Time::get_unscaledTime();
     }
     IL2CPP_INTERCEPT(void, BossHealthbar, FixedUpdate,app::BossHealthbar* self){
         next::BossHealthbar::FixedUpdate(self);
-        if(enabled && inWorld && talents.combatLock && self->fields.m_visible)boss_combat();
+        if(enabled && inWorld && self->fields.m_visible)boss_combat();
     }
     IL2CPP_INTERCEPT(void, BossHealthbar2, FixedUpdate,app::BossHealthbar2* self){
 #ifdef GENESIS_GLADES_TRIAL
         if(keeperBar.update(self))return;
 #endif
         next::BossHealthbar2::FixedUpdate(self);
-        if(enabled && inWorld && talents.combatLock && (self->fields.m_visible || app::classes::BossHealthbar2::get_ShouldBeShown(self)))
+        if(enabled && inWorld && (self->fields.m_visible || app::classes::BossHealthbar2::get_ShouldBeShown(self)))
             boss_combat();
     }
     IL2CPP_INTERCEPT(void, GameController, FixedUpdate, app::GameController* self) {
@@ -1204,7 +1205,12 @@ namespace {
         auto* hp=app::classes::SeinDamageReciever::get_HealthController(self);
         float before=hp?app::classes::SeinHealthController::get_Amount(hp):0;
         if(owner && owner->fields.m_Entity) hit->fields.m_amount*=float(effects.markFactor(owner->fields.m_Entity));
-        hit->fields.m_amount*=talents.skulls.incoming(owner && owner->fields.m_Entity);
+        auto* attacker=owner?owner->fields.m_Entity:nullptr;
+        const bool bossHit=boss_attacker(attacker);
+        const float incomingFactor=talents.skulls.incoming(attacker!=nullptr,bossHit);
+        if(review::encounterCheck && review::running && attacker)
+            review::note(std::format("skull hit bossGroup {} factor {} raw {}",bossHit,incomingFactor,hit->fields.m_amount));
+        hit->fields.m_amount*=incomingFactor;
         if(talents.enabled){
             float factor=talents.incoming()-talents.motionGuard(movement.tree,Unity::Time::get_time()-movement.start);
             auto since=Unity::Time::get_time()-lastLaunch;
@@ -1733,22 +1739,24 @@ namespace {
             review::finish("unexpected skull test world");return;
         }
         if(step==0){
-            if(talents.skulls.mask!=3){review::finish("new game lost skulls");return;}
+            if(talents.skulls.mask!=3075 || talents.skulls.titanBonus!=60 || talents.skulls.wrathBonus!=70 ||
+               talents.skulls.colossusBonus!=40 || talents.skulls.furyBonus!=30){review::finish("new game lost skulls");return;}
             if(GameController::get_InputLocked(self) || GameController::get_IsSuspended(self))return;
             MenuScreenManager::ShowMenuScreen(menu,ScreenId::Inventory,true,false,true);
         }else if(step==1){
             if(!book()){review::finish("inventory did not open");return;}
-            enter_debug(0);cursor=Preset;
-        }else if(step<=8){
-            constexpr unsigned keys[]={Up,Accept,Accept,Down,Down,Accept,0};
+            enter_debug(0);cursor=SkullRow;
+        }else if(step<=12){
+            constexpr unsigned keys[]={Accept,Accept,Down,Right,Down,Left,Down,Right,Down,Accept,0};
             pending=keys[step-2];menu_update();
-            if(step==8){
-                if(!open || debugSkull!=Skull::Famine || talents.skulls.mask!=6){
+            if(step==12){
+                if(!open || debugSkull!=Skull::Famine || talents.skulls.mask!=3078 || talents.skulls.wrathBonus!=80 ||
+                   talents.skulls.colossusBonus!=30 || talents.skulls.furyBonus!=40){
                     review::finish("debugger skull selection failed");return;
                 }
                 U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"SkullDebug.png").wstring()));
             }
-        }else if(step==9){
+        }else if(step==13){
             pending=Back;menu_update();
             if(debugSkull>=0 || !open){review::finish("debugger skull back failed");return;}
             leave_debug();MenuScreenManager::HideMenuScreen(menu,false,true);
@@ -1762,7 +1770,7 @@ namespace {
             GameController::GoBackToMainMenu(self,false,app::RestartReason__Enum::Quit);
             return;
         }
-        due=now+(step==0 || step==8 || step==9?1.f:.35f);
+        due=now+(step==0 || step==12 || step==13?1.f:.35f);
         ++step;
     }
     IL2CPP_INTERCEPT(void, GameController, Update, app::GameController* self) {
@@ -1777,6 +1785,11 @@ namespace {
         last=now;
         if(!frozen) elapsed+=dt;
         practice.advance(dt,frozen);
+        // Poll mouse edges per rendered frame. FixedUpdate can skip wheel ticks.
+        if(!review::running){
+            if(campaignOpen && campaign.skullCursor>=0)skull_pointer(campaign.skullCursor,campaign.skulls,now);
+            else if(!campaignOpen && open && debugSkull>=0)skull_pointer(debugSkull,talents.skulls,now);
+        }
         if(campaignOpen){update_campaign(self);return;}
         if(!inWorld && worldOpened>=0)dispatch_world();
         if(review::profiles && review::playing()){
@@ -1943,7 +1956,9 @@ namespace {
             review::note(std::format("Gameplay visit {} slot {} randomizer {} forge {} file {}",review::visits,slot,worldClient,forge.randomized,talentFile.string()));
             if(review::skullCheck){
                 if(slot!=1 || worldClient || forge.randomized || forge.enabled || !talents.enabled ||
-                   talentFile.empty() || talents.skulls.mask!=6 || int(GameController::get_GameDifficultyMode(self))!=2){
+                   talentFile.empty() || talents.skulls.mask!=3078 || talents.skulls.titanBonus!=60 ||
+                   talents.skulls.colossusBonus!=30 || talents.skulls.furyBonus!=40 ||
+                   talents.skulls.wrathBonus!=80 || int(GameController::get_GameDifficultyMode(self))!=2){
                     review::finish("skull reload mismatch");return;
                 }
                 review::note("skull overrides restored");
@@ -2324,23 +2339,40 @@ namespace {
     void draw_skulls(const genesis::Skulls& mods,int cursor,bool debug){
         using S=genesis::Skulls;
         constexpr Color blue{.31f,.91f,1,1},faint{.58f,.78f,.89f,1},gold{1,.8f,.39f,1};
-        for(int i=0;i<S::Count;i++){
-            float y=117+i*42.f;
+        for(int row=0;row<S::Count;row++){
+            int i=S::order[row];
+            float y=117+row*S::rowHeight;
             bool on=mods.has(S::Id(i)),focus=cursor==i;
-            if(focus)selection(65,y,395,39);
+            if(focus)selection(65,y,395,S::rowHeight-3);
             if(on)glow(89,y+19,27,27,gold,.75f);
             label(108,y+7,S::entries[i].name,focus?white:on?gold:faint);
-            label(373,y+7,on?"On":"Off",on?gold:faint);
+            if(on && S::adjustable(i)){
+                int bonus=mods.bonus(i);
+                label(325,y+7,"<",bonus>S::minimum?blue:faint);
+                label(361,y+7,std::format("+{}%",bonus),gold);
+                label(432,y+7,">",bonus<S::maximum?blue:faint);
+            }else label(373,y+7,on?"On":"Off",on?gold:faint);
         }
         const auto& item=S::entries[cursor];
         label(525,120,item.name,gold);
         label(830,120,std::format("{} active",mods.count()),blue);
         filament(518,148,390,blue);
-        label(525,160,item.rule,white);
+        if(S::adjustable(cursor) && mods.has(S::Id(cursor))){
+            auto target=cursor==S::Titan || cursor==S::Wrath?"Regular enemies":"Bosses and reinforcements";
+            label(525,160,std::format("{}    +{}% {}",target,mods.bonus(cursor),
+                  cursor==S::Titan || cursor==S::Colossus?"health":"damage"),white);
+        }
+        else label(525,160,item.rule,white);
         label(525,187,item.detail,faint);
-        label(525,230,std::format("Skulls    /    Enemy hits on Ori    {:.2f}x",mods.incoming(true)),gold);
-        label(525,258,std::format("Skulls    /    Ori's hits on foes    {:.2f}x",mods.outgoing(false)),blue);
-        if(mods.has(S::Resistance))label(525,286,std::format("Repeated element    {:.3f}x",mods.outgoing(true)),faint);
+        label(525,218,"Skull effects",blue);label(731,218,"Health",blue);label(832,218,"Damage",blue);
+        for(int boss=0;boss<2;++boss){
+            float y=244+boss*24.f;
+            label(525,y,boss?"Bosses and reinforcements":"Regular enemies",faint);
+            label(731,y,std::format("{:.2f}x",mods.health(1,boss)),gold);
+            label(832,y,std::format("{:.2f}x",mods.incoming(true,boss)),gold);
+        }
+        label(525,298,std::format("Ori's hits    {:.2f}x",mods.outgoing(false)),blue);
+        if(mods.has(S::Resistance))label(697,298,std::format("Repeated element    {:.3f}x",mods.outgoing(true)),faint);
         if(debug){
             draw_difficulty_table();
             label(525,588,feedback.empty()?"Changes save to this world only.":feedback,gold);
@@ -2349,7 +2381,10 @@ namespace {
             label(525,443,"after you start this world.",faint);
         }
         filament(65,561,900,blue);
-        label(65,588,"D-pad   Choose       A   Toggle       B   Return",blue);
+        label(65,583,"Up / Down    Choose     A / Enter / Click    Toggle",blue);
+        label(65,614,"B / Esc    Return",blue);
+        if(S::adjustable(cursor) && mods.has(S::Id(cursor)))
+            label(525,614,"Hold left / right or scroll     +10% to +400%",blue);
     }
     #include "CampaignView.inl"
     constexpr Color cyan{.31f,.91f,1,1},dim{.58f,.78f,.89f,1};
@@ -2442,6 +2477,7 @@ void draw_genesis(bool title) {
         end_trial();
 #endif
         combat={};
+        skullEncounter={};
         // Debugger overrides belong to this visit. A respawn in the same
         // world keeps the selected affinity via reset_regen_player().
         reset_regen_player();

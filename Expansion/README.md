@@ -14,26 +14,30 @@ An enemy targeting Ori within 18 metres, an active combat shrine, a visible boss
 
 ## Skulls
 
-Open **Skulls** above **Start game** when creating either kind of world. Move with the D-pad and use A to switch each modifier on or off. B returns to setup with the draft choices intact. The damage preview shows the combined skull multipliers before talents and native difficulty adjustments. All ten choices are optional and default to off.
+Open **Skulls** above **Start game** when creating either kind of world. Move with the D-pad and use A to switch each modifier on or off. B returns to setup with the draft choices intact. The damage preview shows the combined skull multipliers before talents and native difficulty adjustments. All twelve choices are optional and default to off.
 
 Continue shows a read-only list of active skulls. The debugger's **Skulls** row is the only editor after creation. Its changes save immediately to the selected world's expansion progress file. A saved override with every skull off takes precedence over the original campaign choices.
 
 | Skull | Effect |
 |---|---|
-| Titan | Ordinary enemies spawn with 50% more health. Bosses keep their normal health. |
-| Wrath | Enemy hits deal 50% more damage. |
+| Titan | Ordinary enemies spawn with +10% to +400% health. Bosses keep their normal health. |
+| Wrath | Regular enemies deal +10% to +400% damage to Ori. |
+| Colossus | Bosses and enemies spawned during a boss fight gain +10% to +400% health. |
+| Fury | Bosses and enemies spawned during a boss fight deal +10% to +400% damage to Ori. |
 | Famine | Health and energy refill pickups grant half their usual amount. |
 | Hollow | Blocks Regenerate, including the debugger's queued cast. |
 | Eclipse | Hides enemy health bars. |
 | Resistance | A direct weapon hit of the same element within three seconds deals 25% less damage to that foe. |
-| Blood Pact | Ori deals 50% more damage to enemies and takes double damage. With Wrath, enemy hits deal triple damage. |
+| Blood Pact | Ori deals 50% more damage to enemies and takes double damage. With Wrath at +50%, enemy hits deal triple damage. |
 | Frenzy | Crabs, jumping mantises and lizard groups use 20% shorter attack cooldowns. |
 | Volatile | A slain enemy leaves a warning ring. After one second the blast deals 10 base damage within three units. |
 | Iron | After death, return to the last Spirit Well saved in this world. Until the first well, use ordinary checkpoints. |
 
+The native boss category and the active boss bar determine which pair applies at spawn. Damage follows the attacker's classification, even if a later phase hides the bar. Combat lock can be off. Enemies already present before the fight keep their regular classification. Older saves keep their existing skull choices with both boss modifiers off.
+
 Skulls do not change the seed generator's route assumptions. Recovery restrictions and increased damage may make a generated route harder than its logic rating suggests.
 
-Use `Review.cmd -SkullCheck` for the recorded persistence scenario. It creates a disposable Hard world with Titan and Wrath, replaces Titan with Famine through the debugger, returns to the title screen, then selects Continue in the same process. It checks the resulting modifiers in the Continue panel, gameplay and saved progress, and compares the untouched slot's save hash. Inspect `SkullSetup.png`, `SkullDebug.png`, `Continue1.png` and `review.mp4` in the run's WorldSession folder. This scenario checks selection and persistence. Individual combat effects require gameplay checks.
+Use `Review.cmd -SkullCheck` for the recorded persistence scenario. It creates a disposable Hard world with all four adjustable skulls, replaces Titan with Famine and adjusts Wrath, Colossus and Fury through the debugger, returns to the title screen, then selects Continue in the same process. It checks the resulting modifiers in the Continue panel, gameplay and saved progress, and compares the untouched slot's save hash. Inspect `SkullSetup.png`, `SkullDebug.png`, `Continue1.png` and `review.mp4` in the run's WorldSession folder. This scenario checks selection and persistence. Individual combat effects require gameplay checks.
 
 Run `Review.cmd -EncounterCheck` to visit the Hornbug arena and activate a combat shrine on a disposable copy. The recording checks the native boss bar and shrine state alongside the combat lock. This is separate from the shrine reward test.
 
@@ -112,7 +116,7 @@ With Steam running and Ori closed, double-click **Launch.cmd** here or run `.\Ex
 
 Return to the title to switch between vanilla and randomized worlds. The combined client applies the selected slot’s settings without closing Ori. **Standard.cmd** starts the vanilla-only client. Installations without the combined build use the previous launcher, which restarts Ori when switching modes.
 
-The title should show Genesis 0.1.0 and Dev build. Use only a local profile. Local campaign files go to Expansion/build/phase1/runtime/Practice/SandboxSaves. Practice.cmd uses the same saves. The diagnostic switch `-LoaderOnly` runs the older loader without the campaign screen and retains its separate runtime/SandboxSaves folder. Account services and settings can still be shared. The build remains experimental. Windows recorded a shutdown fault on both the staged game and the original Steam launch. See docs/Compatibility.md for the observations.
+The startup log should show `Genesis 0.1.4 GameReady`. Use only a local profile. Local campaign files go to Expansion/build/phase1/runtime/Practice/SandboxSaves. Practice.cmd uses the same saves. The diagnostic switch `-LoaderOnly` runs the older loader without the campaign screen and retains its separate runtime/SandboxSaves folder. Account services and settings can still be shared. The build remains experimental. Windows recorded a shutdown fault on both the staged game and the original Steam launch. See docs/Compatibility.md for the observations.
 
 ## In-game practice
 

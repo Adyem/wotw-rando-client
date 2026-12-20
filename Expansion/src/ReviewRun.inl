@@ -108,6 +108,11 @@
             SeinHealthController::set_Amount(hp,SeinHealthController::get_MaxHealth(hp));
             if(phase==2 && now-since<1)return;
             if(phase==0 || phase==2){
+                if(phase==0){
+                    auto& mods=talents.skulls;
+                    mods.mask=(1u<<Skull::Titan)|(1u<<Skull::Wrath)|(1u<<Skull::Colossus)|(1u<<Skull::Fury);
+                    mods.titanBonus=60;mods.wrathBonus=70;mods.colossusBonus=40;mods.furyBonus=30;
+                }
                 visit_point(p,phase==0?app::Vector3{-81,-4243,home.z}:app::Vector3{-382.63f,-4337.32f,home.z});
                 ++phase;since=now;bossVisibleAt=-100;
                 note(phase==1?"enter beetle arena":"enter combat shrine");
@@ -115,12 +120,12 @@
             }
             if(now-since<2)return;
             if(phase==1){
-                if(now-bossVisibleAt<.2f && combat.locked()){
+                if(!boss && now-bossVisibleAt<.2f && combat.locked()){
                     boss=true;
                     U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"BossLock.png").wstring()));
                     note("boss bar and combat lock active");
                 }
-                if(boss || now-since>17){phase=2;since=now;}
+                if((boss && now-since>12) || now-since>17){phase=2;since=now;}
                 return;
             }
             if(phase==3 && !shrine && !ShrineCombat::IsAnyShrineRunning() && now-since<19){

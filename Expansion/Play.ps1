@@ -14,11 +14,6 @@ if($package){
     Assert-GenesisRuntime
     if(!$nativeEvents){throw 'Missing GenesisEvents.exe. Repair Genesis.'}
     Assert-GenesisPackage $PSScriptRoot
-    if(!$PrepareOnly -and !(Get-Process oriwotw -ErrorAction SilentlyContinue)){
-        . "$PSScriptRoot\Updates.ps1"
-        $installed=(Get-Content -Raw -Encoding utf8 -LiteralPath "$PSScriptRoot\Genesis.package.json"|ConvertFrom-Json).version
-        if(Invoke-GenesisUpdateCheck $installed){return}
-    }
     if($ReviewId -or $World -or $LoaderOnly -or $CheckStartup -or $StandardOnly -or $LiveReview){throw 'Use the development build for diagnostics.'}
     . "$PSScriptRoot\SteamLaunch.ps1"
     $steamLaunch=(Get-GenesisLaunchMode (Split-Path -Parent $PSScriptRoot)) -eq 'Steam'
@@ -217,7 +212,7 @@ if ($WaitForExit -or $CheckStartup) {
         startupCheck = [bool]$CheckStartup
         processId = $process.Id
         endedUtc = [DateTime]::UtcNow.ToString('o')
-        gameReady = $events -contains 'Genesis 0.1.0 GameReady'
+        gameReady = $events -contains 'Genesis 0.1.4 GameReady'
         titleSubmitted = $events -contains 'Title screen label submitted'
         loaderShutdown = $events -contains 'Loader shutdown complete'
         exitCode = $process.ExitCode

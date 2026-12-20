@@ -3,7 +3,7 @@
 
 namespace genesis {
 struct Barrier {
-    static constexpr float cost=1.f, duration=6.f, radius=4.f;
+    static constexpr float cost=2.5f, duration=6.f, radius=4.f;
     Affinity kind=Original;
     float age=0,held=0,capacity=0,left=0,gap=1,flash=0,fade=0,nextSound=0;
     bool charging=false,ending=false;
@@ -15,10 +15,10 @@ struct Barrier {
         capacity=left=10+15*charge();
         flash=.22f;
     }
-    bool start(Affinity element,float energy){
+    bool start(Affinity element,float energy,bool grounded){
         if(visible() || ending || energy<cost)return false;
         *this={};kind=element;
-        charging=kind==Radiant;
+        charging=kind==Radiant && grounded;
         if(!charging)activate();
         return true;
     }
@@ -35,11 +35,12 @@ struct Barrier {
         gap=0;
         return hit?.2f:.08f;
     }
-    bool tick(float dt,bool down){
+    bool tick(float dt,bool down,bool grounded){
         if(dt<=0)return false;
         gap+=dt;flash=std::max(0.f,flash-dt);fade=std::max(0.f,fade-dt);
         if(charging){
-            held=std::min(3.f,held+dt);
+            if(!grounded){*this={};return false;}
+            if(down)held=std::min(3.f,held+dt);
             if(!down || held>=3)activate();
         }else if(active()){
             age=std::min(duration,age+dt);

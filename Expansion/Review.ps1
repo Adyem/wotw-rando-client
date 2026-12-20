@@ -399,8 +399,10 @@ try {
                     if(!(Test-Path -LiteralPath "$session\$name")){throw "Missing $name"}
                 }
                 $progress=@(Get-ChildItem -LiteralPath "$run\SandboxSaves" -Filter 'talents-1-*.json')
-                if($progress.Count -ne 1 -or (Get-Content -Raw -LiteralPath $progress[0].FullName | ConvertFrom-Json).skulls -ne 6){
-                    throw 'Expected Wrath and Famine on the disposable standard world'
+                if($progress.Count -ne 1){throw 'Expected one disposable save'}
+                $mods=Get-Content -Raw -LiteralPath $progress[0].FullName | ConvertFrom-Json
+                if($mods.skulls -ne 3078 -or $mods.titanBonus -ne 60 -or $mods.wrathBonus -ne 80 -or $mods.colossusBonus -ne 30 -or $mods.furyBonus -ne 40){
+                    throw 'Incorrect regular or boss skull settings after reloading'
                 }
                 if(!(Select-String -Quiet -SimpleMatch 'skull overrides restored' -LiteralPath "$session\modloader_log.csv")){
                     throw 'Missing live skull reload'
@@ -533,7 +535,7 @@ if($ArsenalCheck){
     }
     if($ShieldCheck){
         if((Get-Content "$session\done.txt") -ne 'shield ready'){throw "Check the Shield timeline in $session"}
-        foreach($i in 0..6){foreach($phase in 'Active','Hit','Break','Single-Rise','Single-Peak','Single-Fall','Single-Landed','Double-Rise','Double-Peak','Double-Fall','Double-Landed'){
+        foreach($i in 0..6){foreach($phase in 'AirCast','Active','Hit','Break','Single-Rise','Single-Peak','Single-Fall','Single-Landed','Double-Rise','Double-Peak','Double-Fall','Double-Landed'){
             if(!(Test-Path "$session\Shield-$i-$phase.png")){throw "Missing Shield $i $phase"}
         }}
         Write-Output "Shield captures in $session";return

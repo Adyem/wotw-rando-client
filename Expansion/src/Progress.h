@@ -39,6 +39,8 @@ inline nlohmann::json encodeProgress(const Talents& talents,const Forge& forge,c
         {"regenerate",int(forge.recovery)},
         {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
         {"pickups",talents.pickups},{"upgrades",talents.upgrades},{"skulls",talents.skulls.mask},
+        {"titanBonus",talents.skulls.titanBonus},{"wrathBonus",talents.skulls.wrathBonus},
+        {"colossusBonus",talents.skulls.colossusBonus},{"furyBonus",talents.skulls.furyBonus},
         {"lastWell",talents.skulls.wellSaved?nlohmann::json::array({talents.skulls.x,talents.skulls.y,talents.skulls.z}):nlohmann::json(nullptr)}};
 }
 

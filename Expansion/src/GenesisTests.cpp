@@ -162,17 +162,32 @@ int main(int argc, char** argv) {
         CHECK(weapons[ward][3].element==Frost && weapons[ward][4].element==Umbral);
         CHECK(weapons[ward][5].element==Ember && weapons[ward][6].element==Wind);
         for(auto kind:{Original,Ember,Radiant,Storm,Frost,Wind,Umbral}){
-            Barrier b;CHECK(!b.start(kind,.99f) && b.start(kind,1) && !b.start(kind,1));
-            if(kind==Radiant){CHECK(b.charging && b.absorb(4)==4);b.tick(3,true);}
-            CHECK(b.left==(kind==Radiant?25:10));
-            CHECK(b.energy(false)==(kind==Storm?.08f:0.f) && b.energy(true)==0);
-            b.tick(.13f,false);CHECK(b.energy(true)==(kind==Storm?.2f:0.f));
-            CHECK(b.absorb(4)==0 && b.absorb(b.left+3)==3 && !b.active());
-            CHECK(b.tick(.02f,false) && !b.tick(.5f,false));
-            CHECK(b.start(kind,1));if(kind==Radiant)b.tick(1.5f,false);
-            CHECK(b.left==(kind==Radiant?17.5f:10.f));
-            CHECK(!b.tick(5.9f,false) && b.tick(.11f,false) && !b.tick(.1f,false));
+            Barrier b;
+            for(bool grounded:{false,true}){
+                CHECK(!b.start(kind,2.49f,grounded) && !b.visible());
+                CHECK(b.start(kind,2.5f,grounded) && !b.start(kind,5,grounded));
+                if(kind==Radiant && grounded){
+                    CHECK(b.charging && b.absorb(4)==4);
+                    b.tick(3,true,true);
+                }
+                CHECK(b.active() && b.left==(kind==Radiant && grounded?25:10));
+                CHECK(b.energy(false)==(kind==Storm?.08f:0.f) && b.energy(true)==0);
+                b.tick(.13f,true,false);CHECK(b.energy(true)==(kind==Storm?.2f:0.f));
+                CHECK(b.absorb(4)==0 && b.absorb(b.left+3)==3 && !b.active());
+                CHECK(b.tick(.02f,false,false) && !b.tick(.5f,false,true));
+            }
+            CHECK(b.start(kind,5,true));
+            if(kind==Radiant){
+                b.tick(1.5f,true,true);b.tick(.02f,false,true);
+                CHECK(b.left==17.5f);
+            }
+            CHECK(!b.tick(5.9f,false,false) && b.tick(.11f,false,true) && !b.tick(.1f,false,true));
         }
+        Barrier dawn;
+        CHECK(dawn.start(Radiant,2.5f,true));
+        dawn.tick(1,true,true);
+        CHECK(!dawn.tick(.02f,true,false) && !dawn.visible());
+        CHECK(dawn.start(Radiant,2.5f,false) && dawn.active() && dawn.left==10);
         CHECK(Field::make(Weapon::Shield,Frost,0,0,0).delay==2);
         WindAttempts attempts;
         int misses=0;
@@ -901,6 +916,14 @@ int main(int argc, char** argv) {
         Campaign draft;
         draft.textSeed="00012";draft.seed=17;draft.row=15;
         draft.skulls.mask=23;draft.header[15]=true;draft.shuffle=true;
+        draft.skulls.titanBonus=400;draft.skulls.wrathBonus=10;
+        draft.skulls.colossusBonus=130;draft.skulls.furyBonus=290;
+        auto priorTemplate=templates::encode(draft);
+        priorTemplate.erase("colossusBonus");priorTemplate.erase("furyBonus");
+        priorTemplate.erase("titanBonus");priorTemplate.erase("wrathBonus");
+        auto defaults=templates::decode(priorTemplate);
+        CHECK(defaults.skulls.titanBonus==50 && defaults.skulls.wrathBonus==50);
+        CHECK(defaults.skulls.colossusBonus==50 && defaults.skulls.furyBonus==50);
         draft.mapValues[0]=1;draft.playValues[0]=75;draft.trick[4]=true;
         auto data=templates::encode(draft);
         CHECK(!data.contains("seed") && !data.contains("slot"));
@@ -1109,11 +1132,70 @@ int main(int argc, char** argv) {
         }
         CHECK(loaded.skulls.incoming(true)==3.f && loaded.skulls.incoming(false)==2.f);
         CHECK(loaded.skulls.outgoing(true)==1.125f && loaded.skulls.outgoing(false)==1.5f);
-        CHECK(loaded.skulls.health(100,false)==150 && loaded.skulls.health(100,true)==100);
+        CHECK(loaded.skulls.health(100,false)==150 && loaded.skulls.health(100,true)==150);
         CHECK(loaded.skulls.cooldown(5)==4);
+        Skulls sliders;
+        CHECK(!sliders.adjust(Skulls::Titan,1) && sliders.titanBonus==50);
+        CHECK(Skulls::pointerRow(329,136)==0 && Skulls::pointerRow(434,178)==1);
+        CHECK(Skulls::pointerRow(459,151)==-1 && Skulls::pointerRow(500,136)==-1);
+        CHECK(Skulls::pointerRow(330,200)==Skulls::Colossus && Skulls::pointerRow(330,240)==Skulls::Fury);
+        CHECK(Skulls::move(Skulls::Wrath,1)==Skulls::Colossus && Skulls::move(Skulls::Famine,-1)==Skulls::Fury);
+        CHECK(Skulls::move(Skulls::Titan,-1)==Skulls::Iron && Skulls::move(Skulls::Iron,1)==Skulls::Titan);
+        Skulls battle;bool lock=true;
+        CHECK(battle.readOptions("2111100000000110010400200100",lock));
+        CHECK(!lock && battle.mask==3075 && battle.titanBonus==10 && battle.wrathBonus==400);
+        CHECK(battle.colossusBonus==200 && battle.furyBonus==100);
+        CHECK(battle.adjust(Skulls::Fury,1) && battle.furyBonus==110 && battle.wrathBonus==400);
+        CHECK(battle.adjust(Skulls::Fury,-1) && battle.adjust(Skulls::Colossus,1) && battle.colossusBonus==210);
+        CHECK(battle.adjust(Skulls::Colossus,-1));
+        SkullEncounter encounter;
+        int regular=1,boss=2,add=3;
+        CHECK(!encounter.spawn(&regular,false,1));
+        CHECK(encounter.spawn(&boss,true,1));
+        encounter.signal(2.f);
+        CHECK(encounter.spawn(&add,false,2.02f));
+        CHECK(!encounter.active(4) && encounter.boss(&add) && !encounter.boss(&regular));
+        for(auto* entity:{&add,&boss}){
+            CHECK(battle.health(100,encounter.boss(entity))==300);
+            CHECK(battle.incoming(true,encounter.boss(entity))==2);
+        }
+        CHECK(battle.health(100,encounter.boss(&regular))==110 && battle.incoming(true,false)==5);
+        CHECK(!encounter.spawn(&add,false,5) && !encounter.boss(&add));
+        CHECK(battle.incoming(false,true)==1);
+        battle.toggle(Skulls::BloodPact);
+        CHECK(battle.incoming(true,true)==4 && battle.incoming(true,false)==10);
+        t.skulls=battle;
+        CHECK(decodeProgress(encodeProgress(t,gear,seed),loaded,restored,saved));
+        CHECK(loaded.skulls.colossusBonus==200 && loaded.skulls.furyBonus==100 && loaded.skulls.mask==battle.mask);
+        CHECK(battle.readOptions("21110100100111010400",lock) && lock && battle.wrathBonus==400 && !battle.has(Skulls::Fury));
+        CHECK(!battle.readOptions("2111100000000110010400200401",lock));
+        CHECK(battle.read(Json{{"skulls",3},{"wrathBonus",400}}));
+        CHECK(battle.health(100,true)==100 && battle.incoming(true,true)==1);
+        CHECK(sliders.pointerDirection(0,325)==0);
+        sliders.toggle(Skulls::Titan);sliders.toggle(Skulls::Wrath);
+        CHECK(sliders.pointerDirection(0,325)==-1 && sliders.pointerDirection(1,438)==1);
+        CHECK(sliders.pointerDirection(1,375)==0);
+        for(int i=0;i<50;i++){sliders.adjust(Skulls::Titan,-1);sliders.adjust(Skulls::Wrath,1);}
+        CHECK(sliders.titanBonus==10 && sliders.wrathBonus==400 && sliders.health(100,false)==110);
+        CHECK(sliders.health(100,true)==100 && sliders.incoming(true)==5 && sliders.incoming(false)==1);
+        sliders.toggle(Skulls::BloodPact);
+        CHECK(sliders.incoming(true)==10 && !sliders.adjust(Skulls::BloodPact,1));
+        sliders.toggle(Skulls::Titan);
+        CHECK(sliders.health(100,false)==100 && !sliders.adjust(Skulls::Titan,1));
+        sliders.toggle(Skulls::Titan);
+        CHECK(sliders.adjust(Skulls::Titan,1) && sliders.titanBonus==20);
+        t.skulls=sliders;
+        auto scaled=encodeProgress(t,gear,seed);
+        CHECK(decodeProgress(scaled,loaded,restored,saved) && loaded.skulls.titanBonus==20 && loaded.skulls.wrathBonus==400);
+        scaled["titanBonus"]=405;
+        CHECK(!decodeProgress(scaled,loaded,restored,saved));
+        scaled.erase("titanBonus");scaled.erase("wrathBonus");
+        CHECK(decodeProgress(scaled,loaded,restored,saved) && loaded.skulls.titanBonus==50 && loaded.skulls.wrathBonus==50);
         CHECK(decodeProgress(legacy,loaded,restored,saved) && loaded.skulls.mask==0 && loaded.combatLock);
         auto meta=Json{{"slot",1},{"seed",1},{"talents",false},{"elements",false},{"skulls",3}};
         CHECK(restoreRandomizedProgress(meta,1,legacy,loaded,restored,saved) && loaded.skulls.mask==3);
+        meta["titanBonus"]=400;meta["wrathBonus"]=30;
+        CHECK(restoreRandomizedProgress(meta,1,legacy,loaded,restored,saved) && loaded.skulls.health(100,false)==500 && loaded.skulls.wrathBonus==30);
         loaded.skulls.mask=0;loaded.skulls.wellSaved=true;loaded.skulls.x=-522.5f;
         auto edited=encodeProgress(loaded,restored,saved);
         meta["combatLock"]=false;

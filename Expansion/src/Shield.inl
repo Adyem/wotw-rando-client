@@ -71,24 +71,26 @@
         int slot=forge.shieldButton;
         auto* input=gameplay && slot>=0 && has_wheel_shield() &&
             SpellInventory::GetBoundEquipmentType(p->fields.PlayerSpells,Slot(slot))==Gear::None?torch_button(slot):nullptr;
-        const bool scripted=review::running && review::shieldCheck;
-        const bool down=scripted?barrier.charging:input && input->fields.IsPressed;
-        const bool pressed=!scripted && input && down && !input->fields.WasPressed;
+        const bool down=input && input->fields.IsPressed;
+        const bool pressed=down && !input->fields.WasPressed;
         if(barrier.charging && !gameplay)return;
-        bool wasActive=barrier.active();
-        if(gameplay && (testBarrier || pressed)){
-            auto* mp=p->fields.Energy;
-            float energy=SeinEnergy::get_Current(mp);
-            bool debug=testBarrier;testBarrier=false;
+        const bool grounded=SeinCharacter::get_IsOnGround(p);
+        const bool wasActive=barrier.active();
+        auto* mp=p->fields.Energy;
+        const float energy=SeinEnergy::get_Current(mp);
+        const bool debug=gameplay && testBarrier;
+        if(gameplay && (debug || pressed)){
+            testBarrier=false;
             if(!SeinAbilityRestrictZone::IsInside_3(app::SeinAbilityRestrictZoneMask__Enum::Attack) &&
-               barrier.start(arsenal.get(Weapon::Shield).element,debug?1.f:energy)){
-                if(!debug)SeinEnergy::set_Current(mp,energy-genesis::Barrier::cost);
-                else if(barrier.charging)barrier.held=3;
+               barrier.start(arsenal.get(Weapon::Shield).element,debug?genesis::Barrier::cost:energy,grounded)){
+                if(debug && barrier.charging)barrier.held=3;
             }
         }
+        // Pay on activation so leaving the ground during a charge costs nothing.
+        if(barrier.charging && !debug && energy<genesis::Barrier::cost)barrier={};
         if(barrier.active() || barrier.charging || barrier.ending){
             // The landing pose still has upright ears for the first grounded frames.
-            if(SeinCharacter::get_IsOnGround(p)){
+            if(grounded){
                 shieldLift=std::max(0.f,shieldLift-4.5f*dt);
                 shieldPadding=std::max(0.f,shieldPadding-.8f*dt);
             }else{
@@ -100,10 +102,13 @@
         }else{
             shieldLift=shieldPadding=0;
         }
-        if(barrier.tick(dt,down)){
+        if(barrier.tick(dt,down,grounded)){
             if(barrier.age<genesis::Barrier::duration)barrier_sound(p,BarrierCue::Break);
             release_barrier(p);
-        }else if(!wasActive && barrier.active())barrier_sound(p,BarrierCue::Raise);
+        }else if(!wasActive && barrier.active()){
+            if(!debug)SeinEnergy::set_Current(mp,energy-genesis::Barrier::cost);
+            barrier_sound(p,BarrierCue::Raise);
+        }
     }
 
     // A soft translucent core, limb light and a broken second filament.

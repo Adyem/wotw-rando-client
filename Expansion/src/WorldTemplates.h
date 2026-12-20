@@ -28,6 +28,10 @@ void settings(Campaign& c,Visit visit){
     visit("difficulty","Game difficulty",c.difficulty,0,2);
     visit("logic","Logic",c.logic,0,3);
     visit("skulls","Skulls",c.skulls.mask,0,(1<<Skulls::Count)-1);
+    visit("titanBonus","Titan health",c.skulls.titanBonus,Skulls::minimum,Skulls::maximum);
+    visit("wrathBonus","Wrath damage",c.skulls.wrathBonus,Skulls::minimum,Skulls::maximum);
+    visit("colossusBonus","Colossus health",c.skulls.colossusBonus,Skulls::minimum,Skulls::maximum);
+    visit("furyBonus","Fury damage",c.skulls.furyBonus,Skulls::minimum,Skulls::maximum);
     visit("relics","Relic count",c.relics,0,11);
     visit("relicChance","Relic chance",c.relicChance,0,100);
     visit("shuffle","Randomizer",c.shuffle,0,1);
@@ -66,12 +70,16 @@ inline Campaign decode(const Json& data){
     c.selectSpawn(spawn);
     size_t fields=1;
     settings(c,[&](std::string key,const char*,auto& out,int lo,int hi){
+        if(!data.contains(key) && key.ends_with("Bonus"))return;
         if(!data.contains(key))throw std::runtime_error("Missing setting: "+key);
         auto& value=data.at(key);
         if(!value.is_number_integer() || value<lo || value>hi)throw std::runtime_error("Invalid setting: "+key);
         out=value.get<int>();++fields;
     });
     if(data.size()!=fields)throw std::runtime_error("Unrecognized settings. Update Genesis first.");
+    if(!Skulls::validBonus(c.skulls.titanBonus) || !Skulls::validBonus(c.skulls.wrathBonus) ||
+       !Skulls::validBonus(c.skulls.colossusBonus) || !Skulls::validBonus(c.skulls.furyBonus))
+        throw std::runtime_error("Invalid skull percentage.");
     if(*c.setupWarning())throw std::runtime_error(c.setupWarning());
     return c;
 }

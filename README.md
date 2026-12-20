@@ -2,9 +2,9 @@
 
 Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori and the Will of the Wisps*. This fork builds on the Ori Randomizer client and modloader. Start a standard adventure or generate a randomized world, then choose which expansion systems to enable for that save.
 
-**Genesis 0.1.0 · Update 2** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
+**Genesis 0.1.4** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
 
-> **Development build.** You need your own Steam installation of Ori. Keep backups of your saves. The [installer prototype](Expansion/installer/README.md) has passed offline checks. [Live verification remains open](#remaining-release-checks).
+> **Development build.** You need your own Steam installation of Ori. Keep backups of your saves. Use the local build and launch scripts below.
 
 ## Gameplay overview
 
@@ -15,14 +15,8 @@ Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori a
 | Talents | Spend 22 shared points across Offense, Utility and Movement. Earn separate exploration points for Seeker. |
 | Ability Wheel | Arrange 12 slots per save and preview an ability’s elemental variants before equipping it. |
 | Affinities | Change how attacks behave, from timing a Light seal to planting delayed ice crystals. |
-| Skulls | Combine up to ten optional difficulty modifiers when creating a world. |
+| Skulls | Combine up to twelve optional difficulty modifiers when creating a world. |
 | Practice | Use the in-game debugger, a stationary enemy copy and recorded combat comparisons to try builds. |
-
-## Installed launch options
-
-The Windows installer prototype offers **Steam** and **Direct**. Steam starts the original executable with the community injector and requests administrator permission. Direct starts an isolated copy without that prompt. Both share the same Genesis worlds. Rerun Setup to change launch method. Wait for Genesis to confirm startup before selecting a save.
-
-The installed launcher checks for a newer stable Genesis installer at startup. Decline to keep playing, or accept to download the update and open Setup after a checksum check. Offline play remains available. See the [installation guide](Expansion/installer/README.md).
 
 ## Build and launch
 
@@ -115,7 +109,7 @@ The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch.
 | Umbral | Veil makes enemies deal and take less damage. |
 | Wind | A missed swing sends a gust toward a nearby visible enemy during the strike. Tempest Fang is the only Wind weapon available in normal play. |
 
-**Shield** costs one energy and absorbs up to 10 damage for six seconds. Hold Dawn for up to three seconds before releasing to raise its capacity to 25. Storm restores energy on actions and hits. When Frost ends, it leaves crystals that burst after two seconds and slow nearby enemies by 35%. When Dusk ends, nearby enemies deal and take 25% less damage for four seconds. Ember and Gale are available only in the debugger.
+**Shield** costs 2.5 energy crystals and absorbs 10 damage for up to six seconds. All variants cast instantly in midair. On the ground, Dawn Shield charges from 10 to 25 protection over three seconds. Release to cast early. Jumping while charging cancels the cast for free. An active shield stays up through jumps. Storm restores energy on actions and hits. When Frost ends, it leaves crystals that burst after two seconds and slow nearby enemies by 35%. When Dusk ends, nearby enemies deal and take 25% less damage for four seconds. Ember and Gale are available only in the debugger.
 | Frost | Crystals form on the ground or in midair, then burst and slow nearby enemies. |
 | Lightning | Weapons start at 95% base damage. Sustained attacks build or maintain Storm Tempo. |
 | Light | Apply a seal, wait three seconds, then strike to break it. |
@@ -126,7 +120,9 @@ The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch.
 
 ### Skulls
 
-Combine **Titan**, **Wrath**, **Famine**, **Hollow**, **Eclipse**, **Resistance**, **Blood Pact**, **Frenzy**, **Volatile** and **Iron**. For example, Wrath and Blood Pact together triple incoming enemy damage. Iron returns Ori to the last saved Spirit Well after death. Only the debugger can change skulls after world creation. See the [full modifier table](Expansion/README.md#skulls).
+Combine **Titan**, **Wrath**, **Colossus**, **Fury**, **Famine**, **Hollow**, **Eclipse**, **Resistance**, **Blood Pact**, **Frenzy**, **Volatile** and **Iron**. Iron returns Ori to the last saved Spirit Well after death. Only the debugger can change skulls after world creation. See the [full modifier table](Expansion/README.md#skulls).
+
+**Titan** and **Wrath** adjust regular enemy health and damage. **Colossus** and **Fury** adjust health and damage for bosses and enemies spawned during a detected boss fight. Each enemy uses one pair only. All four default to +50% when enabled. Use A, Enter, Space or a click to toggle a skull. Hold left or right on the D-pad or keyboard, hold an on-screen arrow, or scroll over the active row to adjust the bonus in 10-point steps from +10% to +400%. At +400% the result is five times the base value. Health changes apply to new spawns. Wrath or Fury stacks with Blood Pact, so +50% Wrath and Blood Pact together triple enemy damage.
 
 ## Controls
 
@@ -160,24 +156,19 @@ Run these from the repository root after building. The offline suites check game
 
 The second command watches for edits and repeats the checks. Stop it with Ctrl+C. For in-game verification, [Review.cmd](Expansion/Review.cmd) launches a disposable practice session, drives game inputs and records through NVIDIA ShadowPlay. It needs the game in the foreground. See the [recording guide](Expansion/README.md#shadowplay-move-review) for prerequisites, test batches and output files.
 
-## Remaining release checks
+## Remaining gameplay checks
 
-The offline suite compared settings, item placements and game actions across 38 generated worlds for both launch methods. Live testing is deferred. Back up your Genesis profile before testing.
-
-**Critical before release**
-
-- [ ] Install on clean Windows with Steam and Ori, without a separate randomizer or developer tools. Check game detection, first launch and ordinary Steam Play after uninstalling.
-- [ ] Launch through both Steam and Direct. Create a standard world and two randomized worlds with different seeds. Save, reload and switch between them without restarting. Verify each world's items, settings, bindings and wheel layout remain separate.
+- [ ] Verify health and damage on a boss, an enemy spawned during the fight and a regular enemy already present when the fight begins.
+- [ ] Create a standard world and two randomized worlds with different seeds. Save, reload and switch between them without restarting. Verify each world's items, settings, bindings and wheel layout remain separate.
 - [ ] Check the [shutdown fault](Expansion/docs/Compatibility.md) in both vanilla Ori and Genesis. Confirm normal exit after saving, then relaunch and verify the save loads intact.
 
 **Also pending**
 
 - [ ] Reopen the wheel repeatedly with Torch and Shield equipped. Check that both icons remain visible, change color with their elements and return to their base colors.
-- [ ] Upgrade an older installed build through the update prompt. Verify the profile survives the upgrade and check rollback using a backed-up profile.
 
 ## Patch notes
 
-[Update 2](patch-notes/0.1.0-update-2.md) · [Torch icon fix](patch-notes/0.1.0-update-1-torch-icon.md) · [Update 1](patch-notes/0.1.0-update-1.md) · [All patch notes](PATCH_NOTES.md)
+[Latest patch · 0.1.4](patch-notes/0.1.4.md) · [All patch notes](PATCH_NOTES.md)
 
 ## Upstream project
 

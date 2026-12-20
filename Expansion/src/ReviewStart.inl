@@ -241,7 +241,10 @@
                 if(campaignOpen || std::filesystem::exists(modloader::base_path()/"stop.flag")){finish("profiles interrupted");return;}
                 if(loaded && TitleScreenManager::get_CurrentScreen()==app::TitleScreenManager_Screen__Enum::ProfileSelected && now-profileSince>2.5f){
                     if(profileIndex!=worldDetails.slot || worldClient!=(!skullCheck && profileIndex!=0)){finish("wrong mode");return;}
-                    if(skullCheck && worldDetails.mods.mask!=6){finish("wrong skull list on Continue");return;}
+                    if(skullCheck && (worldDetails.mods.mask!=3078 || worldDetails.mods.wrathBonus!=80 ||
+                       worldDetails.mods.colossusBonus!=30 || worldDetails.mods.furyBonus!=40)){
+                        finish("wrong skull list on Continue");return;
+                    }
                     if(switchCheck){
                         resumeProfile();
                         return;
@@ -485,13 +488,10 @@
                 if(campaignOpen && !switchPrompt){
                     if(auto* value=std::getenv("GENESIS_STANDARD_OPTIONS")){
                         std::string_view options(value);
-                        if((options.size()==3 || options.size()==3+genesis::Skulls::Count || options.size()==4+genesis::Skulls::Count) && options[0]>='0' && options[0]<='2' &&
-                           options.substr(1).find_first_not_of("01")==std::string_view::npos){
+                        if(campaign.skulls.readOptions(options,campaign.combatLock)){
                             campaign.difficulty=options[0]-'0';
                             campaign.talents=options[1]=='1';campaign.elements=options[2]=='1';
                             campaign.shuffle=false;campaign.row=9;
-                            if(options.size()==4+genesis::Skulls::Count){campaign.combatLock=options.back()=='1';options.remove_suffix(1);}
-                            for(size_t i=3;i<options.size();++i)if(options[i]=='1')campaign.skulls.toggle(int(i-3));
                             campaignHint="Standard settings restored. A to start.";
                         }
                     }

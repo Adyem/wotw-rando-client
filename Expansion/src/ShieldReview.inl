@@ -5,9 +5,13 @@
                         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/file).wstring()));
                         note(std::format("{},age {:.2f},capacity {:.2f},left {:.2f},slow {}",file,barrier.age,barrier.capacity,barrier.left,slows.size()));
                     };
+                    auto* shieldMp=p->fields.Energy;
+                    const bool grounded=SeinCharacter::get_IsOnGround(p);
+                    const float energy=SeinEnergy::get_Current(shieldMp);
+                    static int trial=-3,phase=0;
                     if(!issued){
                         if(index>=7){trainingEnemy.dismiss();wheelTesting=true;test_shield_icons(game);return;}
-                        if(index==0){
+                        if(index==0 && trial==-3 && phase==0){
                             auto* target=trainingEnemy.get();
                             auto* go=il2cpp::unity::get_game_object(target);
                             auto receivers=il2cpp::unity::get_components_in_children<app::DamageReceiver>(go,types::DamageReceiver::get_class());
@@ -19,11 +23,73 @@
                             forge.shieldButton=int(Slot::ButtonY);
                         }
                         if(!trainingEnemy.get()){finish("missing shield target");return;}
-                        arsenal.selectDebug(Weapon::Shield,index);
-                        auto kind=arsenal.get(Weapon::Shield).element;
-                        if(!barrier.start(kind,1)){finish("shield failed to activate");return;}
-                        if(!barrier.charging)barrier_sound(p,BarrierCue::Raise);
-                        note(arsenal.get(Weapon::Shield).name);issued=1;last=now;
+                        // Exercise the real Y binding before the longer ground and impact takes.
+                        if(phase==0){
+                            if(SeinEnergy::get_MaxEnergy(shieldMp)<5)SeinEnergy::set_BaseMaxEnergy(shieldMp,5);
+                            arsenal.selectDebug(Weapon::Shield,trial<0?1:index);
+                            SeinEnergy::set_Current(shieldMp,trial==-3?2.49f:trial==-2?5.f:2.5f);
+                            last=now;phase=1;return;
+                        }
+                        if(now-last>5){finish("shield input timeout");return;}
+                        if(phase==1){
+                            if(!grounded || now-last<.2f)return;
+                            if(trial>=0 && trial<7){jumpUntil=now+.25f;phase=2;return;}
+                        }
+                        if(phase==2 && (grounded || SeinCharacter::get_Position(p).y-home.y<.65f))return;
+                        if(phase<=2){
+                            last=now;
+                            healUntil=now+(trial==-2?1.8f:trial==-1?1.5f:trial==7 && index==1?3.3f:.15f);
+                            phase=3;
+                            if(trial==7){issued=9;phase=0;}
+                            return;
+                        }
+                        if(now-last<.12f)return;
+                        if(trial==-3){
+                            if(barrier.visible() || std::abs(energy-2.49f)>.01f){finish("low energy cast accepted");return;}
+                            note("low energy rejected");
+                        }else if(trial==-2){
+                            if(phase==3){
+                                if(!barrier.charging || energy!=5){finish("charge start failed");return;}
+                                if(now-last<.6f)return;
+                                jumpUntil=now+.25f;phase=4;return;
+                            }
+                            if(phase==4){
+                                if(grounded || barrier.visible())return;
+                                shot("Cancel");phase=5;return;
+                            }
+                            if(!grounded || now<healUntil)return;
+                            if(barrier.visible() || energy!=5){finish("charge cancellation failed");return;}
+                            note("cancelled Dawn cost zero");
+                        }else{
+                            if(trial==-1 && now-last<1.65f)return;
+                            if(phase==3){
+                                note(std::format("cast {},ground {},energy {},left {}",trial,grounded,energy,barrier.left));
+                                if(!barrier.active() || energy>.01f || barrier.kind!=arsenal.get(Weapon::Shield).element ||
+                                   (trial==-1?std::abs(barrier.left-17.5f)>.6f:grounded || barrier.left!=10)){
+                                    finish("shield cast mismatch");return;
+                                }
+                                shot(trial==-1?"Partial":"AirCast");phase=4;return;
+                            }
+                            if(!grounded || now-last<.65f)return;
+                            if(!barrier.active()){finish("shield lost on landing");return;}
+                            barrier={};
+                        }
+                        if(trial>=0 && trial<6)++index;
+                        if(++trial==7)index=0;
+                        phase=0;return;
+                    }
+                    if(issued==9){
+                        if(now-last<.12f)return;
+                        if(index==1 && barrier.charging && now-last<3.4f){
+                            if(barrier.held>1.3f && issued==9){shot("Charging");issued=2;}
+                            return;
+                        }
+                    }
+                    if((issued==9 || issued==2) && !barrier.charging){
+                        note(std::format("ground {},energy {},left {}",index,energy,barrier.left));
+                        if(!grounded || energy>.01f || barrier.left!=(index==1?25:10) ||
+                           barrier.kind!=arsenal.get(Weapon::Shield).element){finish("ground shield mismatch");return;}
+                        issued=1;
                     }
                     if(now-last>14){finish("shield timeout");return;}
                     if(barrier.charging){
@@ -53,7 +119,7 @@
                         if(stage==4 && SeinCharacter::get_PhysicsSpeed(p).y< -4 && altitude>.3f){
                             capture("Fall");stage=5;
                         }
-                        if(stage==5 && SeinCharacter::get_IsOnGround(p)){capture("Landed");stage=6;}
+                        if(stage==5 && SeinCharacter::get_IsOnGround(p)){if(!barrier.active()){finish("shield lost during jump");return;}capture("Landed");stage=6;}
                     }
                     if(issued<=2 && barrier.age>.85f){shot("Active");issued=3;}
                     else if(issued==3 && barrier.age>2.f){

@@ -2,9 +2,10 @@
 
 [Gameplay guide](README.md)
 
-| Date | Update | Highlights |
+| Date | Version | Highlights |
 | --- | --- | --- |
-| December 18, 2026 | [0.1.0 · Update 2](patch-notes/0.1.0-update-2.md) | Shield, Wind timing, frost feedback, elemental icons, templates and Windows setup |
-| December 17, 2026 | [0.1.0 · Update 1 · Torch icon fix](patch-notes/0.1.0-update-1-torch-icon.md) | The picker and HUD now match the ability wheel. |
-| December 17, 2026 | [0.1.0 · Update 1](patch-notes/0.1.0-update-1.md) | Custom wheel, permanent Torch, elemental balance and practice checks |
+| December 20, 2026 | [0.1.4](patch-notes/0.1.4.md) | Midair Shield casts, adjustable enemy and boss skulls, and local launch scripts |
+| December 18, 2026 | [0.1.3](patch-notes/0.1.3.md) | Shield, Wind timing, frost feedback, elemental icons, templates and Windows setup |
+| December 17, 2026 | [0.1.2](patch-notes/0.1.2.md) | The picker and HUD now match the ability wheel. |
+| December 17, 2026 | [0.1.1](patch-notes/0.1.1.md) | Custom wheel, permanent Torch, elemental balance and practice checks |
 | December 15–17, 2026 | [0.1.0 · Initial build](patch-notes/0.1.0.md) | World setup, talents, elemental weapons, skulls and combat lock |

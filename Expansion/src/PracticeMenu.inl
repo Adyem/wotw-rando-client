@@ -21,6 +21,43 @@
     unsigned previous=0;
     enum Button:unsigned { Up=1,Down=2,Left=4,Right=8,Accept=16,Back=32,Prev=64,Next=128,Toggle=256,MoveSlot=512 };
     unsigned pending=0;
+    void skull_pointer(int& row,const Skull& mods,float now){
+        // Use the same centered 1030 x 680 canvas in setup and the debugger.
+        static int heldRow=-1;
+        static float due=0;
+        static unsigned heldArrow=0;
+        bool click=U::Input::GetMouseButton(0);
+        float scroll=U::Input::get_mouseScrollDelta().y;
+        if(!click){heldRow=-1;heldArrow=0;}
+        if(!click && !scroll)return;
+        float w=float(U::Screen::get_width()),h=float(U::Screen::get_height());
+        float scale=std::min(w/1030.f,h/680.f);
+        if(scale<=0)return;
+        auto point=U::Input::get_mousePosition();
+        float x=(point.x-w*.5f)/scale+515.f,y=(h*.5f-point.y)/scale+340.f;
+        int i=Skull::pointerRow(x,y);
+        if(click){
+            // Mouse 1 may also be bound to the game's menu confirm action.
+            if(U::Input::GetMouseButtonDown(0)){
+                heldRow=i;heldArrow=0;
+                if(i>=0){
+                    row=i;
+                    int dir=mods.pointerDirection(i,x);
+                    heldArrow=dir<0?Left:dir>0?Right:Accept;
+                    pending|=heldArrow;
+                    due=now+.36f;
+                }
+            }
+            if(i>=0 && i==row && i==heldRow && now>=due){
+                int dir=mods.pointerDirection(i,x);
+                if((heldArrow==Left && dir<0) || (heldArrow==Right && dir>0)){
+                    pending|=heldArrow;due=now+.13f;
+                }
+            }
+        }else if(i>=0 && Skull::adjustable(i) && mods.has(Skull::Id(i))){
+            row=i;pending|=scroll>0?Right:Left;
+        }
+    }
     enum class Cue { Navigate,Confirm,Cancel,Invalid,Increase,Decrease,Equip,Remove };
     void menu_sound(Cue cue){
         using namespace app::classes;
@@ -155,6 +192,10 @@
                 if(U::Input::GetKey(Key::JoystickButton1)||U::Input::GetKey(Key::Escape))keys|=Back;
                 if(U::Input::GetKey(Key::JoystickButton4)||U::Input::GetKey(Key::Backspace))keys|=Prev;
                 if(U::Input::GetKey(Key::JoystickButton5)||U::Input::GetKey(Key::Return))keys|=Next;
+            }
+            if(campaignOpen?campaign.skullCursor>=0:debugSkull>=0){
+                if(U::Input::GetKey(Key::Space))keys|=Accept;
+                if(U::Input::GetMouseButton(0))keys&=~Accept;
             }
             pending|=keys&~previous;
             if(keys!=previous) repeatAt=now+.36f;
@@ -360,18 +401,20 @@
         if(debugSkull>=0 && !toggle && !(k&(Prev|Next))){
             if(k&Back){debugSkull=-1;feedback.clear();}
             else if(k&(Up|Down)){
-                debugSkull=(debugSkull+genesis::Skulls::Count+(k&Down?1:-1))%genesis::Skulls::Count;
+                debugSkull=Skull::move(debugSkull,k&Down?1:-1);
                 feedback.clear();
-            }else if(k&Accept){
-                talents.skulls.toggle(debugSkull);
+            }else if(k&(Accept|Left|Right)){
+                auto before=talents.skulls;
+                if(k&Accept)talents.skulls.toggle(debugSkull);
+                else if(!talents.skulls.adjust(debugSkull,k&Left?-1:1))return;
                 if(!save_talents()){
-                    talents.skulls.toggle(debugSkull);
+                    talents.skulls=before;
                     feedback="Could not save. No change made.";
                 }else{
                     feedback="Skulls saved for this world.";
                     lastElement.clear();
                     if(!talents.skulls.has(Skull::Volatile))explosions.clear();
-                    if(debugSkull==Skull::Titan)feedback="Titan changes newly spawned enemies.";
+                    if(debugSkull==Skull::Titan || debugSkull==Skull::Colossus)feedback="Health changes apply to new spawns.";
                     if(talents.skulls.has(genesis::Skulls::Hollow)){
                         regen.reset();reset_regen_input();queuedCast=false;
                     }

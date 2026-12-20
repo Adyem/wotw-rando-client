@@ -111,6 +111,7 @@
                     if(key=="difficulty")return genesis::difficulties[v];
                     if(key=="logic")return genesis::logicNames[v];
                     if(key=="skulls")return std::format("{} active",std::popcount(unsigned(v)));
+                    if(key.ends_with("Bonus"))return std::format("+{}%",v);
                     if(hi==1)return v?"On":"Off";
                     return std::to_string(v);
                 };

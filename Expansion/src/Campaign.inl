@@ -87,6 +87,10 @@
             genesis::Json info={{"rewardVersion",c.legacyRoute?4:7},{"slot",campaignSlot},{"seed",genesis::savedSeed(c)},{"difficulty",c.difficulty},{"talents",c.talents},{"elements",c.elements},{"combatLock",c.combatLock}};
             info["clientPreferences"]=genesis::clientPreferences(generator.settings);
             info["skulls"]=c.skulls.mask;
+            info["titanBonus"]=c.skulls.titanBonus;
+            info["wrathBonus"]=c.skulls.wrathBonus;
+            info["colossusBonus"]=c.skulls.colossusBonus;
+            info["furyBonus"]=c.skulls.furyBonus;
             std::ofstream meta(path);meta<<info.dump(2);meta.close();
             if(!meta){campaignHint="Could not save campaign.";return;}
             if(sharedWorld()){
@@ -120,6 +124,8 @@
                 out<<"standard:"<<campaignSlot<<":"<<c.difficulty<<int(c.talents)<<int(c.elements);
                 for(int i=0;i<genesis::Skulls::Count;i++)out<<((c.skulls.mask>>i)&1u);
                 out<<int(c.combatLock);
+                out<<std::format("{:03}{:03}",c.skulls.titanBonus,c.skulls.wrathBonus);
+                out<<std::format("{:03}{:03}",c.skulls.colossusBonus,c.skulls.furyBonus);
             }
             else out<<"return:"<<campaignSlot;
             out.close();
@@ -141,10 +147,11 @@
                 if(genesis::unified() && step==2 && c.shuffle){k=Accept;start+=.45f;}
                 else if(review::skullCheck && step==6 && c.row==7 && (c.skullCursor>=0 || !c.skulls.mask)){
                     static size_t key=0;
-                    constexpr unsigned stack[]={Accept,Accept,Down,Accept,0,Back};
+                    constexpr unsigned stack[]={Accept,Accept,Right,Down,Accept,Right,Right,Down,Accept,Left,Down,Accept,Left,Left,0,Back};
                     if(key>=std::size(stack)){review::finish("skull picker did not close");return;}
-                    if(key==4){
-                        if(c.skulls.mask!=3 || c.skullCursor!=1){review::finish("skull stacking failed");return;}
+                    if(key==14){
+                        if(c.skulls.mask!=3075 || c.skullCursor!=Skull::Fury || c.skulls.titanBonus!=60 || c.skulls.wrathBonus!=70 ||
+                           c.skulls.colossusBonus!=40 || c.skulls.furyBonus!=30){review::finish("skull stacking failed");return;}
                         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"SkullSetup.png").wstring()));
                     }
                     k=stack[key++];start+=.45f;
@@ -285,8 +292,9 @@
         else sound_input(k,!c.editing && !browser.browsing);
         if(c.skullCursor>=0){
             if(k&Back)c.skullCursor=-1;
-            else if(k&(Up|Down))c.skullCursor=(c.skullCursor+genesis::Skulls::Count+(k&Down?1:-1))%genesis::Skulls::Count;
+            else if(k&(Up|Down))c.skullCursor=genesis::Skulls::move(c.skullCursor,k&Down?1:-1);
             else if(k&Accept)c.skulls.toggle(c.skullCursor);
+            else if(k&(Left|Right))c.skulls.adjust(c.skullCursor,k&Left?-1:1);
             return;
         }
         if(browser.browsing){

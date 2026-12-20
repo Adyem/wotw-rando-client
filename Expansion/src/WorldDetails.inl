@@ -71,7 +71,8 @@
                     std::string names;
                     bool first=true;
                     for(int i=0;i<genesis::Skulls::Count;++i)if(mods.has(genesis::Skulls::Id(i))){
-                        const std::string name=genesis::Skulls::entries[i].name;
+                        std::string name=genesis::Skulls::entries[i].name;
+                        if(mods.adjustable(i))name+=std::format(" +{}%",mods.bonus(i));
                         if(!names.empty() && names.size()+2+name.size()>22){
                             add(first?"Skulls":"",names);first=false;names.clear();
                         }
