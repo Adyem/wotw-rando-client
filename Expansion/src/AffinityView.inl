@@ -50,10 +50,11 @@
                     const bool focus=shopRow==column;
                     if(focus)selection(57,y-5,916,36);
                     label(72,y,Regen::nameOf(mode),fighting?known:focus?white:cyan);
-                    const char* effect=mode==Regen::Base?"Restore energy without healing.":
+                    const char* effect=mode==Regen::Base?"Heal using the original Regenerate spell.":
                         mode==Regen::Wind?"Cast in 0.7s instead of 1s.":Regen::description(mode);
                     label(244,y,effect,focus?white:dim);
-                    label(692,y,mode==Regen::Radiant?"No energy restored":
+                    label(692,y,mode==Regen::Base?"Normal energy cost":
+                        mode==Regen::Radiant || mode==Regen::Fire?"No energy restored":
                         mode==Regen::Lightning?"0.08 on attack or 0.2 on hit":"1 over 5s",focus?white:dim);
                 }
             }
@@ -67,7 +68,7 @@
                 U::GUIStyle::set_fontSize(style,14);
                 label(59,527,!available?"Base ability required":mode==regen.kind?"Equipped   /   Ground cast only":fighting?"Owned   /   Ground cast only":"Available   /   Ground cast only",fighting?(available?known:unknown):available?jade:gold);
                 label(443,491,Regen::description(mode),cyan);
-                if(mode==Regen::Fire || mode==Regen::Frost)label(443,519,"Also restore 1 energy over 5s.",dim);
+                if(mode==Regen::Frost)label(443,519,"Also restore 1 energy over 5s.",dim);
                 if(mode==Regen::Lightning)label(443,519,talents.has(5,10) && talent_bound(5)?
                     "Up to 5s. Gain 0.08 energy on attack or 0.3 on hit (Conductor).":
                     "Up to 5s. Gain 0.08 energy on attack or 0.2 on hit.",dim);

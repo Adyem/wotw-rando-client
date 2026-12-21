@@ -31,7 +31,7 @@ struct Forge {
     static constexpr int torchPrice=100;
     std::uint64_t owned=0;
     std::array<int,int(Weapon::Count)> equipped{};
-    Regen::Element recovery=Regen::Fire;
+    Regen::Element recovery=Regen::Base;
     static constexpr int weaponCount=int(Weapon::Count);
     static_assert(weaponCount==10);
     static constexpr std::uint64_t bit(int w,int variant){

@@ -4,6 +4,7 @@
 
 | Date | Version | Highlights |
 | --- | --- | --- |
+| December 21, 2026 | [0.1.8](patch-notes/0.1.8.md) | Original Regenerate restored, Fire energy correction and enemy health scaling fixes |
 | December 21, 2026 | [0.1.7](patch-notes/0.1.7.md) | Skull-aware randomizer logic, combat shrine energy checks and boss health scaling |
 | December 20, 2026 | [0.1.6](patch-notes/0.1.6.md) | Starting Spirit Wells, simpler world setup, bumper navigation, weapon talents and grounded Regenerate |
 | December 20, 2026 | [0.1.5](patch-notes/0.1.5.md) | Combat shrine points, eight Seeker talents and 50 Spirit Light refunds |

@@ -41,6 +41,20 @@ Use `Review.cmd -SkullCheck` for the recorded persistence scenario. It creates a
 
 Run `Review.cmd -EncounterCheck` to visit the Hornbug arena and activate a combat shrine on a disposable copy. The recording checks the native boss bar and shrine state alongside the combat lock. This is separate from the shrine reward test.
 
+### Tracing enemy health
+
+Run `ctest --test-dir build/unified -R "HealthLifecycle|NativeHealthPaths" --output-on-failure` from Expansion after building GenesisTests. HealthLifecycle replays spawn, update and reset sequences with the mod's scaling code. NativeHealthPaths uses llvm-objdump to read the supported local Steam copy without launching it. It skips if the copy or tool is missing.
+
+The supported build calculates health inside `ScaleVitals` without directly calling `ScaleHealthBasedOnGameDifficulty`. Genesis applies skull bonuses after the native spawn writes, with a fallback on enemy updates. Damage resolution does not apply health scaling.
+
+For a local randomized run, search `build/phase1/runtime/Practice/WorldSession/modloader_log.csv` for `HPTrace`. Follow one `id` in frame order. A pooled object may appear in multiple waves under the same ID. The first observation includes the object name. Health pairs show current and maximum HP.
+
+- Compare `spawn-before`, `native-scale`, `spawn-after` and `skull health`. The last entry reads back the result after Genesis applies the multiplier. A missing native event only means that call was not observed.
+- Check `source`, `mask` and `factor` for settings that loaded late. An `update` with `spawnSeen=false` means the live check saw the enemy before a recorded placeholder spawn.
+- Look for `SetMaxHealth`, reset events or a changed maximum before the first hit. A changed maximum alone cannot identify the writer. `damage-result` records the first positive damage and HP at callback time, which may precede the final health update.
+
+The trace suppresses identical updates and limits repeated changes to 24 entries per tracked object. For example, a 24 HP enemy with Titan at +100% should start at 48 HP and have 36 HP left after a single hit dealing 12 actual damage.
+
 ## Headless regression checks
 
 Run `Expansion\Headless.cmd` for one offline pass, or double-click `Expansion\WatchTests.cmd` to run immediately and repeat after stable edits under `Expansion\src` or to top-level expansion code and configuration. Ctrl+C stops the watcher. Generated files under build and play do not trigger it. Run a fresh pass manually after upstream project or asset changes.
@@ -116,7 +130,7 @@ With Steam running and Ori closed, double-click **Launch.cmd** here or run `.\Ex
 
 Return to the title to switch between vanilla and randomized worlds. The combined client applies the selected slot’s settings without closing Ori. **Standard.cmd** starts the vanilla-only client. Installations without the combined build use the previous launcher, which restarts Ori when switching modes.
 
-The startup log should show `Genesis 0.1.7 GameReady`. Use only a local profile. Local campaign files go to Expansion/build/phase1/runtime/Practice/SandboxSaves. Practice.cmd uses the same saves. The diagnostic switch `-LoaderOnly` runs the older loader without the campaign screen and retains its separate runtime/SandboxSaves folder. Account services and settings can still be shared. The build remains experimental. Windows recorded a shutdown fault on both the staged game and the original Steam launch. See docs/Compatibility.md for the observations.
+The startup log should show `Genesis 0.1.8 GameReady`. Use only a local profile. Local campaign files go to Expansion/build/phase1/runtime/Practice/SandboxSaves. Practice.cmd uses the same saves. The diagnostic switch `-LoaderOnly` runs the older loader without the campaign screen and retains its separate runtime/SandboxSaves folder. Account services and settings can still be shared. The build remains experimental. Windows recorded a shutdown fault on both the staged game and the original Steam launch. See docs/Compatibility.md for the observations.
 
 ## In-game practice
 

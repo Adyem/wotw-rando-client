@@ -5,12 +5,33 @@
 #include <string_view>
 #include <array>
 #include <unordered_set>
+#include <unordered_map>
 #include <nlohmann/json.hpp>
 
 namespace genesis {
 // A boss bar signals a running fight. Classify once when the game scales
 // a spawn, then keep its classification even if a phase hides the bar.
 struct SkullEncounter {
+    struct Health {
+        float maximum,current;
+    };
+    // Vitals can be seen through both the spawn and live enemy paths.
+    // Preserve the fraction remaining and never multiply an adjusted max again.
+    std::unordered_map<const void*,float> adjusted;
+    bool scale(const void* key,Health& hp,float factor){
+        if(!key || !(hp.maximum>0) || !(hp.current>0) || factor<=1)return false;
+        auto found=adjusted.find(key);
+        if(found!=adjusted.end() && found->second==hp.maximum)return false;
+        hp.current=(std::min)(hp.current,hp.maximum)*factor;
+        hp.maximum*=factor;
+        adjusted[key]=hp.maximum;
+        return true;
+    }
+    void destroy(const void* key){participants.erase(key);classified.erase(key);adjusted.erase(key);}
+    std::unordered_set<const void*> classified;
+    bool observe(const void* vitals,float now){
+        return classified.contains(vitals)?boss(vitals):spawn(vitals,false,now);
+    }
     float lastActive=-100;
     std::unordered_set<const void*> participants;
     void signal(float now){lastActive=now;}
@@ -18,6 +39,7 @@ struct SkullEncounter {
     bool spawn(const void* vitals,bool nativeBoss,float now){
         bool boss=nativeBoss || active(now);
         if(vitals){
+            classified.insert(vitals);
             if(boss)participants.insert(vitals);
             else participants.erase(vitals);
         }

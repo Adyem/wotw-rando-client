@@ -125,6 +125,7 @@
 #include <Modloader/app/types/Input_Cmd.h>
 #include <filesystem>
 #include "Regen.h"
+#include "HealthTrace.h"
 #include <Modloader/app/methods/UnityEngine/Collider.h>
 #include <Modloader/app/methods/InstantiateUtility.h>
 #include <Modloader/app/methods/UnityEngine/Light.h>
@@ -489,6 +490,7 @@ namespace {
             if(auto* p=regen_player();p && p->fields.Energy)app::classes::SeinEnergy::Gain(p->fields.Energy,amount);
     }
     bool regenHeld=false,wheelHeld=false;
+    bool nativePress=false,nativeHold=false;
     constexpr const char* noCast="Last cast    /    None";
     std::string lastCast=noCast;
     using Slot=app::SpellInventory_Binding__Enum;
@@ -508,7 +510,7 @@ namespace {
     float regenHealDuration=.4f;
     Regen::RecastInput recast;
     void reset_regen_input(){
-        regenHeld=wheelHeld=false;
+        nativePress=nativeHold=regenHeld=wheelHeld=false;
         recast={};
     }
     bool hollow();
@@ -517,7 +519,12 @@ namespace {
         return p && app::classes::SeinCharacter::get_IsOnGround(p);
     }
     void begin_regen(const char* source,bool queued=false){
-        if(hollow() || playingRegen || !regen.start(queued,regen_grounded())) return;
+        if(hollow() || playingRegen || !regen_grounded())return;
+        if(regen.native()){
+            nativePress=true;
+            return;
+        }
+        if(!regen.start(queued,true))return;
         recast={};
         if(review::running){review::cast=true;review::note("cast");}
         lastCast=std::format("Last cast    /    {}    /    {}",regen.name(),source);
@@ -697,6 +704,14 @@ namespace {
         tint_regenerate(effect,1.25f,"release");
         if(review::running) review::note("release-effect");
     }
+    // Forward a keyboard/debug press to the same checks as a bound button.
+    IL2CPP_INTERCEPT(bool, SeinMeditateSpell, get_ButtonDown,app::SeinMeditateSpell* self){
+        return nativeHold || next::SeinMeditateSpell::get_ButtonDown(self);
+    }
+    IL2CPP_INTERCEPT(bool, SeinMeditateSpell, get_ButtonPressed,app::SeinMeditateSpell* self){
+        return nativeHold || next::SeinMeditateSpell::get_ButtonPressed(self);
+    }
+    void native_regen(app::SeinMeditateSpell* self);
     // Use Ori's animation states and their existing effects. Recovery amounts
     // and timing still come from Regen, so vanilla healing cannot stack.
     IL2CPP_INTERCEPT(void, SeinMeditateSpell, UpdateCharacterState,app::SeinMeditateSpell* self){
@@ -716,6 +731,7 @@ namespace {
             playingRegen=false;return;
         }
         if(!enabled || !active.equipped("regen")) return next::SeinMeditateSpell::UpdateCharacterState(self);
+        if(regen.native())return native_regen(self);
         auto& f=self->fields;
         auto state=f.CurrentState;
         if(state==SpellState::Idle){
@@ -756,6 +772,46 @@ namespace {
             playingRegen=false;
         }
     }
+    void native_regen(app::SeinMeditateSpell* self){
+        using namespace app::classes;
+        auto& state=self->fields.CurrentState;
+        const auto before=state;
+        auto* p=regen_player();
+        if(!p || (!regen_grounded() && state!=SpellState::Heal)){
+            if(state!=SpellState::Idle)Native::ChangeState(self,SpellState::Idle);
+            nativePress=playingRegen=false;
+            regen.reset();
+            return;
+        }
+        auto* hp=p->fields.Mortality->fields.Health;
+        auto* mp=p->fields.Energy;
+        float life=SeinHealthController::get_Amount(hp);
+        nativeHold=nativePress || (playingRegen && regenHeld);
+        nativePress=false;
+        next::SeinMeditateSpell::UpdateCharacterState(self);
+        nativeHold=false;
+        playingRegen=state!=SpellState::Idle;
+        regen.phase=!playingRegen?Regen::Idle:state==SpellState::Heal?Regen::Release:Regen::Casting;
+        if(state==SpellState::Heal && before!=SpellState::Heal){
+            // The game already charged the cast and applied its heal. Adjust
+            // only the resulting delta for any learned recovery talents.
+            if(talent_bound(5)){
+                Regen bonus{Regen::Base};
+                bonus.phase=Regen::Release;
+                float cap=SeinHealthController::get_MaxHealth(hp);
+                float energy=SeinEnergy::get_Current(mp);
+                float restored=(std::max)(0.f,SeinHealthController::get_Amount(hp)-life);
+                bonus.heal=restored;
+                float cost=bonus.applyTalents(talents,Regen::Casting,false,life,cap,energy);
+                if(bonus.heal!=restored)SeinHealthController::set_Amount(hp,(std::min)(cap,life+float(bonus.heal)));
+                if(cost>0)SeinEnergy::set_Current(mp,energy-cost);
+                if(bonus.gain>0)SeinEnergy::Gain(mp,float(bonus.gain));
+            }
+            if(review::running){review::cast=true;review::note("native base heal");}
+            modloader::info("Genesis",std::format("Base Regenerate HP {} to {} energy {}",life,
+                SeinHealthController::get_Amount(hp),SeinEnergy::get_Current(mp)));
+        }
+    }
     void wheel_cast(app::GameController* game){
         using namespace app::classes;
         auto* p=regen_player();
@@ -791,7 +847,7 @@ namespace {
     }
     void tick_regen(float dt){
         using namespace app::classes;
-        if(regen.phase==Regen::Idle) return;
+        if(regen.native() || regen.phase==Regen::Idle) return;
         auto* p=regen_player();
         if(!p){reset_regen_player();return;}
         if(SeinCharacter::get_IsSuspended(p)) return;
@@ -847,11 +903,20 @@ namespace {
         spell->fields.m_closestAttackTargetAsEntity=f.Entity;
     }
     // Sample the native AI decision on live enemies. No scene scans or retained actor pointers.
+    // Shrine waves and pooled enemies can bypass placeholder scaling or
+    // restore their prefab health after it. Handle this on the enemy update.
+    void update_enemy_health(app::Entity* entity){
+        auto* vitals=app::classes::Moon::Entity::get_Vitals(entity);
+        if(!vitals)return;
+        bool boss=skullEncounter.observe(vitals,app::classes::UnityEngine::Time::get_fixedTime());
+        apply_skull_health(vitals,boss,Trace::Stage::Update);
+    }
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnUpdate, app::EnemyEntity* self){
         using namespace app::classes;
         if(enabled && inWorld && self!=trainingEnemy.get() &&
            self->fields._.VitalState==app::Entity_EntityVitalState__Enum::Alive){
             auto* entity=reinterpret_cast<app::Entity*>(self);
+            update_enemy_health(entity);
             if(Moon::Entity::get_IsAggroed(entity)){
                 if(auto* p=regen_player()){
                     auto at=Moon::Entity::get_EntityRootPosition(entity);
@@ -885,7 +950,7 @@ namespace {
         auto* menu = app::classes::Game::UI::get_Menu();
         if(!(menu && menu->fields.m_isPaused) && !app::classes::GameController::get_IsSuspended(self))
         {
-            if(inWorld && active.equipped("regen") && !review::stockHeal){
+            if(inWorld && active.equipped("regen") && !regen.native() && !review::stockHeal){
                 wheel_cast(self);
                 using Input=Regen::RecastInput;
                 bool held=recast.source==Input::Wheel?wheelHeld:regenHeld;
@@ -2508,6 +2573,7 @@ void draw_genesis(bool title) {
 #endif
         combat={};
         skullEncounter={};
+        healthTraces.clear();
         // Debugger overrides belong to this visit. A respawn in the same
         // world keeps the selected affinity via reset_regen_player().
         reset_regen_player();

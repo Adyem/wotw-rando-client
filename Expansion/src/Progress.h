@@ -36,7 +36,7 @@ bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasF
 inline nlohmann::json encodeProgress(const Talents& talents,const Forge& forge,const SeedValue& savedCampaign){
     return {{"schema",12},{"glades",{{"memories",forge.glades.memories},{"accepted",forge.glades.accepted},
         {"cleared",forge.glades.cleared},{"crafted",forge.glades.crafted}}},{"shield",forge.shield},{"shieldButton",forge.shieldButton},{"wheel",forge.wheel.slots},{"torch",forge.torch},{"torchButton",forge.torchButton},{"combatLock",talents.combatLock},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
-        {"regenerate",int(forge.recovery)},
+        {"regenerate",int(forge.recovery)},{"baseRegenDefault",true},
         {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
         {"pickups",talents.pickups},{"upgrades",talents.upgrades},{"skulls",talents.skulls.mask},
         {"titanBonus",talents.skulls.titanBonus},{"wrathBonus",talents.skulls.wrathBonus},
@@ -124,6 +124,10 @@ inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& fo
                 const auto& mode=data.at("regenerate");
                 if(!mode.is_number_integer() || mode<0 || mode>=int(Regen::Count))return false;
                 stored.recovery=Regen::Element(mode.get<int>());
+                // Older randomized saves wrote Fire even when the player never
+                // chose an affinity. Reset that ambiguous value once on upgrade.
+                if(stored.randomized && stored.recovery==Regen::Fire && !data.value("baseRegenDefault",false))
+                    stored.recovery=Regen::Base;
             }
             const auto& equipped=data.at("equipped");
             if(!equipped.is_array() || equipped.size()!=(version<7?5:version<8?6:version<9?8:version<10?9:Forge::weaponCount))return false;

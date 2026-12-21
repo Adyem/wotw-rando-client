@@ -1,20 +1,132 @@
     using Skull=genesis::Skulls;
     genesis::SkullEncounter skullEncounter;
     using SkullCategory=app::EntityPlaceholderScalingData_EntityCategory__Enum;
-    thread_local bool scalingBoss=false;
+    using Trace=genesis::HealthTrace;
+    std::unordered_map<app::Vitals*,Trace> healthTraces;
+    unsigned nextTraceId=0;
+    thread_local app::Vitals* spawningVitals=nullptr;
+    thread_local app::Vitals* writingVitals=nullptr;
+    Trace::Source health_source(){
+        return !talentFile.empty()?Trace::Source::Progress:confirmed?Trace::Source::Campaign:Trace::Source::World;
+    }
+    const genesis::Skulls& health_mods(){
+        return !talentFile.empty()?talents.skulls:confirmed?campaign.skulls:worldDetails.mods;
+    }
+    Trace& trace_for(app::Vitals* v){
+        auto& trace=healthTraces[v];
+        if(!trace.id)trace.id=++nextTraceId;
+        return trace;
+    }
+    void health_log(unsigned id,const std::string& message){
+        modloader::info("Genesis",std::format("HPTrace id={} frame={} {}",id,
+            app::classes::UnityEngine::Time::get_frameCount(),message));
+    }
+    // Observe the original helper without changing its return value. A spawn
+    // without this event is evidence that the helper wasn't observed there.
+    IL2CPP_INTERCEPT(float, EntityPlaceholder, ScaleHealthBasedOnGameDifficulty,float health,app::EntityPlaceholderScalingData_EntityCategory__Enum category){
+        float result=next::EntityPlaceholder::ScaleHealthBasedOnGameDifficulty(health,category);
+        if(spawningVitals){
+            auto& trace=trace_for(spawningVitals);
+            if(trace.allowChange())health_log(trace.id,std::format("native-scale input={} output={} boss={}",health,result,category==SkullCategory::Boss));
+        }
+        return result;
+    }
+    IL2CPP_INTERCEPT(void, Moon::Vitals, SetMaxHealth,app::Vitals* self,float amount){
+        const float before=self->fields.m_maxHealth;
+        next::Moon::Vitals::SetMaxHealth(self,amount);
+        if(self==writingVitals || before==self->fields.m_maxHealth)return;
+        auto it=healthTraces.find(self);
+        if(it!=healthTraces.end() && it->second.allowChange())
+            health_log(it->second.id,std::format("SetMaxHealth duringSpawn={} before={} requested={} after={}",
+                spawningVitals==self,before,amount,self->fields.m_maxHealth));
+    }
+    // Some native resets can write fields directly, bypassing SetMaxHealth.
+    template<class Callback>
+    void trace_reset(app::Vitals* self,const char* event,Callback original){
+        auto it=healthTraces.find(self);
+        if(it==healthTraces.end())return original();
+        const auto id=it->second.id;
+        const auto hp=self->fields.m_health,maxHp=self->fields.m_maxHealth;
+        original();
+        it=healthTraces.find(self);
+        if(it==healthTraces.end() || it->second.id!=id)return;
+        if((hp!=self->fields.m_health || maxHp!=self->fields.m_maxHealth) && it->second.allowChange())
+            health_log(id,std::format("{} before={}/{} after={}/{}",event,hp,maxHp,self->fields.m_health,self->fields.m_maxHealth));
+    }
+    IL2CPP_INTERCEPT(void, Moon::Vitals, OnPoolSpawned,app::Vitals* self){
+        trace_reset(self,"OnPoolSpawned",[&]{next::Moon::Vitals::OnPoolSpawned(self);});
+    }
+    IL2CPP_INTERCEPT(void, Moon::Vitals, OnEntityReset,app::Vitals* self){
+        trace_reset(self,"OnEntityReset",[&]{next::Moon::Vitals::OnEntityReset(self);});
+    }
+    IL2CPP_INTERCEPT(void, Moon::Vitals, OnRestoreCheckpoint,app::Vitals* self){
+        trace_reset(self,"OnRestoreCheckpoint",[&]{next::Moon::Vitals::OnRestoreCheckpoint(self);});
+    }
+    IL2CPP_INTERCEPT(void, Moon::Vitals, OnEnable,app::Vitals* self){
+        trace_reset(self,"OnEnable",[&]{next::Moon::Vitals::OnEnable(self);});
+    }
+    IL2CPP_INTERCEPT(void, Moon::Vitals, OnDamageResultReceived,app::Vitals* self,app::DamageResult result){
+        auto it=healthTraces.find(self);
+        if(it!=healthTraces.end() && it->second.firstDamage(result.AmountReceived))
+            health_log(it->second.id,std::format("damage-result received={} atCallback={}/{}",
+                result.AmountReceived,self->fields.m_health,self->fields.m_maxHealth));
+        next::Moon::Vitals::OnDamageResultReceived(self,result);
+    }
+    void apply_skull_health(app::Vitals* vitals,bool boss,Trace::Stage stage){
+        if(!vitals)return;
+        const auto& mods=health_mods();
+        const auto factor=mods.factor(boss?Skull::Colossus:Skull::Titan);
+        auto& trace=trace_for(vitals);
+        const float previous=trace.maximum;
+        const bool first=!trace.seen;
+        if(trace.sample(stage,vitals->fields.m_maxHealth,factor,health_source())){
+            auto name=first?il2cpp::unity::get_object_name(vitals):std::string{};
+            health_log(trace.id,std::format("{} hp={}/{} previousMax={} spawnSeen={} boss={} factor={} source={} mask={} {}",
+                stage==Trace::Stage::Spawn?"spawn-after":"update",
+                vitals->fields.m_health,vitals->fields.m_maxHealth,previous,trace.spawned,boss,factor,
+                Trace::label(trace.source),mods.mask,name));
+        }
+        if(factor<=1)return;
+        namespace V=app::classes::Moon::Vitals;
+        const float base=V::get_MaxHealth(vitals);
+        auto found=skullEncounter.adjusted.find(vitals);
+        if(found!=skullEncounter.adjusted.end() && found->second==base)return;
+        genesis::SkullEncounter::Health hp{base,V::get_Health(vitals)};
+        if(!skullEncounter.scale(vitals,hp,factor))return;
+        auto* priorWriter=writingVitals;
+        writingVitals=vitals;
+        V::SetMaxHealth(vitals,hp.maximum);
+        V::SetHealthAndDontNotify(vitals,hp.current);
+        auto detail=std::format("skull health bossGroup {} base {} adjusted {} current {}",boss,base,
+                                V::get_MaxHealth(vitals),V::get_Health(vitals));
+        writingVitals=priorWriter;
+        trace.maximum=V::get_MaxHealth(vitals);
+        if(trace.allowChange())health_log(trace.id,detail);
+        if(review::encounterCheck && review::running)review::note(detail);
+    }
     IL2CPP_INTERCEPT(void, EntityPlaceholder, ScaleVitals,app::Transform* transform,app::Vitals* vitals,
                      app::EntityPlaceholderScalingData* data,app::EntityPlaceholder_BaseEntityPlaceholderSettings* settings,int32_t difficulty){
-        const bool previous=scalingBoss;
-        scalingBoss=enabled && skullEncounter.spawn(vitals,data && data->fields.Category==SkullCategory::Boss,
-                                                    app::classes::UnityEngine::Time::get_fixedTime());
+        auto* previous=spawningVitals;
+        spawningVitals=enabled?vitals:nullptr;
+        if(spawningVitals){
+            auto& trace=trace_for(vitals);
+            if(trace.allowChange())health_log(trace.id,std::format("spawn-before hp={}/{} nativeBoss={} difficulty={} source={} mask={}",
+                vitals->fields.m_health,vitals->fields.m_maxHealth,data && data->fields.Category==SkullCategory::Boss,
+                difficulty,Trace::label(health_source()),health_mods().mask));
+        }
         next::EntityPlaceholder::ScaleVitals(transform,vitals,data,settings,difficulty);
-        if(review::encounterCheck && review::running && vitals)
+        spawningVitals=previous;
+        if(!enabled || !vitals)return;
+        const bool boss=skullEncounter.spawn(vitals,data && data->fields.Category==SkullCategory::Boss,
+                                             app::classes::UnityEngine::Time::get_fixedTime());
+        apply_skull_health(vitals,boss,Trace::Stage::Spawn);
+        if(review::encounterCheck && review::running)
             review::note(std::format("spawn vitals {} nativeBoss {} bossGroup {} max {}",static_cast<void*>(vitals),
-                data && data->fields.Category==SkullCategory::Boss,scalingBoss,vitals->fields.m_maxHealth));
-        scalingBoss=previous;
+                data && data->fields.Category==SkullCategory::Boss,boss,vitals->fields.m_maxHealth));
     }
     IL2CPP_INTERCEPT(void, Moon::Vitals, OnDestroy,app::Vitals* self){
-        skullEncounter.participants.erase(self);
+        healthTraces.erase(self);
+        skullEncounter.destroy(self);
         next::Moon::Vitals::OnDestroy(self);
     }
     bool boss_attacker(app::Entity* entity){
@@ -105,17 +217,6 @@
         auto found=lastElement.find(enemy);
         return found!=lastElement.end() && found->second.kind==kind &&
             now>=found->second.time && now-found->second.time<3.f;
-    }
-    IL2CPP_INTERCEPT(float, EntityPlaceholder, ScaleHealthBasedOnGameDifficulty,float health,app::EntityPlaceholderScalingData_EntityCategory__Enum category){
-        const float base=next::EntityPlaceholder::ScaleHealthBasedOnGameDifficulty(health,category);
-        if(!enabled)return base;
-        // First-room spawns can precede the player and the progress load.
-        const auto& mods=!talentFile.empty()?talents.skulls:confirmed?campaign.skulls:worldDetails.mods;
-        const bool boss=scalingBoss || category==SkullCategory::Boss;
-        const float result=mods.health(base,boss);
-        if(review::encounterCheck && review::running)
-            review::note(std::format("skull health bossGroup {} base {} adjusted {}",boss,base,result));
-        return result;
     }
     IL2CPP_INTERCEPT(void, HealthBar, ShowBar,app::HealthBar* bar){
         if(enabled && talents.skulls.has(Skull::Eclipse))return app::classes::HealthBar::ForceHideBar(bar);

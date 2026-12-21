@@ -21,6 +21,7 @@
 #include "Genesis.h"
 #include "ReviewPlan.h"
 #include "Regen.h"
+#include "HealthTrace.h"
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -83,7 +84,68 @@ namespace controllerTest {
         return 0;
     }
 }
+static int healthLifecycleTests(){
+    // Replay the observed spawn ordering using the saved run's bonuses.
+    // A native spawn already includes difficulty. Never apply Hard twice.
+    Skulls mods;
+    mods.toggle(Skulls::Titan);mods.titanBonus=100;
+    mods.toggle(Skulls::Colossus);mods.colossusBonus=200;
+    using Health=SkullEncounter::Health;
+    for(float native:{24.f,32.f}){
+        for(bool placeholder:{false,true})for(bool earlySettings:{false,true}){
+            SkullEncounter encounter;
+            Health hp{native,native};
+            auto check=[&](bool ready){
+                bool boss=encounter.observe(&hp,1.f);
+                return encounter.scale(&hp,hp,ready?mods.factor(boss?Skulls::Colossus:Skulls::Titan):1.f);
+            };
+            if(placeholder){
+                CHECK(!encounter.spawn(&hp,false,0));
+                CHECK(check(earlySettings)==earlySettings);
+            }
+            // The first update picks up missing spawns and late settings.
+            CHECK(check(true)==(!placeholder || !earlySettings));
+            CHECK(hp.maximum==2*native && hp.current==hp.maximum);
+            CHECK(!check(true));
+            hp.current-=12;
+            CHECK(hp.current==(native==24?36.f:52.f));
+            for(int i=0;i<120;++i)CHECK(!check(true));
+            CHECK(hp.current==2*native-12);
+            // A pool or checkpoint reset refills current HP from max HP.
+            hp.current=hp.maximum;
+            CHECK(!check(true) && hp.current==2*native);
+            // A second native ScaleVitals can write both fields again.
+            hp={native,native};
+            CHECK(check(true) && hp.current==2*native && hp.maximum==2*native);
+            // Reuse of the same address after destruction is a fresh spawn.
+            encounter.destroy(&hp);
+            hp={native*2,native*2};
+            CHECK(check(true) && hp.maximum==native*4);
+        }
+    }
+    for(int pct=10;pct<=400;pct+=10){
+        mods.titanBonus=pct;
+        SkullEncounter encounter;
+        Health mob{32,24},boss{450,450},add{24,24};
+        CHECK(!encounter.spawn(&mob,false,0));
+        CHECK(encounter.spawn(&boss,true,0));
+        encounter.signal(2);
+        CHECK(encounter.observe(&add,2.01f));
+        for(auto* target:{&mob,&boss,&add}){
+            const auto before=*target;
+            const auto factor=mods.factor(encounter.observe(target,3)?Skulls::Colossus:Skulls::Titan);
+            CHECK(encounter.scale(target,*target,factor));
+            const float expected=target==&mob?(100+pct)/100.f:3.f;
+            CHECK(std::abs(target->maximum-before.maximum*expected)<.001f);
+            CHECK(std::abs(target->current-before.current*expected)<.001f);
+            CHECK(!encounter.scale(target,*target,factor));
+        }
+    }
+    std::cout<<"Health lifecycle passed for 24/32 HP enemies, late settings, resets, bosses and all 40 Titan values.\n";
+    return 0;
+}
 int main(int argc, char** argv) {
+    if(argc==2 && std::string_view(argv[1])=="--health-lifecycle")return healthLifecycleTests();
     if(argc==3 && std::string_view(argv[1])=="--release-profile"){
         std::filesystem::path path(argv[2]);
         CHECK(releaseProfile(path) && releaseProfile(path/"") && !releaseProfile(path.parent_path()));
@@ -1231,12 +1293,56 @@ int main(int argc, char** argv) {
         CHECK(battle.adjust(Skulls::Fury,1) && battle.furyBonus==110 && battle.wrathBonus==400);
         CHECK(battle.adjust(Skulls::Fury,-1) && battle.adjust(Skulls::Colossus,1) && battle.colossusBonus==210);
         CHECK(battle.adjust(Skulls::Colossus,-1));
+        {
+            using Stage=HealthTrace::Stage;
+            using Source=HealthTrace::Source;
+            HealthTrace trace;
+            CHECK(trace.sample(Stage::Spawn,24,1,Source::World));
+            CHECK(trace.sample(Stage::Update,24,1,Source::World));
+            CHECK(trace.sample(Stage::Update,24,1,Source::Progress));
+            CHECK(trace.sample(Stage::Update,24,2,Source::Progress));
+            trace.maximum=48;
+            for(int i=0;i<10000;++i)CHECK(!trace.sample(Stage::Update,48,2,Source::Progress));
+            CHECK(!trace.firstDamage(0) && trace.firstDamage(12) && !trace.firstDamage(12));
+            CHECK(trace.sample(Stage::Update,24,2,Source::Progress));
+            HealthTrace direct;
+            CHECK(direct.sample(Stage::Update,32,2,Source::Campaign) && !direct.spawned);
+            for(int i=0;i<1000;++i)direct.sample(Stage::Update,float(i),2,Source::Campaign);
+            CHECK(direct.changes==24 && !direct.allowChange() && direct.firstDamage(12));
+        }
         SkullEncounter encounter;
+        {
+            Skulls mods;mods.toggle(Skulls::Titan);mods.titanBonus=100;
+            mods.toggle(Skulls::Colossus);mods.colossusBonus=200;
+            for(float base:{24.f,32.f}){
+                int key=0;
+                SkullEncounter::Health hp{base,base};
+                CHECK(encounter.scale(&key,hp,mods.factor(Skulls::Titan)));
+                CHECK(hp.maximum==base*2 && hp.current==base*2);
+                hp.current-=12;
+                CHECK(!encounter.scale(&key,hp,2) && hp.current==base*2-12);
+                CHECK(hp.current/hp.maximum==(base==24?.75:.8125));
+                hp={base,base/2};
+                CHECK(encounter.scale(&key,hp,2) && hp.current==base && hp.maximum==base*2);
+                encounter.destroy(&key);
+                CHECK(encounter.scale(&key,hp,mods.factor(Skulls::Colossus)) && hp.maximum==base*6);
+                encounter.destroy(&key);
+                hp={base,0};
+                CHECK(!encounter.scale(&key,hp,2) && !hp.current);
+                hp.current=base;
+                CHECK(!encounter.scale(&key,hp,1) && hp.maximum==base);
+            }
+        }
         int regular=1,boss=2,add=3;
         CHECK(!encounter.spawn(&regular,false,1));
         CHECK(encounter.spawn(&boss,true,1));
         encounter.signal(2.f);
         CHECK(encounter.spawn(&add,false,2.02f));
+        CHECK(!encounter.observe(&regular,2.02f));
+        int directAdd=0;
+        CHECK(encounter.observe(&directAdd,2.02f) && encounter.observe(&directAdd,4.f));
+        encounter.destroy(&directAdd);
+        CHECK(!encounter.observe(&directAdd,5.f));
         CHECK(!encounter.active(4) && encounter.boss(&add) && !encounter.boss(&regular));
         for(auto* entity:{&add,&boss}){
             CHECK(battle.health(100,encounter.boss(entity))==300);
@@ -1340,6 +1446,19 @@ int main(int argc, char** argv) {
         CHECK(decodeProgress(saved,copy,loaded,seed) && !loaded.glades.accepted && !loaded.craftHammer());
     }
     CHECK(forge.valid() && Forge::lesson(8)==0 && Forge::lesson(7)==450);
+    CHECK(Regen{}.native() && Forge{}.recovery==Regen::Base);
+    {
+        Forge legacy,loaded;Talents t;SeedValue seed;
+        legacy.randomized=true;legacy.recovery=Regen::Fire;
+        auto data=encodeProgress(t,legacy,seed);
+        data.erase("baseRegenDefault");
+        CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Base);
+        loaded.recovery=Regen::Fire;
+        auto picked=encodeProgress(t,loaded,seed);
+        CHECK(decodeProgress(picked,t,loaded,seed) && loaded.recovery==Regen::Fire);
+        data["regenerate"]=int(Regen::Lightning);
+        CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Lightning);
+    }
     for(int col=0;col<Regen::Count;++col){
         Forge gear,loaded;
         gear.recovery=Regen::fromColumn(col);
@@ -1349,17 +1468,17 @@ int main(int argc, char** argv) {
             const bool compatible=node==8?spell.kind==Regen::Fire:
                 node==9?spell.kind==Regen::Frost:node==10?spell.kind==Regen::Lightning:
                 node==11?spell.kind==Regen::Radiant:
-                (node!=5 && node!=14) || spell.kind!=Regen::Radiant;
+                (node!=5 && node!=14) || (spell.kind!=Regen::Radiant && !spell.native());
             CHECK(spell.supportsTalent(node)==compatible);
         }
         Talents t;SeedValue seed;
         auto data=encodeProgress(t,gear,seed);
         CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==gear.recovery);
         data.erase("regenerate");
-        CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Fire);
+        CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Base);
         for(auto bad:{Json(-1),Json(int(Regen::Count)),Json(1.5),Json("Fire")}){
             data["regenerate"]=bad;
-            CHECK(!decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Fire);
+            CHECK(!decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Base);
         }
     }
     for(int w=0;w<Forge::weaponCount;w++){
@@ -1867,7 +1986,7 @@ int main(int argc, char** argv) {
         auto [release,cost]=cast(1|4|64|128,Regen::Base,1,100,.25f);
         CHECK(near(cost,.25) && near(release.heal,4) && near(release.gain,.65));
         release.heal=release.gain=0;
-        CHECK(release.applyTalents(t,Regen::Aura,false,100,100,1)==0 && !release.heal && !release.gain);
+        CHECK(release.applyTalents(t,Regen::Release,false,100,100,1)==0 && !release.heal && !release.gain);
         auto [poor,free]=cast(64|128,Regen::Base,1,99,.24f);
         CHECK(!free && !poor.heal && !poor.gain);
         CHECK(near(cast(8|256,Regen::Fire,1.5).first.heal,5.28));
@@ -1899,7 +2018,7 @@ int main(int argc, char** argv) {
         CHECK(near(wind.heal,5) && near(wind.gain,1));
         auto sanctuary=cast(8192|4,Regen::Radiant,1).first;
         CHECK(near(sanctuary.heal,12.5) && near(sanctuary.gain,.075));
-        auto glow=cast(16384,Regen::Base,1).first;
+        auto glow=cast(16384,Regen::Wind,1).first;
         CHECK(!glow.heal);
         glow.advance(5,false,100);
         glow.applyTalents(t,Regen::Aura,false,50,100,1);
@@ -2264,11 +2383,15 @@ int main(int argc, char** argv) {
         }
         CHECK(ground.start(false,true));
         ground.advance(1.1,false,100,true);
+        if(ground.native()){
+            CHECK(ground.phase==Regen::Release && !ground.gain && !ground.heal);
+            continue; // Input and recasting are handled by the game for Base.
+        }
         if(i!=Regen::Radiant){
             CHECK(ground.phase==Regen::Aura && !ground.start(false,false));
             double before=ground.gain;
             ground.advance(.1,false,100,false);
-            CHECK(ground.phase==Regen::Aura && (i==Regen::Lightning?ground.gain==before:ground.gain>before));
+            CHECK(ground.phase==Regen::Aura && ((i==Regen::Wind || i==Regen::Frost)?ground.gain>before:ground.gain==before));
         }
         Regen queued;
         queued.kind=Regen::Element(i);
@@ -2336,10 +2459,10 @@ int main(int argc, char** argv) {
     Regen chargedAction;chargedAction.kind=Regen::Lightning;chargedAction.start();chargedAction.advance(1.1,false,100);
     chargedAction.action();chargedAction.action();CHECK(chargedAction.gain==.08);
     chargedAction.advance(1.5,false,100);chargedAction.action();CHECK(chargedAction.gain==.08);
-    Regen r;
+    Regen r{Regen::Fire};
     r.start();
     for(int i=0;i<360;i++) r.advance(1./60,false,100);
-    CHECK(std::abs(r.heal-40)<.001 && std::abs(r.gain-1)<.001);
+    CHECK(std::abs(r.heal-40)<.001 && !r.gain);
     r.reset(); r.cycle(); r.start();
     r.advance(.9,false,100); CHECK(!r.heal && r.phase==Regen::Idle);
     r.start(); r.advance(1,false,100); CHECK(r.heal==10);
@@ -2356,6 +2479,6 @@ int main(int argc, char** argv) {
     CHECK(r.phase==Regen::Aura);
     r.reset(); r.cycle(); r.start(); r.advance(.7,false,100);
     CHECK(r.phase==Regen::Casting);
-    r.advance(6,false,100); CHECK(std::abs(r.gain-1)<.001 && !r.heal);
+    r.advance(6,false,100); CHECK(r.native() && !r.gain && !r.heal);
     std::cout << "Genesis loadout and effect tests passed\n";
 }

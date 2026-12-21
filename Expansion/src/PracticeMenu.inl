@@ -690,7 +690,7 @@
                         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/"CombatAffinities.png").wstring()));
                         button=Up;--step;
                     }else if(trial==2){ok&=shopTab==recoveryTab;button=Accept;--step;}
-                    else if(trial==3){ok&=regen.kind==Regen::Fire && feedback==combatMessage;button=Down;--step;}
+                    else if(trial==3){ok&=regen.kind==Regen::Base && feedback==combatMessage;button=Down;--step;}
                     else{combat={};feedback.clear();button=Accept;}
                     ++trial;break;
                 }
@@ -701,7 +701,7 @@
                     ok&=grid && arsenal.slot[0]==1 && forge.equipped[0]==1;
                     if(pick==0){ok&=shopTab==1 && shopRow==1;button=Up;}
                     else if(pick<=3){
-                        ok&=shopTab==recoveryTab && shopRow==pick && regen.kind==Regen::Fire && forge.recovery==Regen::Fire;
+                        ok&=shopTab==recoveryTab && shopRow==pick && regen.kind==Regen::Base && forge.recovery==Regen::Base;
                         button=pick==3?Accept:Right;
                     }else{
                         ok&=shopTab==recoveryTab && regen.kind==Regen::Frost && forge.recovery==Regen::Frost;

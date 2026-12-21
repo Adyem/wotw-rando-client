@@ -4,7 +4,9 @@
 namespace genesis {
 struct Regen {
     enum Element {Fire, Radiant, Frost, Lightning, Wind, Base, Count};
-    Element kind=Fire;
+    Element kind=Base;
+    bool native()const{return kind==Base;}
+    bool passiveEnergy()const{return kind==Wind || kind==Frost;}
     enum Phase {Idle, Casting, Aura, Release};
     Phase phase=Idle;
     bool chained=false,autoCharge=false;
@@ -18,10 +20,10 @@ struct Regen {
         return names[element];
     }
     const char* name() const {return nameOf(kind);}
-    // Radiant releases immediately, so it never enters the Aura phase.
+    // The native heal and Radiant have no lingering aura.
     bool supportsTalent(int node) const {
         switch(node){
-            case 5: case 14:return kind!=Radiant;
+            case 5: case 14:return kind!=Radiant && !native();
             case 8:return kind==Fire;
             case 9:return kind==Frost;
             case 10:return kind==Lightning;
@@ -36,7 +38,7 @@ struct Regen {
             "Shield 10% of maximum life for up to 5s.",
             "Attack for energy. A 1.5s pause ends the aura.",
             "Cast in 0.7s. Restore 1 energy over 5s.",
-            "Restore 1 energy over 5s."
+            "Use the original grounded heal and its normal energy cost."
         };
         return descriptions[element];
     }
@@ -147,12 +149,13 @@ struct Regen {
             if(age+1e-6<castTime()) return;
             age=std::max(0.,age-castTime());
             dt=age;
+            if(native()){phase=Release;age=0;return;}
             phase=Aura;
             if(kind==Frost) shield=maxHealth*.1;
         }
         double step=std::max(0.,std::min(dt,5.-age+dt));
         if(kind==Lightning) gap+=step;
-        else gain+=step*.2;
+        else if(passiveEnergy()) gain+=step*.2;
         if(kind==Fire) heal+=step*.08*maxHealth;
         if(age+1e-6>=5 || gap+1e-6>=1.5){
             phase=Release;

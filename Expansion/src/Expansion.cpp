@@ -72,7 +72,7 @@ namespace {
     }
     auto on_ready = modloader::event_bus().register_handler(ModloaderEvent::GameReady, [](auto) {
         ready = true;
-        std::ofstream(modloader::base_path() / "Expansion.log") << "Genesis 0.1.7 GameReady\n";
+        std::ofstream(modloader::base_path() / "Expansion.log") << "Genesis 0.1.8 GameReady\n";
     });
 
     IL2CPP_INTERCEPT(void, GameController, OnApplicationQuit, app::GameController* self) {

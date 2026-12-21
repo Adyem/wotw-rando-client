@@ -494,6 +494,17 @@
                         note(std::format("regen-start,{},{}",regen.name(),full?"full":"low"));
                         issued=1;
                     }
+                    if(regen.native()){
+                        if(issued==1 && t>.2f){
+                            cast=false;healUntil=now+1.55f;issued=2;
+                        }else if(issued==2 && now>healUntil+.5f && !playingRegen){
+                            if(index<Regen::Count && !cast){finish("missing native heal");return;}
+                            note(std::format("regen-end,Base,{}",SeinHealthController::get_Amount(hp)));
+                            if(++index==2*Regen::Count){finish("regen ready");return;}
+                            issued=0;start=now+.35f;
+                        }
+                        return;
+                    }
                     const bool radiant=regen.kind==Regen::Radiant;
                     if(issued==1 && t>.2f){
                         healUntil=now+(radiant?1.45f:.2f);issued=2;
