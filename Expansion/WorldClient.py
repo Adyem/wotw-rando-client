@@ -108,6 +108,21 @@ extern "C" __declspec(dllexport) void GenesisReadOffers(void (*emitOffer)(const 
     list("Lupo",lupo_shop());
 }
 """
+    if rel.as_posix() == "Randomizer/seed/seed.cpp":
+        original = 'data->info.areas = read_text_file(modloader::base_path() / "areas.wotw");'
+        parse = 'if (!m_last_parser(m_seed_content, m_location_data, data))'
+        if source.count(original) != 1 or source.count(parse) != 1:
+            raise ValueError("Missing world logic load")
+        # Report invalid rule metadata via the normal failed-seed UI.
+        source = '#include "EncounterLogic.h"\n' + source.replace(original, """
+        bool valid_areas = false;
+        try {
+            data->info.areas = genesis::encounter::for_seed(
+                read_text_file(modloader::base_path() / "areas.wotw"), m_seed_content);
+            valid_areas = true;
+        } catch (const std::exception&) {
+            data->info.parser_error = "Failed to read Genesis combat rules for this seed.";
+        }""").replace(parse, 'if (!valid_areas || !m_last_parser(m_seed_content, m_location_data, data))')
     if rel.as_posix() == "Randomizer/seed/items/refill.cpp":
         start = source.index("        const auto refill_both =")
         end = source.index("        const auto actual_type", start)

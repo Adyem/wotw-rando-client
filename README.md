@@ -2,7 +2,7 @@
 
 Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori and the Will of the Wisps*. This fork builds on the Ori Randomizer client and modloader. Start a standard adventure or generate a randomized world, then choose which expansion systems to enable for that save.
 
-**Genesis 0.1.6** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
+**Genesis 0.1.7** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
 
 > **Development build.** You need your own Steam installation of Ori. Keep backups of your saves. Use the local build and launch scripts below.
 
@@ -143,6 +143,8 @@ The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch.
 
 ### Skulls
 
+New randomized worlds use the skulls chosen at creation for both item placement and the **In Logic** map. Combat checks account for enemy health and the energy needed to clear each wave. Hollow removes Regenerate from the randomized item pool. Changing skulls in the debugger leaves the original seed logic in place.
+
 Combine **Titan**, **Wrath**, **Colossus**, **Fury**, **Famine**, **Hollow**, **Eclipse**, **Resistance**, **Blood Pact**, **Frenzy**, **Volatile** and **Iron**. Iron returns Ori to the last saved Spirit Well after death. Only the debugger can change skulls after world creation. See the [full modifier table](Expansion/README.md#skulls).
 
 **Titan** and **Wrath** adjust regular enemy health and damage. **Colossus** and **Fury** adjust health and damage for bosses and enemies spawned during a detected boss fight. Each enemy uses one pair only. All four default to +50% when enabled. Use A, Enter, Space or a click to toggle a skull. Hold left or right on the D-pad or keyboard, hold an on-screen arrow, or scroll over the active row to adjust the bonus in 10-point steps from +10% to +400%. At +400% the result is five times the base value. Health changes apply to new spawns. Wrath or Fury stacks with Blood Pact, so +50% Wrath and Blood Pact together triple enemy damage.
@@ -191,7 +193,7 @@ The second command watches for edits and repeats the checks. Stop it with Ctrl+C
 
 ## Patch notes
 
-[Latest patch · 0.1.6](patch-notes/0.1.6.md) · [All patch notes](PATCH_NOTES.md)
+[Latest patch · 0.1.7](patch-notes/0.1.7.md) · [All patch notes](PATCH_NOTES.md)
 
 ## Upstream project
 

@@ -258,6 +258,9 @@ inline std::vector<std::string> arguments(const Campaign& c){
     // generator place each named reward, including shops and map icons.
     std::string rules;
     auto rule=[&](const std::string& line){rules+=line+"\n";};
+    // Seedgen automatically spends Regenerate on damage checks even without
+    // an explicit skill gate. Hollow disables the skill for this entire seed.
+    if(c.skulls.has(Skulls::Hollow))rule("!!remove 2|77");
     if(c.talents){
         for(int id:mapShards)rule(std::format("!!remove 3|{}",id));
         for(int id:{1,2,3,5,19,22,26,40,30})rule(std::format("!!remove 3|{}",id));

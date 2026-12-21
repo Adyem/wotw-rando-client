@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "Generator.h"
+#include "EncounterLogic.h"
 #include "Seeker.h"
 #include "WorldSlot.h"
 #include "Seed.h"
@@ -162,6 +163,19 @@ bool Generator::start(const Campaign& c,const fs::path& out){
         cmd+=L" \""+std::wstring(arg.begin(),arg.end())+L"\"";
     }
     fs::create_directories(directory);
+    encounter::Rules rules{c.skulls,c.logic,c.difficulty==2};
+    if(rules.enabled()){
+        try{
+            std::ifstream source(root/"areas.wotw");
+            if(!source)return false;
+            auto path=fs::absolute(out/"genesis-areas.wotw");
+            store(path,encounter::compile(std::string(std::istreambuf_iterator<char>(source),{}),rules));
+            cmd+=L" --areas \""+path.wstring()+L"\"";
+        }catch(const std::exception& e){
+            std::ofstream(out/"generator.log")<<e.what();
+            return false;
+        }
+    }
     store(out/"arguments.json",nlohmann::json(args).dump(2));
     SECURITY_ATTRIBUTES security{sizeof(SECURITY_ATTRIBUTES),nullptr,TRUE};
     auto output=[&](const char* name){return CreateFileW((out/name).c_str(),GENERIC_WRITE,FILE_SHARE_READ,&security,
@@ -195,6 +209,8 @@ std::string Generator::poll(){
         std::ifstream log(directory/"generator.log");
         for(std::string line;std::getline(log,line);){
             if(line.find("Failed to reach all locations")!=std::string::npos){
+                if(encounter::Rules{settings.skulls,settings.logic,settings.difficulty==2}.enabled())
+                    return "No route. Try lighter skulls or another logic difficulty.";
                 if(!settings.spawnSupport())return "No route. Try Presets > Spawn support.";
                 return "No route. Change spawn or logic difficulty.";
             }
@@ -206,6 +222,8 @@ std::string Generator::poll(){
         auto seed=adaptSeed(settings,data.at("seedFiles").at(0).get<std::string>());
         store(directory/"settings.json",clientPreferences(settings).dump(2));
         store(directory/"rewards.json",seed.rewards.dump(2));
+        encounter::Rules rules{settings.skulls,settings.logic,settings.difficulty==2};
+        if(rules.enabled())seed.text.insert(seed.text.rfind("\n// Config: "),encounter::tag(rules));
         store(directory/"world.wotwr",seed.text);
         return "ready";
     }catch(const std::exception& e){

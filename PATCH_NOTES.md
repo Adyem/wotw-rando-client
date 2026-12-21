@@ -4,6 +4,7 @@
 
 | Date | Version | Highlights |
 | --- | --- | --- |
+| December 21, 2026 | [0.1.7](patch-notes/0.1.7.md) | Skull-aware randomizer logic, combat shrine energy checks and boss health scaling |
 | December 20, 2026 | [0.1.6](patch-notes/0.1.6.md) | Starting Spirit Wells, simpler world setup, bumper navigation, weapon talents and grounded Regenerate |
 | December 20, 2026 | [0.1.5](patch-notes/0.1.5.md) | Combat shrine points, eight Seeker talents and 50 Spirit Light refunds |
 | December 20, 2026 | [0.1.4](patch-notes/0.1.4.md) | Midair Shield casts, adjustable enemy and boss skulls, and local launch scripts |
