@@ -27,7 +27,7 @@
                 for(int i=0;i<columns;++i){
                     float x=63+155*i;
                     bool focus=w==selected && i==shopRow;
-                    bool available=base && (recovery || forge.unlocked(w,i));
+                    bool available=base && (recovery?forge.ownsRecovery(Regen::fromColumn(i)):forge.unlocked(w,i));
                     bool equipped=available && i==(recovery?regen.column():arsenal.slot[w]);
                     if(focus)selection(x-3,y+2,141,32);
                     if(fighting && (focus || equipped))emberGlow(x+65,y+21,165);
@@ -42,37 +42,35 @@
             if(!forge.enabled && shopTab){
                 label(59,184,"REGENERATE",dim);
                 label(244,184,"BASE EFFECT",dim);
-                label(692,184,"BASE ENERGY GAIN",dim);
+                label(692,184,"AVAILABILITY",dim);
                 filament(57,207,916,dim);
                 for(int column=0;column<Regen::Count;++column){
                     const auto mode=Regen::fromColumn(column);
                     const float y=221+40*column;
                     const bool focus=shopRow==column;
                     if(focus)selection(57,y-5,916,36);
-                    label(72,y,Regen::nameOf(mode),fighting?known:focus?white:cyan);
+                    label(72,y,Regen::nameOf(mode),column?dim:focus?white:cyan);
                     const char* effect=mode==Regen::Base?"Heal using the original Regenerate spell.":
-                        mode==Regen::Wind?"Cast in 0.7s instead of 1s.":Regen::description(mode);
+                        Regen::description(mode);
                     label(244,y,effect,focus?white:dim);
-                    label(692,y,mode==Regen::Base?"Normal energy cost":
-                        mode==Regen::Radiant || mode==Regen::Fire?"No energy restored":
-                        mode==Regen::Lightning?"0.08 on attack or 0.2 on hit":"1 over 5s",focus?white:dim);
+                    label(692,y,column?"Disabled":"Available",column?dim:white);
                 }
             }
             filament(57,474,916,dim);
             if(!shopTab){label(59,492,"Equip a weapon or Regenerate on the ability wheel.",dim);}
             else if(shopTab==recoveryTab){
                 auto mode=Regen::fromColumn(shopRow);
-                const bool available=owns_regenerate();
+                const bool available=owns_regenerate() && forge.ownsRecovery(mode);
                 U::GUIStyle::set_fontSize(style,20);
                 label(59,492,std::format("{} Regenerate",Regen::nameOf(mode)),white);
                 U::GUIStyle::set_fontSize(style,14);
-                label(59,527,!available?"Base ability required":mode==regen.kind?"Equipped   /   Ground cast only":fighting?"Owned   /   Ground cast only":"Available   /   Ground cast only",fighting?(available?known:unknown):available?jade:gold);
+                label(59,527,!available?"Locked":mode==regen.kind?"Equipped   /   Ground cast only":fighting?"Owned   /   Ground cast only":"Available   /   Ground cast only",fighting?(available?known:unknown):available?jade:gold);
                 label(443,491,Regen::description(mode),cyan);
-                if(mode==Regen::Frost)label(443,519,"Also restore 1 energy over 5s.",dim);
+                if(mode!=Regen::Lightning && mode!=Regen::Wind)label(443,519,"Normal Regenerate energy cost.",dim);
                 if(mode==Regen::Lightning)label(443,519,talents.has(5,10) && talent_bound(5)?
-                    "Up to 5s. Gain 0.08 energy on attack or 0.3 on hit (Conductor).":
-                    "Up to 5s. Gain 0.08 energy on attack or 0.2 on hit.",dim);
-                label(59,562,fighting?combatMessage:!feedback.empty()?feedback:!available?"Unlock Regenerate to use these modes.":
+                    "Normal cost. Gain 0.08 energy on attack or 0.3 on hit (Conductor).":
+                    "Normal cost. Gain 0.08 energy on attack or 0.2 on hit.",dim);
+                label(59,562,fighting?combatMessage:!feedback.empty()?feedback:!available?recovery_hint():
                     hollow()?"The Hollow skull blocks casting.":"Switching modes ends your current aura.",gold);
             }else{
                 auto& item=genesis::weapons[selected][shopRow];

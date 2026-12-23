@@ -5,8 +5,11 @@
             auto icon=[&](int id,float x,float y,float size,Color c){
                 U::GUI::set_color(icon_tint(id,c));U::GUI::DrawTexture_1({x-size/2,y-size/2,size,size},wheel_glyph(id));
             };
-            const bool picking=wheelFocus==WheelFocus::Pick,moving=wheelFocus==WheelFocus::Move;
-            int id=picking?wheelPick:forge.wheel.slots[moving?wheelFrom:wheelSlot];
+            const bool picking=!picker.placing;
+            const int id=picker.skill;
+            const int source=forge.wheel.position(id);
+            const int target=forge.wheel.slots[picker.slot];
+            const bool available=wheel_owned(id);
             auto& skill=wheelSkills[id];
             textAt(52,32,"LB    Inventory",15,dim);
             textAt(411,30,"A B I L I T Y    W H E E L",18,white);
@@ -14,28 +17,44 @@
             filament(50,74,930,cyan);
             int total=0;
             icon(Wheel::skills,213,330,348,{.22f,.72f,.88f,.37f});
-            for(int i=0;i<12;i++){
-                float angle=i*.523598776f;
-                float x=213+161*std::sin(angle),y=330-161*std::cos(angle);
+            for(int i=0;i<Wheel::count;i++){
+                const auto dir=Wheel::direction(i);
+                float x=213+161*dir.x,y=330-161*dir.y;
                 int equipped=forge.wheel.slots[i];
-                bool chosen=i==wheelSlot,owned=wheel_owned(equipped);
+                bool chosen=!picking && i==picker.slot,owned=wheel_owned(equipped);
+                bool reserved=equipped==Wheel::launch && (!owned || id!=Wheel::launch);
+                bool origin=available && i==source;
                 total+=owned;
-                Color tone=!owned && equipped==Wheel::launch?Color{.55f,.55f,.55f,.8f}:chosen?gold:moving && i==wheelFrom?jade:owned?cyan:unknown;
-                glow(x,y,108,108,fighting?warning:tone,chosen?.68f:.2f);
+                Color tone=reserved?Color{.46f,.48f,.5f,.8f}:chosen?gold:origin?jade:cyan;
+                glow(x,y,108,108,fighting?warning:tone,chosen?.72f:origin?.4f:.16f);
                 icon(Wheel::skills,x,y,chosen?76:65,tone);
-                if(owned)icon(equipped,x,y,chosen?44:36,chosen?gold:white);
-                else textAt(x-5,y-10,equipped==Wheel::launch?"-":"?",17,tone);
+                if(chosen){
+                    icon(Wheel::skills,x,y,86,gold);
+                    leaf(213+112*dir.x,330-112*dir.y,gold,.68f);
+                }
+                if(owned)icon(equipped,x,y,chosen?44:36,reserved?tone:white);
+                else textAt(x-5,y-10,reserved?"-":"+",17,tone);
             }
-            textAt(179,291,std::format("{} / 12",total),21,white);
-            textAt(173,323,"EQUIPPED",15,dim);
-            textAt(182,358,std::format("Slot {:02}",wheelSlot+1),16,gold);
-            textAt(445,111,picking?"Choose ability":moving?"Move to slot":"Abilities",19,picking?gold:white);
+            if(picking){
+                textAt(179,291,std::format("{} / 12",total),21,white);
+                textAt(173,323,"EQUIPPED",15,dim);
+                if(available)textAt(174,358,source<0?"Off wheel":std::format("Slot {:02}",source+1),16,jade);
+            }else{
+                textAt(177,263,"PLACING",15,gold);
+                icon(id,213,314,52,white);
+                textAt(173,353,std::format("Slot {:02}",picker.slot+1),21,gold);
+                textAt(177,382,source==picker.slot?"Current":!wheel_owned(target)?"Empty":source<0?"Replace":"Swap",15,white);
+            }
+            textAt(445,111,picking?"Choose ability":"Choose slot",19,gold);
             int first=std::clamp(id-3,0,Wheel::skills-7);
             for(int i=first;i<first+7;i++){
                 float y=170+49*(i-first);
                 bool focus=id==i,owned=wheel_owned(i);
                 Color tint=focus?gold:owned?white:unknown;
-                if(focus){glow(536,y+9,301,63,gold,.19f);filament(433,y+32,221,gold);}
+                if(focus){
+                    if(picking)selection(432,y-8,215,41);
+                    else {glow(536,y+9,301,63,gold,.19f);filament(433,y+32,221,gold);}
+                }
                 if(owned)icon(i,447,y+12,23,tint);
                 textAt(470,y,owned?wheelSkills[i].name:i==Wheel::launch?"Reserved":"Unknown",16,tint);
                 int slot=forge.wheel.position(i);
@@ -54,10 +73,11 @@
             textAt(712,332,"Elemental variants",17,white);
             int w=skill.weapon;
             if(w==Forge::weaponCount){
-                constexpr const char* tips[]={"Heal over time","Charge a heal","Gain a barrier","Attack to recover","Cast faster"};
+                constexpr const char* tips[]={"Heal over time","Charge a heal","Heal and guard","Attack to recover","Free energy"};
                 for(int i=0;i<5;i++){
-                    textAt(710,373+32*i,Regen::nameOf(Regen::Element(i)),14,cyan);
-                    textAt(800,373+32*i,tips[i],14,white);
+                    bool owned=forge.ownsRecovery(Regen::Element(i));
+                    textAt(710,373+32*i,Regen::nameOf(Regen::Element(i)),14,owned?cyan:dim);
+                    textAt(800,373+32*i,owned?tips[i]:"Locked",14,owned?white:dim);
                 }
             }else if(w>=0 && forge.enabled){
                 constexpr const char* names[]={"Base","Ember","Light","Umbral","Lightning","Frost","Wind"};
@@ -76,9 +96,17 @@
             }else textAt(712,373,w<0?"No elemental variants.":"Disabled for this world.",14,dim);
             }
             filament(50,560,930,dim);
-            textAt(57,573,fighting?combatMessage:!feedback.empty()?feedback:!wheel_owned(id)?
-                (id==Wheel::launch?"Reserved for a future ability.":"Unlock this ability first."):
-                id==11?"Launch stays equipped. Swap it with another slot.":moving?"Choose the destination slot.":skill.name,15,fighting?warning:gold);
-            textAt(57,618,picking?"D-pad    Browse        A    Equip or swap":moving?"D-pad    Choose slot        A    Swap":"D-pad    Choose slot        A    Browse",15,white);
-            textAt(563,618,picking || moving?"B    Cancel":"X    Move slot          B    Back",15,white);
+            std::string hint;
+            if(fighting)hint=combatMessage;
+            else if(!feedback.empty())hint=feedback;
+            else if(!available)hint=id==Wheel::launch?"Reserved for a future ability.":"Unlock this ability first.";
+            else if(picking)hint=id==Wheel::launch?"Select Launch to move its reserved slot.":"Choose an ability, then place it on the wheel.";
+            else if(picker.slot==source)hint=std::format("{} is here. Aim at another slot to move it.",skill.name);
+            else if(!wheel_owned(target))hint=std::format("Place {} in empty slot {:02}.",skill.name,picker.slot+1);
+            else if(source>=0)hint=std::format("Swap {} with {}.",skill.name,wheelSkills[target].name);
+            else hint=std::format("Replace {} with {}. Both stay unlocked.",wheelSkills[target].name,skill.name);
+            textAt(57,573,hint,15,fighting?warning:gold);
+            textAt(57,618,picking?"Up / Down    Browse":"Left stick    Aim     D-pad    Step",15,white);
+            textAt(335,618,picking?"A / U / Enter    Choose":"A / U / Enter    Place",15,fighting || !available?unknown:white);
+            textAt(599,618,picking?"B / Esc    Back":"B / Esc    Cancel",15,white);
             textAt(857,618,"LB / RB   Tabs",14,dim);

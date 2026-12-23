@@ -2,11 +2,11 @@
             label(57,26,merchant?"T W I L L E N     /     WORKSHOP":"G E N E S I S     /     AFFINITIES",cyan);
             label(649,26,std::format("{} Spirit Light      /      {} ore finds",light_balance(),talents.discoveries.size()),gold);
             int first=merchant && talents.enabled?0:1;
-            int last=forge.enabled?Forge::weaponCount+int(has_quest_tab()):0;
+            int last=forge.enabled?recoveryTab+int(has_quest_tab()):0;
             float span=916.f/(last-first+1);
             for(int i=first;i<=last;i++){
                 float x=57+(i-first)*span;
-                label(x,82,i==gladesTab?"Glades":i==0?"Lessons":genesis::weapons[i-1][0].name,i==shopTab?white:dim);
+                label(x,82,i==gladesTab?"Glades":i==recoveryTab?"Regen":i==0?"Lessons":genesis::weapons[i-1][0].name,i==shopTab?white:dim);
                 filament(x,110,span-6,i==shopTab?cyan:dim);
             }
             int cost=0;
@@ -49,6 +49,32 @@
                 label(543,382,lesson_status(shopRow),gold);
                 label(543,422,shopRow==7?"Seeker uses separate exploration points.":
                     std::format("{} of 27 combat points found",talents.budget()),dim);
+            }else if(shopTab==recoveryTab){
+                const bool base=owns_regenerate();
+                for(int i=0;i<Regen::Count;++i){
+                    auto mode=Regen::fromColumn(i);
+                    bool owned=forge.ownsRecovery(mode);
+                    float y=132+61*i;
+                    if(i==shopRow)selection(57,y,442,56);
+                    label(75,y+15,Regen::nameOf(mode),fighting?(owned?known:unknown):base && i==shopRow?white:dim);
+                    label(341,y+15,!base?"Unavailable":owned?(mode==regen.kind?"Equipped":"Owned"):
+                        forge.randomized?"Locked":std::format("{} Light",Forge::price(i)),!base?dim:owned?jade:gold);
+                }
+                auto mode=Regen::fromColumn(shopRow);
+                bool owned=forge.ownsRecovery(mode);
+                cost=owned?0:Forge::price(shopRow);
+                label(543,146,std::format("{} Regenerate",Regen::nameOf(mode)),cyan);
+                U::GUIStyle::set_fontSize(style,14);
+                label(543,204,Regen::description(mode),white);
+                label(543,246,mode==Regen::Wind?"No energy cost":"Normal Regenerate energy cost",dim);
+                if(!base)label(543,350,"Unlock Regenerate first.",dim);
+                else if(owned)label(543,350,"Free to equip",jade);
+                else if(forge.randomized)label(543,350,recovery_hint(),gold);
+                else{
+                    label(543,350,std::format("Ore found    {} / {} required",talents.discoveries.size(),Forge::discoveries(shopRow)),gold);
+                    label(543,388,std::format("Price    /    {} Spirit Light",cost),gold);
+                }
+                U::GUIStyle::set_fontSize(style,18);
             }else{
                 int w=shopTab-1;
                 const bool base=owns_weapon(w);

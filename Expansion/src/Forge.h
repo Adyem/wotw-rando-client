@@ -32,6 +32,14 @@ struct Forge {
     std::uint64_t owned=0;
     std::array<int,int(Weapon::Count)> equipped{};
     Regen::Element recovery=Regen::Base;
+    unsigned recoveryOwned=0;
+    static constexpr unsigned recoveryMask=(1u<<Regen::Base)-1;
+    bool ownsRecovery(Regen::Element mode)const{
+        return mode==Regen::Base || (enabled && mode>=Regen::Fire && mode<Regen::Base && (recoveryOwned&(1u<<mode)));
+    }
+    void grantRecovery(Regen::Element mode){
+        if(enabled && mode>=Regen::Fire && mode<Regen::Base)recoveryOwned|=1u<<mode;
+    }
     static constexpr int weaponCount=int(Weapon::Count);
     static_assert(weaponCount==10);
     static constexpr std::uint64_t bit(int w,int variant){
@@ -50,7 +58,7 @@ struct Forge {
             (shieldButton>=0 && (!equippedShield || shieldButton==torchButton)))return false;
         const bool equippedTorch=wheel.position(Wheel::torch)>=0;
         if((equippedTorch && !torch) || torchButton< -1 || torchButton>2 || (torchButton>=0 && !equippedTorch))return false;
-        if(!wheel.valid() || owned>>variantCount || recovery<Regen::Fire || recovery>=Regen::Count)return false;
+        if(!wheel.valid() || owned>>variantCount || (recoveryOwned&~recoveryMask) || !ownsRecovery(recovery))return false;
         for(int w=0;w<weaponCount;++w)if(!unlocked(w,equipped[w]))return false;
         return true;
     }
@@ -60,6 +68,15 @@ struct Forge {
     static constexpr int price(int variant){return variant==0?0:150+100*(variant-1);}
     static constexpr int lesson(int learned){return learned>=0 && learned<8?100+50*learned:0;}
     enum Result { Invalid, Locked, NeedsWeapon, NeedsOre, TooPoor, Equip, Purchase };
+    Result quoteRecovery(int column,bool base,int ore,int light,bool merchant)const{
+        if(column<0 || column>=Regen::Count)return Invalid;
+        if(!base)return NeedsWeapon;
+        if(ownsRecovery(Regen::fromColumn(column)))return Equip;
+        if(!enabled)return Invalid;
+        if(!merchant || randomized)return Locked;
+        if(ore<discoveries(column))return NeedsOre;
+        return light<price(column)?TooPoor:Purchase;
+    }
     Result quote(int w,int variant,bool base,int ore,int light,bool merchant)const{
         if(!enabled || w<0 || w>=weaponCount || variant<0 || variant>variants(w))return Invalid;
         if(!base)return NeedsWeapon;

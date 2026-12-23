@@ -39,7 +39,7 @@ The base timing, energy rates, Lightning windows and automatic release are proto
 
 The first three rows are isolated original attacks, grounded in Inkwater Marsh. Mean move duration was 474.8 ms, with a range of 473.0–477.5 ms. The reported effective damage was 4, collision radius was 1.5 world units and the largest sampled base-to-tip distance per swing was 2.829–2.842 units. That distance measures the projected-plane length of the collider segment in world coordinates. It does not measure total attack reach. Subsequent rows include player-controlled swings and chained attacks. Do not mix those durations with isolated attacks. No enemy was hit in this sample. A startup value of −1 means the start callback was not observed. The segment end sometimes coincides with move exit, so these numbers cannot establish the active damage window.
 
-The game appends data in runtime/Practice/SwingSamples.csv. For future balance comparisons use the same upgrade, shards, enemy and distance. Separate grounded first attacks, combo stages and aerial moves. Log accepted enemy damage, expiration and incoming hits before drawing conclusions about Frenzy or Veil.
+Automated reviews and manually armed swing captures append data to runtime/Practice/SwingSamples.csv. For future balance comparisons use the same upgrade, shards, enemy and distance. Separate grounded first attacks, combo stages and aerial moves. Log accepted enemy damage, expiration and incoming hits before drawing conclusions about Frenzy or Veil.
 
 ### Save protection
 

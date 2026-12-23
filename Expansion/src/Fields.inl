@@ -73,13 +73,12 @@
         }
     }
     std::vector<app::DamageReceiver*> fieldTargets;
-    float refreshTargets=0;
     void clear_fields(){
         barrier={};testBarrier=false;
         windAttempts.pending.clear();
         projectiles.clear();
         spikeRelease={};
-        fieldTargets.clear();refreshTargets=0;fieldDamage.clear();
+        fieldTargets.clear();fieldDamage.clear();
         for(auto& [_,chill]:slows)chill.color(true);
         fields.clear();sealBursts.clear();arrows.clear();slows.clear();sentryIce=0;spikeTime=-1;
     }
@@ -238,6 +237,7 @@
         auto* p=regen_player();if(!p){clear_fields();return;}
         auto player=SeinCharacter::get_Position(p);
 
+        bool sampledTargets=false;
         for(auto& f:fields){
             if(std::hypot(player.x-f.x,player.y-f.y)>180){f.spent=true;f.age=10;continue;}
             if(f.spent){f.advance(dt);continue;}
@@ -253,13 +253,14 @@
             }
             if(review::running && fired)review::note(std::format("field-end,{},{}",int(f.source),int(f.kind)));
             // Collision shapes and damage receivers can be on separate branches of the enemy.
-            // Sample once per detonation and reuse the list during a travelling gust.
-            {
+            // Share the scene query only within this physics tick. Recheck
+            // object validity and collider bounds for each individual burst.
+            if(!sampledTargets){
+                sampledTargets=true;
                 fieldTargets.clear();
                 auto* receivers=U::Object::FindObjectsOfType_1(il2cpp::get_runtime_type(types::DamageReceiver::get_class()));
                 if(receivers)for(size_t i=0;i<receivers->max_length;i++)
                     fieldTargets.push_back(reinterpret_cast<app::DamageReceiver*>(receivers->vector[i]));
-                refreshTargets=now+.2f;
                 if(review::running && (review::sentryCheck || review::shieldCheck))review::note(std::format("receivers,{}",fieldTargets.size()));
             }
             std::set<const void*> seen;

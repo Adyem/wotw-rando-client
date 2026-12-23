@@ -1,5 +1,6 @@
 #pragma once
 #include "Campaign.h"
+#include "Regen.h"
 #include "TalentPoints.h"
 #include "Arsenal.h"
 #include <nlohmann/json.hpp>
@@ -19,10 +20,15 @@ inline constexpr int rewardBase=50;
 inline constexpr int weaponStart=combatPointCount;
 inline constexpr int torchReward=weaponStart+variantCount;
 inline constexpr int shieldReward=torchReward+1;
-inline constexpr int rewardCount=shieldReward+1;
-// Preserve existing ids 50..97, including Tempest Fang at 97.
-inline constexpr int rewardState(int index){return index==torchReward?37:index==shieldReward?99:index==67?98:index>=64?30+index-64:index<48?rewardBase+index:index<52?46+index-48:index<60?38+index-52:33+index-60;}
+inline constexpr int recoveryStart=shieldReward+1;
+inline constexpr int rewardCount=recoveryStart+int(Regen::Base);
+// Keep all integer reward IDs stable. These five unused custom booleans
+// are read only in version 8+ worlds, never in legacy boolean seeds.
+inline constexpr int recoveryState=135;
+// Preserve existing ids 50..97, including the fifth Edge slot at 97.
+inline constexpr int rewardState(int index){return index>=recoveryStart?recoveryState+index-recoveryStart:index==torchReward?37:index==shieldReward?99:index==67?98:index>=64?30+index-64:index<48?rewardBase+index:index<52?46+index-48:index<60?38+index-52:33+index-60;}
 inline constexpr int rewardIndex(int state){
+    if(state>=recoveryState && state<recoveryState+int(Regen::Base))return recoveryStart+state-recoveryState;
     if(state<30 || state>99)return -1;
     if(state==37)return torchReward;
     if(state==99)return shieldReward;
@@ -30,7 +36,11 @@ inline constexpr int rewardIndex(int state){
     if(state<33)return 64+state-30;
     return state<38?state+27:state<46?state+14:state<50?state+2:state-rewardBase;
 }
+inline std::string rewardAction(int index){
+    return std::format("8|9|{}|{}",rewardState(index),index>=recoveryStart?"bool|true":"int|1");
+}
 inline std::string rewardName(int index){
+    if(index>=recoveryStart)return std::string(Regen::nameOf(Regen::Element(index-recoveryStart)))+" Regenerate";
     if(index==shieldReward)return "Shield";
     if(index==torchReward)return "Torch";
     if(index<weaponStart)return "Talent Point";
@@ -38,6 +48,7 @@ inline std::string rewardName(int index){
     return weapons[rewardWeapon(item)][rewardVariant(item)].name;
 }
 inline std::string shopRewardDescription(int index){
+    if(index>=recoveryStart)return rewardName(index)+". "+Regen::description(Regen::Element(index-recoveryStart))+" Requires Regenerate.";
     if(index==shieldReward)return "Unlock the Shield for the ability wheel.";
     if(index==torchReward)return "Unlock the Torch for the ability wheel.";
     if(index<weaponStart)return "Gain one talent point to spend on Offense, Utility or Movement.";
@@ -60,6 +71,7 @@ inline std::string shopRewardDescription(int index){
 }
 inline std::string currentShopTitle(const std::string& text){
     if(text=="Talent Build Slot")return rewardName(0);
+    if(text=="Tempest Fang")return rewardName(weaponStart+20);
     if(text=="Tempest Arc")return rewardName(weaponStart+16);
     if(text=="Tempest Sentry")return rewardName(weaponStart+8);
     if(text=="Gale Star")return rewardName(weaponStart+25);
@@ -67,6 +79,7 @@ inline std::string currentShopTitle(const std::string& text){
 }
 inline std::string currentShopDescription(const std::string& text){
     if(text=="Unlock one more talent build. All builds share the same point budget.")return shopRewardDescription(0);
+    if(text.starts_with("Tempest Fang for Spirit Edge. ") && text.ends_with(" Requires the base ability to equip."))return shopRewardDescription(weaponStart+20);
     if(text=="Tempest Arc for Spirit Arc. Hits send a gust past the target. Requires the base ability to equip.")return shopRewardDescription(weaponStart+16);
     if(text=="Tempest Sentry for Sentry. Wind shots reach 20% farther. Requires the base ability to equip.")return shopRewardDescription(weaponStart+8);
     if(text=="Gale Star for Spirit Star. Hits send a cutting gust past the target. Requires the base ability to equip.")return shopRewardDescription(weaponStart+25);
@@ -97,9 +110,11 @@ inline std::string_view shopRewardIcon(std::string_view description,std::string_
     // EquipmentType ids in weapon order. Use the same artwork as the wheel.
     constexpr std::string_view icons[]={"spell:1002","spell:2012","spell:2017","spell:1000","spell:1001","spell:2010","spell:2015","spell:2016","spell:1003","spell:2006"};
     static_assert(std::size(icons)==int(Weapon::Count));
+    if(index>=recoveryStart)return "spell:2013";
     return icons[index==shieldReward?int(Weapon::Shield):index==torchReward?int(Weapon::Torch):rewardWeapon(index-weaponStart)];
 }
 inline bool rewardEnabled(const Campaign& c,int index){
+    if(index>=recoveryStart && c.skulls.has(Skulls::Hollow))return false;
     return index<weaponStart?c.talents:c.elements && (!c.legacyRoute || index<52);
 }
 inline nlohmann::json savedSeed(const SeedValue& c){
@@ -121,7 +136,7 @@ inline int worldRewardVersion(const nlohmann::json& metadata,int slot){
        metadata["slot"]!=slot)return 0;
     if(!metadata.contains("rewardVersion"))return 1;
     auto& version=metadata["rewardVersion"];
-    if(!version.is_number_integer() || version<1 || version>7)return 0;
+    if(!version.is_number_integer() || version<1 || version>8)return 0;
     return version.get<int>();
 }
 inline nlohmann::json clientPreferences(const Campaign& c){
@@ -267,7 +282,7 @@ inline std::vector<std::string> arguments(const Campaign& c){
         rule("!!remove 5x 1|4");
     }
     for(int i=0;i<rewardCount;i++)if(rewardEnabled(c,i)){
-        auto item=std::format("8|9|{}|int|1",rewardState(i));
+        auto item=rewardAction(i);
         rule("!!add "+item);
         rule("!!name "+item+" "+rewardName(i));
         rule("!!mapicon "+item+" BonusItem");
@@ -328,7 +343,7 @@ inline SeedResult adaptSeed(const Campaign& c,const std::string& raw){
         if(!action.starts_with("8|9|"))continue;
         int id=std::stoi(action.substr(4)),i=rewardIndex(id);
         if(i<0 || i>=rewardCount || !rewardEnabled(c,i))continue;
-        if(action!=std::format("8|9|{}|int|1",id) || !seen.insert(id).second || !locations.insert(trigger).second)
+        if(action!=rewardAction(i) || !seen.insert(id).second || !locations.insert(trigger).second)
             throw std::runtime_error("Conflicting expansion reward");
         result.rewards.push_back({{"trigger",trigger},{"state",id},{"name",rewardName(i)}});
         // Shop command 2 sets only the normal description. The randomizer
@@ -339,7 +354,9 @@ inline SeedResult adaptSeed(const Campaign& c,const std::string& raw){
                 descriptions+=prefix+shopRewardDescription(i)+"\n";
         }
     }
-    if(seen.size()!=size_t((c.talents?weaponStart:0)+(c.elements?(c.legacyRoute?25:variantCount+2):0)))
+    size_t expected=0;
+    for(int i=0;i<rewardCount;++i)if(rewardEnabled(c,i))++expected;
+    if(seen.size()!=expected)
         throw std::runtime_error("Incomplete expansion reward pool");
     auto grant=startingWellGrant(raw);
     if(!grant.empty() && raw.find("\n"+grant)==raw.npos)descriptions+=grant;

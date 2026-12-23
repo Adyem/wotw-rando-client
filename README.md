@@ -2,7 +2,7 @@
 
 Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori and the Will of the Wisps*. This fork builds on the Ori Randomizer client and modloader. Start a standard adventure or generate a randomized world, then choose which expansion systems to enable for that save.
 
-**Genesis 0.1.8** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
+**Genesis 0.1.9** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
 
 > **Development build.** You need your own Steam installation of Ori. Keep backups of your saves. Use the local build and launch scripts below.
 
@@ -103,15 +103,15 @@ Choose any four talents from one branch. Both rows are available immediately. Ea
 
 ### Elemental weapons
 
-In standard worlds, visit **Twillen** to buy variants. Learn the base ability first. You can buy any variant whose requirements you meet. The four offers cost 150, 250, 350 and 450 Spirit Light and require 0, 2, 4 and 6 ore discoveries respectively. Tempest Fang costs 550 after eight discoveries. Switching between owned variants is free.
+In standard worlds, visit **Twillen** to buy variants. Learn the base ability first. You can buy any variant whose requirements you meet. The four offers cost 150, 250, 350 and 450 Spirit Light and require 0, 2, 4 and 6 ore discoveries respectively. Frost Edge costs 550 after eight discoveries. Switching between owned variants is free.
 
 With elemental weapons enabled, new randomized worlds shuffle **41 variants**, the permanent Torch and Shield as separate items. You can find a variant before learning its base ability. In standard worlds, Twillen sells Torch and Shield for 100 Spirit Light each. Losing the opening story Torch does not remove your purchase.
 
-The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch. Once unlocked, Launch can move to any slot and must stay equipped. Adding Torch to a full wheel replaces another ability, which stays unlocked. **Affinities** shows only equipped, unlocked abilities. Open the picker to preview variants before you swap.
+The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch. Once unlocked, choose Launch from the list to move it. Other abilities skip its grey slot. Adding Torch to a full wheel replaces another ability, which stays unlocked. **Affinities** shows only equipped, unlocked abilities. Open the picker to preview variants before you swap.
 
 | Weapon | Elemental variants |
 | --- | --- |
-| Spirit Edge | Ember Edge, Radiant Edge, Umbral Edge, Storm Edge, Tempest Fang |
+| Spirit Edge | Ember Edge, Radiant Edge, Umbral Edge, Storm Edge, Frost Edge |
 | Spirit Arc | Volt Arc, Ember Arc, Frost Arc, Radiant Arc |
 | Spirit Smash | Ember Maul, Frost Hammer, Thunder Hammer, Radiant Hammer |
 | Spike | Inferno Spike, Glacier Spike, Storm Spike, Umbral Spike |
@@ -130,7 +130,7 @@ The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch.
 | --- | --- |
 | Fire | Frenzy makes enemies deal and take more damage. |
 | Umbral | Veil makes enemies deal and take less damage. |
-| Wind | A missed swing sends a gust toward a nearby visible enemy during the strike. Tempest Fang is the only Wind weapon available in normal play. |
+| Wind | A missed swing sends a gust toward a nearby visible enemy during the strike. Wind weapons are available only in the debugger. Wind Regenerate remains available. |
 
 **Shield** costs 2.5 energy crystals and absorbs 10 damage for up to six seconds. All variants cast instantly in midair. On the ground, Dawn Shield charges from 10 to 25 protection over three seconds. Release to cast early. Jumping while charging cancels the cast for free. An active shield stays up through jumps. Storm restores energy on actions and hits. When Frost ends, it leaves crystals that burst after two seconds and slow nearby enemies by 35%. When Dusk ends, nearby enemies deal and take 25% less damage for four seconds. Ember and Gale are available only in the debugger.
 | Frost | Crystals form on the ground or in midair, then burst and slow nearby enemies. |
@@ -139,7 +139,9 @@ The **Ability Wheel** has 12 slots per save. A grey slot is reserved for Launch.
 
 **Light rewards timing.** Give a seal three seconds to mature. An early weapon hit restarts the timer. The weapon that breaks the ready seal determines the bonus after native damage adjustments. Spirit Smash deals 2.5× damage and creates a burst. Other weapons deal 4×. You can apply a seal with one weapon and break it with another.
 
-**Regenerate** has six modes. Base restores energy, Fire heals over time, Radiant charges a heal, Frost grants a temporary barrier, Lightning rewards attacking and Wind shortens the cast. The modes come with the ability. Stay on the ground until the cast completes. Jumping during the charge cancels it. Completed auras continue in the air. Base, Wind, Fire and Frost restore 1 energy over 5 seconds. You can cast at full health, and a fresh press near the end of the animation can queue the next cast.
+**Regenerate** starts with Base. Buy variants from Twillen in standard worlds or collect them as shuffled rewards in new randomized worlds. Stay grounded until the cast finishes. You can cast at full health. Jumping while charging cancels the cast for free.
+
+Fire heals over time. Radiant charges a stronger heal. Frost heals half as much as Base and reduces incoming damage by 20% for 20 seconds. Lightning restores energy on attacks and hits for 10 seconds. Wind restores 2 energy over 10 seconds and is the only free cast. Other modes cost the same as Base.
 
 ### Skulls
 
@@ -149,13 +151,20 @@ Combine **Titan**, **Wrath**, **Colossus**, **Fury**, **Famine**, **Hollow**, **
 
 **Titan** and **Wrath** adjust regular enemy health and damage. **Colossus** and **Fury** adjust health and damage for bosses and enemies spawned during a detected boss fight. Each enemy uses one pair only. All four default to +50% when enabled. Use A, Enter, Space or a click to toggle a skull. Hold left or right on the D-pad or keyboard, hold an on-screen arrow, or scroll over the active row to adjust the bonus in 10-point steps from +10% to +400%. At +400% the result is five times the base value. Health changes apply to new spawns. Wrath or Fury stacks with Blood Pact, so +50% Wrath and Blood Pact together triple enemy damage.
 
+## Graphics
+
+Use the FPS limit slider in Graphics to choose 30 to 250 FPS in steps of 5. Move past 250 for Unlimited. Hold a direction to move faster or drag the slider with the mouse. The setting applies across worlds. Unlimited removes the game cap, but V-Sync can still limit the frame rate to your display's refresh rate.
+
+Existing Tempest Fang unlocks and equipment selections carry over to Frost Edge in the same slot.
+
 ## Controls
 
 | Where | Input | Action |
 | --- | --- | --- |
 | Pause menu | LB / RB | Cycle both ways through Map, Talents (or Shards), Inventory, Ability Wheel, Affinities when enabled, and Debugger. |
-| Ability Wheel | D-pad, A | Choose a slot, browse abilities and press A again to equip. B goes back. |
-| Ability Wheel | X, D-pad, A | Move the selected ability by swapping two slots. |
+| Ability Wheel | Up / Down, then A, U or Enter | Browse the centre list and choose an ability. |
+| Ability Wheel | Left stick, D-pad or arrows | Aim at a slot or step around the wheel. The gold rings show the destination. |
+| Ability Wheel | A, U or Enter / B or Esc | Confirm the swap or replacement, or cancel to return to the list. |
 | Talents | D-pad Up | Move from the first row to the branch selector. Press Up again to choose a tree. |
 | Talents | D-pad Left / Right, then Down or A | Choose a tree or branch and enter it. |
 | World map | LS / F7 | Cycle through learned Seeker reports and close them. |
@@ -193,7 +202,7 @@ The second command watches for edits and repeats the checks. Stop it with Ctrl+C
 
 ## Patch notes
 
-[Latest patch · 0.1.8](patch-notes/0.1.8.md) · [All patch notes](PATCH_NOTES.md)
+[Latest patch · 0.1.9](patch-notes/0.1.9.md) · [All patch notes](PATCH_NOTES.md)
 
 ## Upstream project
 

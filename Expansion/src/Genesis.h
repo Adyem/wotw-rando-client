@@ -128,7 +128,7 @@ public:
     void landed(Enemy id, const Build& build, bool sword) {
         Affinity a=Original;
         if(sword && build.equipped("edge"))
-            a=build.affinity=="ember"?Ember:build.affinity=="radiant"?Radiant:build.affinity=="umbral"?Umbral:build.affinity=="wind"?Wind:Storm;
+            a=build.affinity=="ember"?Ember:build.affinity=="radiant"?Radiant:build.affinity=="umbral"?Umbral:build.affinity=="wind"?Wind:build.affinity=="frost"?Frost:Storm;
         hit(id,Weapon::Edge,a);
     }
 };

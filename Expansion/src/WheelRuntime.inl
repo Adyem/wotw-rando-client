@@ -227,6 +227,38 @@
             }
         }
     }
+    // Populate positions newly created items but reuses the old transform
+    // for cached ones. Move the roots before it builds navigation and highlights.
+    void layout_cached_wheel(app::EquipmentRadialSelection* radial){
+        auto* cache=radial->fields.m_itemsCache;
+        if(!cache || !cache->fields.entries || radial->fields.ItemsPerCircle!=Wheel::count ||
+           radial->fields.Radius<=0)return;
+        auto center=U::Transform::get_position(U::Component::get_transform(reinterpret_cast<app::Component_1*>(radial)));
+        for(int i=0;i<cache->fields.count;++i){
+            auto& entry=cache->fields.entries->vector[i];
+            if(entry.hashCode<0 || !entry.value)continue;
+            int id=wheel_id(entry.key);
+            if(id<0 || (id==Wheel::torch && holding_story_torch()))continue;
+            int slot=forge.wheel.position(id);
+            if(slot<0)continue;
+            auto* item=entry.value->fields.EquipmentUIInventoryItem;
+            if(!il2cpp::unity::is_valid(item))continue;
+            auto* root=U::Component::get_transform(reinterpret_cast<app::Component_1*>(item));
+            auto pos=U::Transform::get_position(root);
+            auto dir=Wheel::direction(slot);
+            float x=center.x+dir.x*radial->fields.Radius,y=center.y+dir.y*radial->fields.Radius;
+            if(std::abs(pos.x-x)+std::abs(pos.y-y)>.0001f)
+                U::Transform::set_position(root,{x,y,pos.z});
+        }
+    }
+    IL2CPP_INTERCEPT(void,EquipmentRadialSelection,Populate,app::EquipmentRadialSelection* self,
+                     app::List_1_System_Object_* inventory,app::Object* context){
+        if(enabled && inWorld){
+            auto* wheel=app::classes::types::EquipmentWheel::get_class()->static_fields->Instance;
+            if(wheel && wheel->fields.RadialSelection==self)layout_cached_wheel(self);
+        }
+        next::EquipmentRadialSelection::Populate(self,inventory,context);
+    }
     IL2CPP_INTERCEPT(int32_t,EquipmentRadialSelection,GetWheelIndex,Gear item){
         const int id=wheel_id(item);
         if(enabled && inWorld && id>=0 && !(id==Wheel::torch && holding_story_torch())){
@@ -245,12 +277,10 @@
         return next::EquipmentWheel::IsAllowedOnWheel(item);
     }
     bool wheelPage=false;
-    enum class WheelFocus {Slot,Pick,Move};
-    WheelFocus wheelFocus=WheelFocus::Slot;
-    int wheelSlot=0,wheelPick=0,wheelFrom=0;
     void enter_wheel(int from){
         clear_shop();enter_debug(from);wheelPage=true;
-        wheelFocus=WheelFocus::Slot;feedback.clear();
+        picker={};feedback.clear();
+        for(int i=0;i<Wheel::skills;i++)if(wheel_owned(i)){picker.skill=i;break;}
     }
     bool wheel_place(int slot,int id){
         using namespace app::classes;
@@ -258,7 +288,7 @@
         if(!wheel_owned(id)){feedback="Unlock this ability first.";return false;}
         const auto old=forge.wheel;
         int binding=forge.torchButton,shieldBinding=forge.shieldButton;
-        if(!forge.placeAbility(slot,id,wheel_owned(Wheel::launch))){feedback="This slot is reserved. Move the ability with X once unlocked.";return false;}
+        if(!forge.placeAbility(slot,id,wheel_owned(Wheel::launch))){feedback="This slot is reserved. Choose another slot.";return false;}
         if(!save_talents()){forge.wheel=old;forge.torchButton=binding;forge.shieldButton=shieldBinding;feedback="Unable to save the wheel.";return false;}
         auto* p=regen_player();
         int dropped=old.slots[slot];
@@ -276,8 +306,7 @@
         feedback.clear();
         if(k&Back){
             menu_sound(Cue::Cancel);
-            if(wheelFocus==WheelFocus::Slot)leave_debug();
-            else {if(wheelFocus==WheelFocus::Move)wheelSlot=wheelFrom;wheelFocus=WheelFocus::Slot;}
+            if(picker.placing)picker.back();else leave_debug();
             return;
         }
         if(k&(Prev|Next)){
@@ -286,21 +315,19 @@
             return;
         }
         if(k&(Up|Down|Left|Right)){
-            const int d=k&(Up|Left)?-1:1;
-            if(wheelFocus==WheelFocus::Pick)wheelPick=(wheelPick+d+Wheel::skills)%Wheel::skills;
-            else wheelSlot=(wheelSlot+d+12)%12;
+            if(picker.placing)picker.rotate(forge.wheel,k&(Up|Left)?-1:1);
+            else if(k&(Up|Down))picker.browse(k&Up?-1:1);
+            else return;
             menu_sound(Cue::Navigate);return;
         }
-        if(wheelFocus==WheelFocus::Slot && (k&MoveSlot)){
-            if(combat.locked() || !wheel_owned(forge.wheel.slots[wheelSlot])){menu_sound(Cue::Invalid);return;}
-            wheelFrom=wheelSlot;wheelFocus=WheelFocus::Move;menu_sound(Cue::Confirm);return;
-        }
         if(!(k&Accept))return;
-        if(wheelFocus==WheelFocus::Slot){
-            wheelPick=forge.wheel.slots[wheelSlot];wheelFocus=WheelFocus::Pick;menu_sound(Cue::Confirm);return;
+        if(!picker.placing){
+            if(picker.begin(forge.wheel,wheel_owned,combat.locked()))menu_sound(Cue::Confirm);
+            else menu_sound(Cue::Invalid);
+            return;
         }
-        if(wheel_place(wheelSlot,wheelFocus==WheelFocus::Pick?wheelPick:forge.wheel.slots[wheelFrom])){
-            wheelFocus=WheelFocus::Slot;menu_sound(Cue::Equip);
+        if(wheel_place(picker.slot,picker.skill)){
+            picker.back();menu_sound(Cue::Equip);
         }else menu_sound(Cue::Invalid);
     }
     bool affinity_visible(int w){

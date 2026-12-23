@@ -25,7 +25,7 @@
             MenuScreenManager::ShowMenuScreen(menu,ScreenId::Inventory,true,false,true);return;
         case 4:
             if(!book()){finish("shield inventory missing");return;}
-            enter_wheel(1);wheelSlot=2;wheelPick=Wheel::shield;wheelFocus=WheelFocus::Pick;return;
+            enter_wheel(1);picker.skill=Wheel::shield;return;
         case 5:shot("Shield-Picker.png");return;
         case 6:
             pending=Next;wheel_update();shopTab=int(Weapon::Shield)+1;shopRow=1;return;

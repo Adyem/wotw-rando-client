@@ -70,8 +70,8 @@ inline constexpr Talent recovery[]={
     {"Warmth","Restore one life on release."},{"Shelter","Take 4% less damage while this skill\nis on your hotbar."},
     {"Reservoir","Restore 0.15 energy on release."},{"Mending","Regenerate restores 10% more life."},
     {"Last Light","While below 30% of maximum life,\nRegenerate restores 40% more life."},{"Protective Aura","Take 15% less damage while\na Regenerate aura is active."},
-    {"Lifepact","Trade 0.25 energy for 3 extra life on release."},{"Overflow","At full life, release grants 0.5 energy."},
-    {"Kindling","Fire restores 20% more life."},{"Permafrost","Frost shields Ori for 15% of maximum life\ninstead of 10%."},
+    {"Lifepact","Trade 0.25 energy for 3 extra life on release.\nDoes not apply to Wind."},{"Overflow","At full life, release grants 0.5 energy."},
+    {"Kindling","Fire restores 20% more life."},{"Permafrost","Frost reduces damage taken by 25%\ninstead of 20% for 20s."},
     {"Conductor","Hits that trigger the Lightning aura restore\n0.3 energy instead of 0.2."},{"Sunbeam","Charge Radiant for 4s to restore an extra\n5% of maximum life."},
     {"Second Wind","Gain 1 energy on release.\nRegenerate restores half as much life."},{"Sanctuary","Regenerate restores 25% more life\nbut grants half as much energy."},
     {"Afterglow","When a Regenerate aura ends naturally,\nrestore 5% of maximum life."}

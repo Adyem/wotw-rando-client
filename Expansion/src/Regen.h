@@ -4,15 +4,25 @@
 namespace genesis {
 struct Regen {
     enum Element {Fire, Radiant, Frost, Lightning, Wind, Base, Count};
+    enum Phase {Idle, Casting, Aura, Release};
     Element kind=Base;
     bool native()const{return kind==Base;}
-    bool passiveEnergy()const{return kind==Wind || kind==Frost;}
-    enum Phase {Idle, Casting, Aura, Release};
+    bool passiveEnergy()const{return kind==Wind;}
+    bool paidVariant()const{return !native() && kind!=Wind;}
+    float energyCost=-1;
+    float nativePercent=0, nativeFlat=0;
+    double duration()const{return kind==Frost?20.:(kind==Lightning || kind==Wind)?10.:5.;}
+    template<class Pay> bool payOnRelease(Phase previous,Pay pay){
+        if(!releasedFrom(previous) || !paidVariant())return true;
+        if(energyCost>=0 && (energyCost==0 || pay(energyCost)))return true;
+        reset();
+        return false;
+    }
     Phase phase=Idle;
     bool chained=false,autoCharge=false;
     static float presetLife(float maxHealth){return std::max(1.f,.25f*maxHealth);}
     static float presetEnergy(float maxEnergy){return maxEnergy;}
-    double age=0, gap=0, shield=0, gain=0, heal=0;
+    double age=0, gap=0, guard=0, gain=0, heal=0;
     static constexpr Element fromColumn(int column){return column==0?Base:Element(column-1);}
     int column()const{return kind==Base?0:int(kind)+1;}
     static const char* nameOf(Element element){
@@ -24,6 +34,7 @@ struct Regen {
     bool supportsTalent(int node) const {
         switch(node){
             case 5: case 14:return kind!=Radiant && !native();
+            case 6:return kind!=Wind;
             case 8:return kind==Fire;
             case 9:return kind==Frost;
             case 10:return kind==Lightning;
@@ -35,9 +46,9 @@ struct Regen {
         constexpr const char* descriptions[]={
             "Heal 8% of maximum life per second for 5s.",
             "Hold 1–4s to heal 10–25% of maximum life.",
-            "Shield 10% of maximum life for up to 5s.",
-            "Attack for energy. A 1.5s pause ends the aura.",
-            "Cast in 0.7s. Restore 1 energy over 5s.",
+            "Half the Base heal. Take 20% less damage for 20s.",
+            "Attacks and hits restore energy for 10s.",
+            "Free cast in 0.7s. Restore 2 energy over 10s.",
             "Use the original grounded heal and its normal energy cost."
         };
         return descriptions[element];
@@ -94,7 +105,7 @@ struct Regen {
                 cost=.25f;heal+=3;
             }
             if(on(7) && life>=cap) gain+=.5;
-            if(on(9)) shield+=cap*.05;
+            if(on(9)) guard=.25;
             if(on(11) && fullyCharged) heal+=cap*.05;
             if(on(12)) gain+=1;
         }
@@ -111,11 +122,8 @@ struct Regen {
         return cost;
     }
     void interrupt(){if(phase==Casting) reset();}
-    double absorb(double damage){
-        if(phase!=Aura || kind!=Frost || damage<=0) return damage;
-        double used=std::min(shield,damage);
-        shield-=used;
-        return damage-used;
+    double incoming(double damage)const{
+        return phase==Aura && kind==Frost && damage>0?damage*(1.-guard):damage;
     }
     double intensity()const{
         return kind==Radiant && phase==Casting?.65+charge()*.85:1.;
@@ -151,15 +159,15 @@ struct Regen {
             dt=age;
             if(native()){phase=Release;age=0;return;}
             phase=Aura;
-            if(kind==Frost) shield=maxHealth*.1;
+            if(kind==Frost){heal=(nativePercent*maxHealth+nativeFlat)*.5;guard=.20;}
         }
-        double step=std::max(0.,std::min(dt,5.-age+dt));
+        double step=std::max(0.,std::min(dt,duration()-age+dt));
         if(kind==Lightning) gap+=step;
-        else if(passiveEnergy()) gain+=step*.2;
+        else if(passiveEnergy()) gain+=step*(2./duration());
         if(kind==Fire) heal+=step*.08*maxHealth;
-        if(age+1e-6>=5 || gap+1e-6>=1.5){
+        if(age+1e-6>=duration()){
             phase=Release;
-            shield=0;
+            guard=0;
             age=0;
         }
     }

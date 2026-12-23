@@ -9,7 +9,7 @@ namespace genesis {
 // The game reads native reward flags. Headless checks supply the same flags
 // from generated item placements. Repeated reads must never duplicate a grant.
 template<class HasFlag>
-bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasFlag hasFlag,bool extended=true,bool torchRewards=true,bool shieldRewards=true){
+bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasFlag hasFlag,bool extended=true,bool torchRewards=true,bool shieldRewards=true,bool recoveryRewards=true){
     bool changed=false;
     if(talents.enabled){
         for(int i=0;i<mapPointCount;i++)
@@ -17,6 +17,13 @@ bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasF
                 changed|=talents.pickups.insert(mapShards[i]).second;
         for(int i=0;i<shrinePointCount;i++)
             if(hasFlag(mapPointCount+i))changed|=talents.shrines.insert("seed-"+std::to_string(i)).second;
+    }
+    if(forge.enabled && recoveryRewards)for(int col=0;col<int(Regen::Base);++col){
+        auto mode=Regen::Element(col);
+        if(!forge.ownsRecovery(mode) && hasFlag(recoveryStart+col)){
+            forge.grantRecovery(mode);
+            changed=true;
+        }
     }
     if(forge.enabled && shieldRewards && !forge.shield && hasFlag(shieldReward))forge.shield=changed=true;
     if(forge.enabled && torchRewards && !forge.torch && hasFlag(torchReward))forge.torch=changed=true;
@@ -36,7 +43,7 @@ bool collectWorldRewards(Talents& talents,Forge& forge,bool fang,bool burst,HasF
 inline nlohmann::json encodeProgress(const Talents& talents,const Forge& forge,const SeedValue& savedCampaign){
     return {{"schema",12},{"glades",{{"memories",forge.glades.memories},{"accepted",forge.glades.accepted},
         {"cleared",forge.glades.cleared},{"crafted",forge.glades.crafted}}},{"shield",forge.shield},{"shieldButton",forge.shieldButton},{"wheel",forge.wheel.slots},{"torch",forge.torch},{"torchButton",forge.torchButton},{"combatLock",talents.combatLock},{"seed",genesis::savedSeed(savedCampaign)},{"elements",forge.enabled},{"randomized",forge.randomized},
-        {"regenerate",int(forge.recovery)},{"baseRegenDefault",true},
+        {"regenerate",int(forge.recovery)},{"baseRegenDefault",true},{"recoveryOwned",forge.recoveryOwned},
         {"variants",forge.owned},{"equipped",forge.equipped},{"shrines",talents.shrines},{"discoveries",talents.discoveries},{"enabled",talents.enabled},{"trees",talents.selected},
         {"pickups",talents.pickups},{"upgrades",talents.upgrades},{"skulls",talents.skulls.mask},
         {"titanBonus",talents.skulls.titanBonus},{"wrathBonus",talents.skulls.wrathBonus},
@@ -120,13 +127,18 @@ inline bool decodeProgress(const nlohmann::json& data,Talents& talents,Forge& fo
             data.at("elements").get_to(stored.enabled);
             data.at("randomized").get_to(stored.randomized);
             data.at("variants").get_to(stored.owned);
+            if(data.contains("recoveryOwned")){
+                const auto& mask=data.at("recoveryOwned");
+                if(!mask.is_number_integer() || mask<0 || mask>Forge::recoveryMask)return false;
+                stored.recoveryOwned=mask.get<unsigned>();
+            }
             if(data.contains("regenerate")){
                 const auto& mode=data.at("regenerate");
                 if(!mode.is_number_integer() || mode<0 || mode>=int(Regen::Count))return false;
                 stored.recovery=Regen::Element(mode.get<int>());
-                // Older randomized saves wrote Fire even when the player never
-                // chose an affinity. Reset that ambiguous value once on upgrade.
-                if(stored.randomized && stored.recovery==Regen::Fire && !data.value("baseRegenDefault",false))
+                // Previous builds allowed free selection. Never infer ownership
+                // from an equipped mode or from a debugger override.
+                if(!stored.ownsRecovery(stored.recovery))
                     stored.recovery=Regen::Base;
             }
             const auto& equipped=data.at("equipped");

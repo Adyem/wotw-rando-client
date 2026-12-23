@@ -25,6 +25,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include "FrameLimit.h"
 using namespace genesis;
 #define CHECK(test) do { if (!(test)) { std::cerr << "Failed at " << __LINE__ << ": " #test << '\n'; return 1; } } while (false)
 
@@ -145,6 +146,16 @@ static int healthLifecycleTests(){
     return 0;
 }
 int main(int argc, char** argv) {
+    {
+        namespace cap=genesis::frame_limit;
+        CHECK(cap::display(201)==255 && cap::display(-1)==255 && cap::display(144)==144);
+        CHECK(cap::save(255)==201 && cap::target(255)==-1 && !cap::extended(201));
+        CHECK(cap::snap(10)==30 && cap::snap(144)==145 && cap::snap(252)==250 && cap::snap(254)==255);
+        for(int i=30;i<=250;i+=5){
+            CHECK(cap::target(i)==i && cap::display(cap::save(i))==i && cap::snap(float(i))==i);
+            CHECK(cap::extended(i)==(i>200));
+        }
+    }
     if(argc==2 && std::string_view(argv[1])=="--health-lifecycle")return healthLifecycleTests();
     if(argc==3 && std::string_view(argv[1])=="--release-profile"){
         std::filesystem::path path(argv[2]);
@@ -176,6 +187,40 @@ int main(int argc, char** argv) {
             CHECK(state.placeAbility(reserved,displaced,true) && state.torchButton==-1);
             CHECK(state.valid() && state.torch);
         }
+        CHECK(Wheel::direction(0).y==1 && Wheel::direction(3).x>.999f && Wheel::direction(9).x<-.999f);
+        CHECK(Wheel::direction(10).x<-.86f && std::abs(Wheel::direction(10).y-.5f)<.001f);
+        for(int reserved=0;reserved<Wheel::count;reserved++){
+            Wheel wheel;
+            CHECK(wheel.place(reserved,Wheel::launch));
+            auto original=wheel.slots;
+            WheelPicker pick;
+            pick.browse(-1);CHECK(pick.skill==Wheel::shield);
+            pick.browse(1);CHECK(pick.skill==0);
+            auto owned=[](int id){return id!=2;};
+            CHECK(!pick.begin(wheel,owned,true));
+            pick.skill=2;CHECK(!pick.begin(wheel,owned,false));
+            pick.skill=Wheel::torch;CHECK(pick.begin(wheel,owned,false));
+            CHECK(pick.slot==wheel.position(2));
+            CHECK(!wheel.place(reserved,0));
+            for(int i=0;i<Wheel::count;i++){
+                auto dir=Wheel::direction(i);
+                pick.aim(wheel,dir.x,dir.y);
+                CHECK(i==reserved?pick.slot!=reserved:pick.slot==i);
+            }
+            pick.slot=(reserved+11)%12;pick.rotate(wheel,1);
+            CHECK(pick.slot==(reserved+1)%12);
+            pick.rotate(wheel,-1);CHECK(pick.slot==(reserved+11)%12);
+            pick.back();CHECK(!pick.placing && wheel.slots==original);
+            pick.skill=Wheel::launch;CHECK(pick.begin(wheel,owned,false));
+            CHECK(!pick.aim(wheel,1,0) && pick.slot==reserved);
+            CHECK(!pick.aim(wheel,0,0) && !pick.aim(wheel,.2f,.1f));
+            for(int i=0;i<12;i++){
+                auto dir=Wheel::direction(i);
+                pick.aim(wheel,dir.x,dir.y);
+                CHECK(pick.slot==i);
+            }
+            CHECK(wheel.place(pick.slot,pick.skill) && wheel.valid());
+        }
         Wheel wheel;
         CHECK(wheel.valid() && !wheel.place(11,12));
         for(int i=0;i<12;i++){
@@ -193,7 +238,7 @@ int main(int argc, char** argv) {
             CHECK(weapons[int(Weapon::Arc)][1].element==Storm && weapons[int(Weapon::Star)][1].element==Ember && weapons[int(Weapon::Sentry)][1].element==Umbral);
             for(int i=0;i<=(w==int(Weapon::Torch)?4:debugVariants);i++){
                 const auto& v=weapons[w][i];
-                if(w!=0 && w!=int(Weapon::Hammer) && v.element==Wind)CHECK(debugOnly(w,i) && !Forge::bit(w,i));
+                if(w!=int(Weapon::Shield) && v.element==Wind)CHECK(debugOnly(w,i) && !Forge::bit(w,i));
                 if(v.element==Storm && w!=int(Weapon::Shield)){
                     Arsenal lightning;lightning.selectDebug(Weapon(w),i);
                     CHECK(std::abs(4*lightning.damage(Weapon(w))-3.8)<.00001);
@@ -314,7 +359,8 @@ int main(int argc, char** argv) {
             const auto icon=shopRewardIcon(description,"shard:0");
             CHECK(shopRewardIcon(description,"shard:39").empty());
             CHECK(shopRewardIcon(description+" custom","shard:0").empty());
-            if(i<combatPointCount)CHECK(icon=="file:assets/icons/game/save.png");
+            if(i>=recoveryStart)CHECK(icon=="spell:2013");
+            else if(i<combatPointCount)CHECK(icon=="file:assets/icons/game/save.png");
             else{
                 constexpr int equipment[]={1002,2012,2017,1000,1001,2010,2015,2016,1003,2006};
                 CHECK(icon==std::format("spell:{}",equipment[i==shieldReward?9:i==torchReward?8:rewardWeapon(i-weaponStart)]));
@@ -642,16 +688,17 @@ int main(int argc, char** argv) {
             }
             CHECK(!preferenceMismatch(settings,Json{}).empty());
         }
-        for(bool points:{false,true})for(bool gear:{false,true})for(int version:{2,3,4,5,6,7}){
+        for(bool points:{false,true})for(bool gear:{false,true})for(int version:{2,3,4,5,6,7,8}){
             Talents t;t.enabled=points;
             Forge f;f.enabled=gear;
             auto all=[](int){return true;};
-            CHECK(collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6,version>=7)==(points||gear));
+            CHECK(collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6,version>=7,version>=8)==(points||gear));
+            CHECK(f.recoveryOwned==(gear && version>=8?Forge::recoveryMask:0u));
             CHECK(t.budget()==(points?27:0) && t.shrines.size()==(points?5:0));
-            CHECK(std::popcount(f.owned)==(gear?(version==7?41:version==6?37:version==5?33:version==4?25:version==3?21:20):0));
-            CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6,version>=7));
+            CHECK(std::popcount(f.owned)==(gear?(version>=7?41:version==6?37:version==5?33:version==4?25:version==3?21:20):0));
+            CHECK(!collectWorldRewards(t,f,version>=3,version>=4,all,version>=5,version>=6,version>=7,version>=8));
         }
-        std::cout<<"Two generated worlds, six restores and twenty-four reward configurations passed.\n";
+        std::cout<<"Two generated worlds, six restores and twenty-eight reward configurations passed.\n";
         return 0;
     }
     if(argc==2 && std::string(argv[1])=="--seed-test"){
@@ -890,7 +937,7 @@ int main(int argc, char** argv) {
                     offset+=price.size();
                     auto cost=result.text.substr(offset,result.text.find_first_of("\r\n",offset)-offset);
                     CHECK(!cost.empty() && cost.find_first_not_of("0123456789")==std::string::npos && std::stoi(cost)>0);
-                    const auto grant=std::format("\n{}|8|9|{}|int|1\n",trigger,reward.at("state").get<int>());
+                    const auto grant=std::format("\n{}|{}\n",trigger,rewardAction(rewardIndex(reward.at("state").get<int>())));
                     const auto title="\n"+trigger+"|6|"+reward.at("name").get<std::string>()+"\n";
                     CHECK(result.text.find(grant)!=std::string::npos && result.text.find(title)!=std::string::npos);
                     ++twillenOffers;
@@ -915,7 +962,7 @@ int main(int argc, char** argv) {
             }
             CHECK(original==raw);
             CHECK(adaptSeed(c,result.text).text==result.text);
-            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?(c.legacyRoute?25:variantCount+2):0)));
+            CHECK(result.rewards.size()==size_t((c.talents?27:0)+(c.elements?(c.legacyRoute?25:variantCount+2+(c.skulls.has(Skulls::Hollow)?0:5)):0)));
             if(i>=20 && i<28){
                 // Play through the generated flags in both directions. Reload
                 // after every pickup so that partial inventories are covered.
@@ -924,7 +971,7 @@ int main(int argc, char** argv) {
                 if(i%2)std::reverse(items.begin(),items.end());
                 const int slot=i-20;
                 const unsigned skulls=(extraSeed+slot*137u)%(1u<<Skulls::Count);
-                const Json meta={{"slot",slot},{"rewardVersion",7},{"seed",extraSeed},
+                const Json meta={{"slot",slot},{"rewardVersion",8},{"seed",extraSeed},
                                  {"talents",c.talents},{"elements",c.elements},{"skulls",skulls}};
                 Talents t;Forge f;SeedValue saved;
                 CHECK(restoreRandomizedProgress(meta,slot,Json(nullptr),t,f,saved));
@@ -943,8 +990,9 @@ int main(int argc, char** argv) {
                     CHECK(item.at("name")==rewardName(n));
                     if(n<mapPointCount)++points;
                     else if(n<weaponStart)++shrinePoints;
-                    else if(n!=torchReward && n!=shieldReward)variants|=Forge::bit(rewardWeapon(n-weaponStart),rewardVariant(n-weaponStart));
+                    else if(n<recoveryStart && n!=torchReward && n!=shieldReward)variants|=Forge::bit(rewardWeapon(n-weaponStart),rewardVariant(n-weaponStart));
                     CHECK(collectWorldRewards(t,f,true,true,picked));
+                    for(int mode=0;mode<5;mode++)CHECK(f.ownsRecovery(Regen::Element(mode))==flags.contains(recoveryStart+mode));
                     CHECK(t.budget()==points+shrinePoints && t.shrines.size()==size_t(shrinePoints) && f.owned==variants && f.torch==flags.contains(torchReward) && f.shield==flags.contains(shieldReward));
                     const auto data=encodeProgress(t,f,saved);
                     t=Talents{};f=Forge{};saved=SeedValue{};
@@ -1235,11 +1283,11 @@ int main(int argc, char** argv) {
         Json metadata={{"slot",7}};
         CHECK(worldRewardVersion(metadata,7)==1);
         CHECK(!worldRewardVersion(metadata,0));
-        for(int version=1;version<=7;version++){
+        for(int version=1;version<=8;version++){
             metadata["rewardVersion"]=version;
             CHECK(worldRewardVersion(metadata,7)==version);
         }
-        for(auto invalid:Json::array({0,-1,8,2.5,"3",false,nullptr})){
+        for(auto invalid:Json::array({0,-1,9,2.5,"3",false,nullptr})){
             metadata["rewardVersion"]=invalid;
             CHECK(!worldRewardVersion(metadata,7));
         }
@@ -1447,25 +1495,61 @@ int main(int argc, char** argv) {
     }
     CHECK(forge.valid() && Forge::lesson(8)==0 && Forge::lesson(7)==450);
     CHECK(Regen{}.native() && Forge{}.recovery==Regen::Base);
+    for(int col=1;col<Regen::Count;++col){
+        Forge f;
+        auto mode=Regen::fromColumn(col);
+        CHECK(!f.ownsRecovery(mode) && f.ownsRecovery(Regen::Base));
+        CHECK(f.quoteRecovery(col,false,10,999,true)==Forge::NeedsWeapon);
+        CHECK(f.quoteRecovery(col,true,10,999,false)==Forge::Locked);
+        CHECK(f.quoteRecovery(col,true,10,Forge::price(col)-1,true)==Forge::TooPoor);
+        if(col>1)CHECK(f.quoteRecovery(col,true,Forge::discoveries(col)-1,999,true)==Forge::NeedsOre);
+        CHECK(f.quoteRecovery(col,true,Forge::discoveries(col),Forge::price(col),true)==Forge::Purchase);
+        f.randomized=true;
+        CHECK(f.quoteRecovery(col,true,10,999,true)==Forge::Locked);
+        f.grantRecovery(mode);
+        CHECK(f.quoteRecovery(col,true,0,0,false)==Forge::Equip);
+        CHECK(std::popcount(f.recoveryOwned)==1);
+        for(float budget:{0.f,.5f,1.f}){
+            Regen r{mode};
+            CHECK(r.start());
+            r.energyCost=.5f;
+            int attempts=0;
+            auto pay=[&](float cost){++attempts;return budget>=cost;};
+            r.advance(.2,true,100);
+            CHECK(r.payOnRelease(Regen::Casting,pay) && !attempts);
+            r.advance(.8,false,100);
+            bool ok=mode==Regen::Wind || budget>=.5f;
+            CHECK(r.payOnRelease(Regen::Casting,pay)==ok);
+            CHECK(attempts==int(mode!=Regen::Wind));
+            if(!ok)CHECK(r.phase==Regen::Idle && !r.heal && !r.guard && !r.gain);
+            auto before=r.phase;
+            r.advance(.1,false,100);
+            CHECK(r.payOnRelease(before,pay) && attempts==int(mode!=Regen::Wind));
+            r.reset();r.start();r.advance(.3,true,100);r.interrupt();
+            CHECK(r.payOnRelease(Regen::Casting,pay) && attempts==int(mode!=Regen::Wind));
+        }
+    }
     {
         Forge legacy,loaded;Talents t;SeedValue seed;
         legacy.randomized=true;legacy.recovery=Regen::Fire;
         auto data=encodeProgress(t,legacy,seed);
-        data.erase("baseRegenDefault");
+        data.erase("recoveryOwned");
         CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Base);
-        loaded.recovery=Regen::Fire;
+        loaded.grantRecovery(Regen::Fire);loaded.recovery=Regen::Fire;
         auto picked=encodeProgress(t,loaded,seed);
         CHECK(decodeProgress(picked,t,loaded,seed) && loaded.recovery==Regen::Fire);
         data["regenerate"]=int(Regen::Lightning);
-        CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Lightning);
+        CHECK(decodeProgress(data,t,loaded,seed) && loaded.recovery==Regen::Base);
     }
     for(int col=0;col<Regen::Count;++col){
         Forge gear,loaded;
         gear.recovery=Regen::fromColumn(col);
+        gear.grantRecovery(gear.recovery);
         CHECK(Regen{gear.recovery}.column()==col);
         const Regen spell{gear.recovery};
         for(int node=0;node<15;++node){
-            const bool compatible=node==8?spell.kind==Regen::Fire:
+            const bool compatible=node==6?spell.kind!=Regen::Wind:
+                node==8?spell.kind==Regen::Fire:
                 node==9?spell.kind==Regen::Frost:node==10?spell.kind==Regen::Lightning:
                 node==11?spell.kind==Regen::Radiant:
                 (node!=5 && node!=14) || (spell.kind!=Regen::Radiant && !spell.native());
@@ -1564,7 +1648,10 @@ int main(int argc, char** argv) {
     for(int i=1;i<=4;i++)CHECK(Forge::bit(5,i)==(1u<<(20+i)) && rewardName(47+i)==weapons[5][i].name);
     forge.equipped[0]=6;CHECK(!forge.valid());
     CHECK(Forge::bit(0,5)==(1u<<20) && !Forge::bit(1,5));
-    CHECK(rewardName(47)=="Tempest Fang" && rewardName(30)=="Storm Edge");
+    CHECK(currentShopTitle("Tempest Fang")=="Frost Edge");
+    CHECK(currentShopDescription("Tempest Fang for Spirit Edge. Miss to send a gust at a nearby visible foe. Requires the base ability to equip.")==shopRewardDescription(47));
+    CHECK(weapons[0][5].element==Frost && weapons[0][6].element==Wind);
+    CHECK(rewardName(47)=="Frost Edge" && rewardName(30)=="Storm Edge");
     using Choice=Talents::Choice;
     Talents preview;
     preview.enabled=true;
@@ -1989,6 +2076,8 @@ int main(int argc, char** argv) {
         CHECK(release.applyTalents(t,Regen::Release,false,100,100,1)==0 && !release.heal && !release.gain);
         auto [poor,free]=cast(64|128,Regen::Base,1,99,.24f);
         CHECK(!free && !poor.heal && !poor.gain);
+        auto [breeze,windCost]=cast(64,Regen::Wind,.7,50,1);
+        CHECK(!windCost && !breeze.heal);
         CHECK(near(cast(8|256,Regen::Fire,1.5).first.heal,5.28));
         CHECK(near(cast(8|256,Regen::Radiant,1).first.heal,11));
         t.upgrades=1u<<5;
@@ -2005,8 +2094,8 @@ int main(int argc, char** argv) {
                 CHECK(near(spell.gain,life<edge?.5:0));
             }
         }
-        CHECK(near(cast(512,Regen::Frost,1).first.shield,15));
-        CHECK(!cast(512,Regen::Fire,1).first.shield);
+        CHECK(near(cast(512,Regen::Frost,1).first.guard,.25));
+        CHECK(!cast(512,Regen::Fire,1).first.guard);
         auto lightning=cast(1024,Regen::Lightning,1).first;
         lightning.hit(t.has(5,10));lightning.hit(t.has(5,10));
         CHECK(near(lightning.gain,.3));
@@ -2020,7 +2109,7 @@ int main(int argc, char** argv) {
         CHECK(near(sanctuary.heal,12.5) && near(sanctuary.gain,.075));
         auto glow=cast(16384,Regen::Wind,1).first;
         CHECK(!glow.heal);
-        glow.advance(5,false,100);
+        glow.advance(10,false,100);
         glow.applyTalents(t,Regen::Aura,false,50,100,1);
         CHECK(near(glow.heal,5));
         CHECK(!cast(16384,Regen::Radiant,.7).first.heal);
@@ -2030,7 +2119,7 @@ int main(int argc, char** argv) {
             CHECK((spell.phase==Regen::Aura)==spell.supportsTalent(5));
             const auto before=spell.phase;
             spell.heal=0;
-            spell.advance(5,false,100);
+            spell.advance(spell.duration(),false,100);
             const auto baseHeal=spell.heal;
             spell.applyTalents(t,before,false,50,100,1);
             CHECK(near(spell.heal-baseHeal,spell.supportsTalent(14)?5:0));
@@ -2377,7 +2466,7 @@ int main(int argc, char** argv) {
             ground.advance(.4,true,100,true);
             CHECK(ground.phase==Regen::Casting);
             ground.advance(4.5,false,100,false);
-            CHECK(ground.phase==Regen::Idle && !ground.heal && !ground.gain && !ground.shield);
+            CHECK(ground.phase==Regen::Idle && !ground.heal && !ground.gain && !ground.guard);
             ground.advance(1,true,100,true);
             CHECK(ground.phase==Regen::Idle && ground.kind==i);
         }
@@ -2391,7 +2480,7 @@ int main(int argc, char** argv) {
             CHECK(ground.phase==Regen::Aura && !ground.start(false,false));
             double before=ground.gain;
             ground.advance(.1,false,100,false);
-            CHECK(ground.phase==Regen::Aura && ((i==Regen::Wind || i==Regen::Frost)?ground.gain>before:ground.gain==before));
+            CHECK(ground.phase==Regen::Aura && (i==Regen::Wind?ground.gain>before:ground.gain==before));
         }
         Regen queued;
         queued.kind=Regen::Element(i);
@@ -2426,7 +2515,7 @@ int main(int argc, char** argv) {
                 }
                 CHECK(press.consume(spell,dt,false,radiant)==source);
                 CHECK(press.consume(spell,dt,false,radiant)==Input::None);
-                CHECK(spell.start() && spell.phase==Regen::Casting && !spell.shield && !spell.gain && !spell.heal);
+                CHECK(spell.start() && spell.phase==Regen::Casting && !spell.guard && !spell.gain && !spell.heal);
             }
             Input buffer;
             buffer.press(source,queued,.4);
@@ -2444,7 +2533,7 @@ int main(int argc, char** argv) {
         }
         // A second press restarts every variant while its previous benefit is active.
         CHECK(queued.start() && queued.phase==Regen::Casting && !queued.autoCharge);
-        CHECK(!queued.heal && !queued.gain && !queued.shield && queued.age==0);
+        CHECK(!queued.heal && !queued.gain && !queued.guard && queued.age==0);
         queued.advance(.25,true,100);
         CHECK(!queued.start() && queued.age==.25);
         Input early;
@@ -2458,7 +2547,7 @@ int main(int argc, char** argv) {
     channel.interrupt();CHECK(!channel.heal);
     Regen chargedAction;chargedAction.kind=Regen::Lightning;chargedAction.start();chargedAction.advance(1.1,false,100);
     chargedAction.action();chargedAction.action();CHECK(chargedAction.gain==.08);
-    chargedAction.advance(1.5,false,100);chargedAction.action();CHECK(chargedAction.gain==.08);
+    chargedAction.advance(1.5,false,100);chargedAction.action();CHECK(chargedAction.gain==.16);
     Regen r{Regen::Fire};
     r.start();
     for(int i=0;i<360;i++) r.advance(1./60,false,100);
@@ -2469,14 +2558,25 @@ int main(int argc, char** argv) {
     r.reset(); r.start(); r.advance(2.5,false,100); CHECK(r.heal==17.5);
     r.reset(); r.start(); r.advance(3,true,100); r.interrupt(); CHECK(!r.heal && r.phase==Regen::Idle);
     r.start(); r.advance(4,true,100); CHECK(r.heal==25);
-    r.reset(); r.cycle(); r.start(); r.advance(1,false,100);
-    CHECK(r.absorb(6)==0 && r.absorb(8)==4 && r.absorb(2)==2);
+    for(int cap:{100,150}){
+        Regen frost{Regen::Frost};
+        frost.start(); frost.nativePercent=.25f; frost.nativeFlat=10;
+        frost.advance(1,false,cap);
+        CHECK(frost.heal==(.25*cap+10)*.5);
+    }
+    r.reset(); r.cycle(); r.start(); r.nativeFlat=30; r.advance(1,false,100);
+    CHECK(r.heal==15 && r.incoming(10)==8 && !r.gain);
+    r.heal=0;r.advance(19.99,false,100);CHECK(r.incoming(10)==8 && !r.heal && !r.gain);
+    r.advance(.01,false,100);CHECK(r.incoming(10)==10 && r.phase==Regen::Release);
     r.reset(); r.cycle(); r.start(); r.advance(1.4,false,100);
     CHECK(!r.gain); r.hit(); r.hit(); CHECK(r.gain==.2);
     r.advance(1.4,false,100); r.hit(); CHECK(r.gain==.4);
-    r.advance(1.5,false,100); r.hit(); CHECK(r.gain==.4 && r.phase==Regen::Release);
+    r.advance(8.19,false,100); r.hit(); CHECK(std::abs(r.gain-.6)<.001 && r.phase==Regen::Aura);
+    r.advance(.01,false,100); r.hit(); CHECK(std::abs(r.gain-.6)<.001 && r.phase==Regen::Release);
     r.reset(); r.cycle(); r.start(); r.advance(.7,false,100);
-    CHECK(r.phase==Regen::Aura);
+    CHECK(r.phase==Regen::Aura && !r.gain && !r.supportsTalent(6));
+    r.advance(5,false,100); CHECK(r.gain==1 && r.phase==Regen::Aura);
+    r.advance(5.25,false,100); CHECK(r.gain==2 && r.phase==Regen::Release);
     r.reset(); r.cycle(); r.start(); r.advance(.7,false,100);
     CHECK(r.phase==Regen::Casting);
     r.advance(6,false,100); CHECK(r.native() && !r.gain && !r.heal);

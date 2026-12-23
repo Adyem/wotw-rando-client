@@ -399,9 +399,9 @@
                 if(issued){
                     if(now<start+3.2f)return;
                     const float cap=SeinHealthController::get_MaxHealth(hp);
-                    note(std::format("restored-cast,{},{},{}",regen.name(),regen.shield,cap));
+                    note(std::format("restored-cast,{},{},{}",regen.name(),regen.guard,cap));
                     const bool shield=cast && !playingRegen && regen.kind==Regen::Frost &&
-                        regen.phase==Regen::Aura && std::abs(regen.shield-cap*.1)<.001;
+                        regen.phase==Regen::Aura && regen.guard>=.20;
                     finish(shield?"shop restored":"restored cast failed");return;
                 }
                 int expected=-1;
@@ -570,10 +570,10 @@
                         gustAt=-1;
                         U::ScreenCapture::CaptureScreenshot_1(il2cpp::string_new((modloader::base_path()/std::format("Miss-{}.png",index)).wstring()));
                     }
-                    // Finish spear throws before Frost Edge can leave a lingering slow on the target.
+                    // Exercise public replacements after the Wind comparisons.
                     int slot=index<3?(index+1)%3:index,w=0;
                     if(windCheck && index>=16){
-                        constexpr int replacements[]={0,4,6,2};w=replacements[index-16];slot=w?1:4;windMiss=false;
+                        constexpr int replacements[]={0,4,6,2};w=replacements[index-16];slot=w?1:5;windMiss=false;
                     }else if(windCheck){
                         // Put sentries last to keep autonomous shots out of other comparisons.
                         constexpr int order[]={0,3,7,5,6,4,1,2};

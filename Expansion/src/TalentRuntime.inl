@@ -250,7 +250,7 @@
         group.fields.m_id=9;id.fields.m_id=legacyRewards?100+index:genesis::rewardState(index);
         auto* raw=Moon::UberStateCollection::GetState(&group,&id);
         if(!raw)return false;
-        if(!legacyRewards){
+        if(!legacyRewards && index<genesis::recoveryStart){
             if(reinterpret_cast<void*>(raw->klass)!=reinterpret_cast<void*>(types::SerializedIntUberState::get_class()))return false;
             return Moon::SerializedIntUberState::get_Value(reinterpret_cast<app::SerializedIntUberState*>(raw))==1;
         }
@@ -292,6 +292,6 @@
                 oreBaseline=true;
             }
         }
-        dirty|=genesis::collectWorldRewards(talents,forge,fangReward,burstRewards,world_flag,extendedRewards,torchRewards,shieldRewards);
+        dirty|=genesis::collectWorldRewards(talents,forge,fangReward,burstRewards,world_flag,extendedRewards,torchRewards,shieldRewards,recoveryRewards);
         if(dirty)save_collected();
     }

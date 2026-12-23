@@ -26,6 +26,7 @@ namespace review {
                 if(v)forge.grant(w,v);
                 forge.equipped[w]=v;arsenal.select(Weapon(w),v);
             }
+            if(!base)forge.grantRecovery(Regen::Wind);
             forge.recovery=regen.kind=base?Regen::Base:Regen::Wind;
         };
         note(std::format("icon step {}",step));
@@ -60,7 +61,7 @@ namespace review {
             case 14:MenuScreenManager::ShowMenuScreen(menu,ScreenId::Inventory,true,false,true);return;
             case 15:
                 if(!book()){finish("inventory unavailable");return;}
-                enter_wheel(1);wheelSlot=0;wheelPick=0;wheelFocus=WheelFocus::Pick;return;
+                enter_wheel(1);picker.skill=0;return;
             case 16:shot("Picker");return;
             case 17:pending=Next;wheel_update();shopTab=1;shopRow=1;return;
             case 18:

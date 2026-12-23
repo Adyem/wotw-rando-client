@@ -233,7 +233,7 @@
             burst(911,247,elapsed-contact,tone(),.48f);
             label(597,281,std::format("{} regeneration    /    {}",regen.name(),regen.phase==Regen::Idle?"Ready":regen.phase==Regen::Casting?"Charging":regen.phase==Regen::Aura?"Active":"Releasing"),regen_color());
             label(597,306,Regen::description(regen.kind),dim);
-            label(597,330,std::format("Time  {:.1f} s      Barrier  {:.1f}",regen.age,regen.shield),dim);
+            label(597,330,std::format("Time  {:.1f} s      Guard  {:.0f}%",regen.age,100*regen.guard),dim);
             label(597,368,"TRAINING TARGETS",cyan);
             for(int i=0;i<2;i++){
                 auto m=practice.markFactor(i)*practice.sealFactor(i,Weapon::Edge);

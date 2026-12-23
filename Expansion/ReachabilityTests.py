@@ -24,7 +24,7 @@ def verify(folder, locations):
     groups = generated["spoiler"]["groups"]
     reachable = {loc["identifier"] for group in groups for world in group["reachable"] for loc in world}
     items = read("rewards.json")
-    expected = {f"8|9|{row['state']}|int|1": row for row in items}
+    expected = {f"8|9|{row['state']}|" + ("bool|true" if 135 <= row["state"] <= 139 else "int|1"): row for row in items}
     if not reachable or len(expected) != len(items):
         raise ValueError(f"{folder}: missing reachable locations or duplicate reward flags")
     actions = set((folder / "world.wotwr").read_text(encoding="utf-8-sig").splitlines())

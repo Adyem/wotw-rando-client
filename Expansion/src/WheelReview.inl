@@ -70,18 +70,47 @@
             {
                 static int phase=0;
                 if(phase==0){
-                    enter_wheel(1);wheelSlot=Wheel::launch;
+                    enter_wheel(1);picker.skill=Wheel::launch;
                     PlayerAbilities::SetAbility(p->fields.PlayerAbilities,SkillId::ChargeJump,false);
-                    if(wheel_owned(Wheel::launch) || wheel_place(wheelSlot,Wheel::torch)){fail("slot not reserved");return;}
+                    pending=Accept;wheel_update();
+                    if(picker.placing || wheel_place(Wheel::launch,Wheel::torch)){fail("slot not reserved");return;}
                     feedback.clear();++phase;--step;return;
                 }
                 if(phase==1){shot("WheelReserved");++phase;--step;return;}
-                PlayerAbilities::SetAbility(p->fields.PlayerAbilities,SkillId::ChargeJump,true);
+                auto press=[](unsigned button){pending=button;wheel_update();};
+                auto aim=[](float x,float y){picker.aim(forge.wheel,x,y);};
+                switch(phase++){
+                case 2:
+                    PlayerAbilities::SetAbility(p->fields.PlayerAbilities,SkillId::ChargeJump,true);
+                    press(Down);
+                    if(picker.skill!=Wheel::torch || picker.placing){fail("browse");return;}
+                    break;
+                case 3:shot("WheelList");break;
+                case 4:
+                    press(Accept);aim(1,0);
+                    if(!picker.placing || picker.slot!=3){fail("right aim");return;}
+                    break;
+                case 5:shot("WheelAim");break;
+                case 6:
+                    press(Back);aim(0,0);
+                    if(picker.placing || forge.wheel.position(Wheel::torch)>=0){fail("cancel");return;}
+                    press(Up);press(Accept);aim(0,1);
+                    if(!picker.placing || picker.slot!=0){fail("launch aim");return;}
+                    break;
+                case 7:shot("WheelLaunch");break;
+                case 8:
+                    press(Accept);aim(0,0);
+                    if(forge.wheel.position(Wheel::launch)!=0 || wheel_place(0,0)){fail("launch pin");return;}
+                    press(Down);press(Accept);aim(-1,0);aim(0,1);
+                    if(picker.slot!=9){fail("reserved aim");return;}
+                    break;
+                default:
+                    aim(.866f,.5f);
+                    if(!picker.placing || picker.slot!=2){fail("torch aim");return;}
+                    return;
+                }
+                --step;return;
             }
-            pending=MoveSlot;wheel_update();
-            pending=Right;wheel_update();pending=Accept;wheel_update();
-            if(forge.wheel.position(11)!=0 || wheel_place(0,12)){fail("launch pin");return;}
-            wheelSlot=2;pending=Accept;wheel_update();wheelPick=12;return;
         case 6:shot("WheelPicker");return;
         case 7:
             pending=Accept;wheel_update();
@@ -89,6 +118,10 @@
             return;
         case 8:shot("WheelEquipped");return;
         case 9:
+            if(std::filesystem::exists(modloader::base_path()/"picker.flag")){
+                leave_debug();MenuScreenManager::HideMenuScreen(menu,true,false);
+                step=90;due=now+1;return;
+            }
             pending=Next;wheel_update();shopTab=int(Weapon::Torch)+1;shopRow=1;return;
         case 10:shot("WheelAffinities");return;
         case 11:
@@ -132,6 +165,46 @@
                 Moon::Entity::ActivateDamageReceivers(reinterpret_cast<app::Entity*>(target));
             }
             testWeapon=Weapon::Torch;index=0;return;
+        // Open once to warm the native item cache, then reproduce 04 -> 03 -> 11.
+        case 90: case 94: case 98:
+            wheelHeld=true;due=now+1;return;
+        case 91: case 95: case 99:{
+            auto* wheel=types::EquipmentWheel::get_class()->static_fields->Instance;
+            auto* radial=wheel?wheel->fields.RadialSelection:nullptr;
+            if(!radial || !radial->fields.m_isActive){fail("gameplay wheel absent");return;}
+            int slot=step==92?3:step==96?2:10;
+            const auto dir=Wheel::direction(slot);
+            EquipmentWheel::ForceOverrideRadialSelection(wheel,{dir.x,dir.y});
+            return;
+        }
+        case 92: case 96: case 100:{
+            auto* wheel=types::EquipmentWheel::get_class()->static_fields->Instance;
+            auto* radial=wheel?wheel->fields.RadialSelection:nullptr;
+            auto* cache=radial?radial->fields.m_itemsCache:nullptr;
+            if(!cache || !cache->fields.entries){fail("no wheel cache");return;}
+            auto center=U::Transform::get_position(U::Component::get_transform(reinterpret_cast<app::Component_1*>(radial)));
+            int expected=step==93?3:step==97?2:10;
+            shot(std::format("SmashSlot{}",expected+1));
+            bool found=false;
+            for(int i=0;i<cache->fields.count;++i){
+                auto& entry=cache->fields.entries->vector[i];
+                if(entry.hashCode<0 || !entry.value || entry.key!=Gear::Weapon_Hammer)continue;
+                auto* item=entry.value->fields.SpellUIItem;
+                if(!il2cpp::unity::is_valid(item) || !U::GameObject::get_activeInHierarchy(il2cpp::unity::get_game_object(item)))continue;
+                auto pos=U::Transform::get_position(U::Component::get_transform(reinterpret_cast<app::Component_1*>(item)));
+                int actual=(int(std::round(std::atan2(pos.x-center.x,pos.y-center.y)*6/3.14159265f))+12)%12;
+                auto* selected=EquipmentWheel::get_SelectedSpell(wheel);
+                note(std::format("Smash expected {} actual {} selected {}",expected,actual,selected?int(selected->fields.m_type):-1));
+                found=actual==expected && forge.wheel.position(wheel_id(Gear::Weapon_Hammer))==expected;
+            }
+            if(!found){wheelHeld=false;fail("Smash location");}
+            return;
+        }
+        case 93: case 97: case 101:
+            wheelHeld=false;
+            if(step==102){finish("picker passed");return;}
+            if(!wheel_place(step==94?2:10,wheel_id(Gear::Weapon_Hammer)))fail("move Smash");
+            return;
         case 26:{
             static bool holstered=false,requested=false;
             if(!holstered){trainingEnemy.anchor={home.x+1.23f,home.y+.25f,home.z};holstered=true;put_away_torch();--step;due=now+1.f;return;}

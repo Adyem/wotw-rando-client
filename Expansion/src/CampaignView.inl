@@ -26,10 +26,6 @@
             label(83,591,"A   Restart in standard mode       B   Back",white);
         }else if(seedEditor.open){
             auto& e=seedEditor;
-            if(auto* ev=U::Event::get_current();ev && U::Event::get_type(ev)==app::EventType__Enum::KeyDown){
-                auto ch=U::Event::get_character(ev);
-                if(ch>=32 && ch<127)e.type(char(ch));
-            }
             label(83,111,setupPanel.naming?"TEMPLATE NAME":"RANDOMIZER SEED",gold);
             label(830,111,std::format("{} / 32",e.draft.size()),dim);
             filament(81,191,871,cyan);

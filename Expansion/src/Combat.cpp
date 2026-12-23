@@ -292,7 +292,9 @@ namespace {
     void hammer_speed(app::MoonTimeline* timeline,bool prepare);
     void restore_hammer();
     thread_local app::BowArrow* collidingArrow=nullptr;
+    bool captureSwing = false;
     struct SwingSample {
+        bool record=false;
         float start=0, segment=-1, end=-1, length=0, damage=0, radius=0;
         float delivered=0;
         int contacts=0, hits=0;
@@ -309,8 +311,12 @@ namespace {
             combat_action();
             sample.move=self;
             start_wind(Weapon::Edge);
-            sample.mode=stock?"stock":active.affinity;
-            sample.start=app::classes::UnityEngine::Time::get_time();
+            // Latch the manual request before drawing consumes it.
+            sample.record=review::running || captureSwing;
+            if(sample.record){
+                sample.mode=stock?"stock":active.affinity;
+                sample.start=app::classes::UnityEngine::Time::get_time();
+            }
             sample.ground=self->fields.IsGroundMove;
             if(review::running){
                 if(sample.ground) ++review::ground; else ++review::air;
@@ -318,20 +324,22 @@ namespace {
             }
         }
         next::MeleeComboMoveSword::EnterMove(self);
-        if(sample.move==self) sample.damage=app::classes::MeleeComboMoveSword::get_EffectiveDamage(self);
+        if(sample.record && sample.move==self) sample.damage=app::classes::MeleeComboMoveSword::get_EffectiveDamage(self);
     }
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, BeginAttackSegment, app::MeleeComboMoveSword* self) {
-        if(sample.move==self) sample.segment=app::classes::UnityEngine::Time::get_time()-sample.start;
+        if(sample.record && sample.move==self) sample.segment=app::classes::UnityEngine::Time::get_time()-sample.start;
         next::MeleeComboMoveSword::BeginAttackSegment(self);
         if(sample.move==self)strike_wind(Weapon::Edge);
     }
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, EndAttackSegment, app::MeleeComboMoveSword* self) {
-        if(sample.move==self) sample.end=app::classes::UnityEngine::Time::get_time()-sample.start;
+        if(sample.record && sample.move==self) sample.end=app::classes::UnityEngine::Time::get_time()-sample.start;
         next::MeleeComboMoveSword::EndAttackSegment(self);
     }
     IL2CPP_INTERCEPT(void, MeleeComboMoveSword, ExitMove, app::MeleeComboMoveSword* self) {
         next::MeleeComboMoveSword::ExitMove(self);
         if(sample.move!=self) return;
+        sample.move=nullptr;
+        if(!sample.record)return;
 
         auto path=modloader::base_path() / "SwingSamples.csv";
         std::ofstream out(path,std::ios::app);
@@ -340,7 +348,6 @@ namespace {
         out<<sample.mode<<','<<sample.ground<<','<<sample.damage<<','<<sample.segment<<','<<sample.end<<','
            <<app::classes::UnityEngine::Time::get_time()-sample.start<<','<<sample.length<<','<<sample.radius
            <<','<<sample.contacts<<','<<sample.hits<<','<<sample.delivered<<'\n';
-        sample.move=nullptr;
     }
 
     const void* resolving = nullptr;
@@ -732,6 +739,17 @@ namespace {
         }
         if(!enabled || !active.equipped("regen")) return next::SeinMeditateSpell::UpdateCharacterState(self);
         if(regen.native())return native_regen(self);
+        if(regen.phase==Regen::Casting && regen.paidVariant()){
+            // Read native balancing after randomizer efficiency upgrades.
+            regen.energyCost=Native::get_EnergyPerHeal(self);
+            if(regen.kind==Regen::Frost){
+                regen.nativePercent=Native::get_HealthPercentagePerHeal(self);
+                regen.nativeFlat=Native::get_FlatHealthPerHeal(self);
+            }
+            if(!playingRegen && !Native::get_HasEnergyToStartCasting(self)){
+                regen.reset();recast={};return;
+            }
+        }
         auto& f=self->fields;
         auto state=f.CurrentState;
         if(state==SpellState::Idle){
@@ -860,6 +878,11 @@ namespace {
         const bool fullyCharged=regen.fullRadiant(dt);
         regen.advance(dt,regenHeld || wheelHeld,cap,SeinCharacter::get_IsOnGround(p));
         if(prev==Regen::Casting && regen.phase==Regen::Idle){recast={};return;}
+        if(!regen.payOnRelease(prev,[&](float cost){
+                if(!SeinEnergy::CanAfford_1(mp,cost))return false;
+                SeinEnergy::Spend_2(mp,cost,app::AbilityType__Enum::Regenerate);
+                return true;
+            })){recast={};return;}
         if(talent_bound(5)){
             const float energy=SeinEnergy::get_Current(mp);
             const float cost=regen.applyTalents(talents,prev,fullyCharged,life,cap,energy);
@@ -1224,7 +1247,7 @@ namespace {
                 <<std::format(",{},{},{},{},{},{}",measuredOri.x,measuredOri.y,measuredEnemy.x,measuredEnemy.y,native,seal)<<std::endl;
         }
         if (result.AmountReceived > 0 && kind==Type::Sword) {
-            if (sample.move) {
+            if (sample.record && sample.move) {
                 if(review::running){++review::hits;review::note("enemy-hit");}
                 sample.hits++;
                 sample.delivered+=result.AmountReceived;
@@ -1306,14 +1329,13 @@ namespace {
         }
         auto priorBarrier=barrier;
         hit->fields.m_amount=barrier.absorb(hit->fields.m_amount);
-        double shield=regen.shield;
-        hit->fields.m_amount=float(regen.absorb(hit->fields.m_amount));
+        hit->fields.m_amount=float(regen.incoming(hit->fields.m_amount));
         bool partial=hit->fields.m_amount>0;
         next::SeinDamageReciever::OnRecieveDamage(self, hit);
         hit->fields.m_amount=amount;
         if(hp && il2cpp::unity::is_valid(hp) && app::classes::SeinHealthController::get_Amount(hp)<before){combat.engage();regen.interrupt();recast={};}
-        else if(partial){barrier=priorBarrier;if(regen.phase==Regen::Aura)regen.shield=shield;}
-        else if(shield>regen.shield || priorBarrier.left>barrier.left)combat.engage();
+        else if(partial)barrier=priorBarrier;
+        else if(priorBarrier.left>barrier.left)combat.engage();
         if(priorBarrier.left>barrier.left)barrier_contact(hit);
     }
     IL2CPP_INTERCEPT(void, Moon::EnemyEntity, OnDisable, app::EnemyEntity* self) {
@@ -1363,7 +1385,6 @@ namespace {
     using Key = app::KeyCode__Enum;
     using Color = app::Color;
     constexpr Color white{.91f,.98f,1.f,1.f}, blue{.5f,.88f,.95f,1.f};
-    bool captureSwing = false;
     bool open = false, frozen = false;
     int target = 0;
     float elapsed = 0;
@@ -1389,7 +1410,7 @@ namespace {
         if(!tints.empty() || sample.move) {feedback="Finish the swing first."; return;}
         arsenal.selectDebug(Weapon::Edge,index);
         bool base=index==0;
-        if(!base) active.affinity=index==1?"ember":index==2?"radiant":index==3?"umbral":index==4?"storm":index==5?"wind":"frost";
+        if(!base) active.affinity=index==1?"ember":index==2?"radiant":index==3?"umbral":index==4?"storm":index==5?"frost":"wind";
         release_effects(0,true);
         clear_bursts();
         stock=base;
@@ -1469,7 +1490,9 @@ namespace {
         if(t-last.start<.11f && std::hypot(last.point.x-p.x,last.point.y-p.y)<1.4f) return;
         bursts[nextBurst++%6]={p,t,tone()};
         static bool firstEmber=true,firstRadiant=true;
-        if((captureSwing || t-captureStarted<.36f || (firstEmber && active.affinity=="ember") || (firstRadiant && active.affinity=="radiant")) && captureAt<0) {
+        const bool automatic=review::running && ((firstEmber && active.affinity=="ember") ||
+                                                   (firstRadiant && active.affinity=="radiant"));
+        if((captureSwing || t-captureStarted<.36f || automatic) && captureAt<0) {
             if(active.affinity=="ember") firstEmber=false;
             if(active.affinity=="radiant") firstRadiant=false;
             captureAt=t+.08f;
@@ -1480,7 +1503,7 @@ namespace {
                      app::Collider* other, app::Vector3 dir, app::Vector3 point) {
         next::MeleeComboMoveSword::OnCollision(self,other,dir,point);
         if(sample.move==self) {
-            sample.contacts++;
+            if(sample.record)sample.contacts++;
             auto* spawned=self->fields._.m_hitEffectSpawnedThisFrame;
             if(!stock && spawned && spawned!=sample.lastHit && il2cpp::unity::is_valid(spawned)) {
                 sample.lastHit=spawned;
@@ -1642,6 +1665,7 @@ namespace {
                 glow(px,py,s*19,s*(fire?30:19),hue,.83f*alpha);
                 glow(px,py,s*7,s*(fire?13:7),kind=="frost"?Color{.82f,.97f,1,1}:fire?Color{1,.7f,.09f,1}:Color{.93f,.68f,1,1},alpha);
             }
+            if(!review::running)return;
             static std::set<std::string> recorded;
             auto tag=kind+(ready?"-ready":"");
             if(t>.18f && (!ready || t>=3.06f) && recorded.insert(tag).second) {
@@ -1656,7 +1680,7 @@ namespace {
         if(!stick || !stick->fields.WeaponBase || !stick->fields.WeaponTop) return;
         auto base=U::Transform::get_position(stick->fields.WeaponBase);
         auto tip=U::Transform::get_position(stick->fields.WeaponTop);
-        if(sample.move) {
+        if(sample.record && sample.move) {
             sample.length=std::max(sample.length,std::hypot(tip.x-base.x,tip.y-base.y));
             sample.radius=stick->fields.Radius;
         }
@@ -2561,7 +2585,7 @@ void genesis_title_entered(){
 #endif
     trainingEnemy.dismiss();
     worldSlot=-1;highlightedSlot=-1;
-    shieldRewards=torchRewards=extendedRewards=legacyRewards=fangReward=burstRewards=false;
+    recoveryRewards=shieldRewards=torchRewards=extendedRewards=legacyRewards=fangReward=burstRewards=false;
     setWorldRules(true);
 }
 
@@ -2585,6 +2609,19 @@ void draw_genesis(bool title) {
         storyTorchQueued=queuedCast=grantOnResume=false;
     }
     inWorld = !title;
+    // These overlays use fixed rectangles, so Unity layout and input passes
+    // need no draw calls. Preserve text input for seeds and template names.
+    if(auto* ev=U::Event::get_current()){
+        const auto eventType=U::Event::get_type(ev);
+        if(eventType!=app::EventType__Enum::Repaint){
+            if(eventType==app::EventType__Enum::KeyDown && title && campaignOpen &&
+               campaign.skullCursor<0 && !switchPrompt && seedEditor.open){
+                const auto ch=U::Event::get_character(ev);
+                if(ch>=32 && ch<127)seedEditor.type(char(ch));
+            }
+            return;
+        }
+    }
     refresh_icons(title);
     if(title) review::title();
     auto old=U::GUI::get_color();
@@ -2690,7 +2727,7 @@ void draw_genesis(bool title) {
         barrier.visible() || !explosions.empty() || !fields.empty() || regen.phase!=Regen::Idle || !effects.empty() || !tints.empty() || placed || (nextBurst && U::Time::get_unscaledTime()-bursts[(nextBurst-1)%6].start<.54f))) {
         auto* current=app::classes::types::UI_Cameras::get_class()->static_fields->Current;
         auto* camera=current && il2cpp::unity::is_valid(current) ? app::classes::GameplayCamera::get_Camera(current) : U::Camera::get_main();
-        if(regen.phase!=Regen::Idle) capture_regen();
+        if(review::running && regen.phase!=Regen::Idle) capture_regen();
 #ifdef GENESIS_GLADES_TRIAL
         if(camera && frostTrial.active())draw_keeper(camera,width,height);
 #endif
