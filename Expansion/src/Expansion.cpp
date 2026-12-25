@@ -8,12 +8,6 @@
 #include <Modloader/modloader.h>
 #include <fstream>
 #include "WorldSlot.h"
-#include "FrameLimit.h"
-#include <Modloader/app/methods/FPSLimitSlider.h>
-#include <Modloader/app/methods/GameSettings.h>
-#include <Modloader/app/methods/TimeUtility.h>
-#include <Modloader/app/types/GameSettings.h>
-#include <Modloader/app/types/FPSLimitSlider.h>
 #include <chrono>
 #include <cstdlib>
 #include <Modloader/app/methods/UnityEngine/Application.h>
@@ -23,7 +17,6 @@ void draw_genesis(bool title);
 void genesis_title_entered();
 #endif
 namespace {
-    #include "FrameLimit.inl"
     bool gui_registered = false;
     // The automatic backup writer can bypass SaveFileInfo. Keep rotation and deletion
     // disabled in both developer profiles. Normal primary saves still use the sandbox.
@@ -64,8 +57,6 @@ namespace {
         if(genesis::unified())genesis_title_entered();
 #endif
         next::TitleScreenManager::Start(self);
-        if(auto* settings=graphics_settings();settings && limits::extended(settings->fields.m_targetFramerate))
-            apply_limit(settings,settings->fields.m_targetFramerate);
         if (!gui_registered) app::classes::Moon::ImGuiManager::RegisterClient();
         gui_registered = true;
         title = true;
@@ -81,7 +72,7 @@ namespace {
     }
     auto on_ready = modloader::event_bus().register_handler(ModloaderEvent::GameReady, [](auto) {
         ready = true;
-        std::ofstream(modloader::base_path() / "Expansion.log") << "Genesis 0.1.9 GameReady\n";
+        std::ofstream(modloader::base_path() / "Expansion.log") << "Genesis 0.1.10 GameReady\n";
     });
 
     IL2CPP_INTERCEPT(void, GameController, OnApplicationQuit, app::GameController* self) {

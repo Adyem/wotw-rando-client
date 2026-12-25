@@ -7,7 +7,7 @@
     // A hit can break a hammer seal while tick_fields is iterating the vector.
     // Emit secondary bursts after the current pass so no iterator is invalidated.
     std::vector<std::pair<app::Vector3,const void*>> sealBursts;
-    struct FieldHit {float until; Weapon source;};
+    struct FieldHit {float until; Weapon source;float stun;};
     std::unordered_map<int,FieldHit> fieldDamage;
     bool hammerTempo=false,hammerPlaced=false;
     float sentryIce=0,spikeTime=-1;
@@ -218,8 +218,8 @@
             app::AbilityType__Enum::None,il2cpp::unity::get_game_object(p),Damage::GetNewDamageID(),
             SeinCharacter::get_DamageOwner(p),app::SpiritShardType__Enum::None,true,app::DamageWeight__Enum::Light,0.f,false);
         damage->fields.DamageLayerMask=app::DamageLayerMask__Enum::Enemy;
-        if(f.kind==Affinity::Radiant || f.kind==Affinity::Storm)Damage::SetStunDuration(damage,.4f);
-        fieldDamage[damage->fields.ID]={U::Time::get_time()+3.f,f.source};
+        const float stun=(f.kind==Affinity::Radiant || f.kind==Affinity::Storm)?.4f:0.f;
+        fieldDamage[damage->fields.ID]={U::Time::get_time()+3.f,f.source,stun};
         Damage::DealToComponents_3(damage,reinterpret_cast<app::IDamageReciever*>(receiver));
         if(review::running)review::note(std::format("field-contact,{},{}",int(f.kind),f.power));
     }

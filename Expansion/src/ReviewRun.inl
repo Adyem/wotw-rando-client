@@ -388,7 +388,7 @@
                 if(arsenalCheck){
                     combatLog.open(modloader::base_path()/"combat.csv");
                     if(!combatLog){finish("combat report unavailable");return;}
-                    combatLog<<"seconds,take,weapon,variant,charged,practice,skulls,base,effects,skull_factor,talents,launch,modified,sent,received,force_requested,force_sent,stun_sent,life_gained,energy_gained,ori_x,ori_y,enemy_x,enemy_y,native,seal"<<std::endl;
+                    combatLog<<"seconds,take,weapon,variant,charged,practice,skulls,base,effects,skull_factor,talents,launch,modified,sent,received,force_requested,force_sent,stun_sent,life_gained,energy_gained,ori_x,ori_y,enemy_x,enemy_y,native,seal,stun_native,stun_requested,stun_limit"<<std::endl;
                 }
                 log<<"seconds,take,event,mode,context,expected,ground,air,hits,marks,ready,cast"<<std::endl;
                 note("recording");

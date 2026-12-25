@@ -1,9 +1,16 @@
 #pragma once
+#include <limits>
 
 namespace genesis {
 struct LightAccount {
     int balance;
     int totalSpent;
+    bool payRefund(int fee,bool trackSpent){
+        if(fee<=0 || balance<fee || (trackSpent && totalSpent>(std::numeric_limits<int>::max)()-fee))return false;
+        balance-=fee;
+        if(trackSpent)totalSpent+=fee;
+        return true;
+    }
     bool operator==(const LightAccount&)const=default;
 };
 

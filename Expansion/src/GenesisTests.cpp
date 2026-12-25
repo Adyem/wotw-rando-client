@@ -1,6 +1,7 @@
 #include "Generator.h"
 #include "Seeker.h"
 #include "CombatLock.h"
+#include "StunLimit.h"
 #include "WindRules.h"
 #include "Shield.h"
 #include "Elemental.h"
@@ -25,7 +26,6 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
-#include "FrameLimit.h"
 using namespace genesis;
 #define CHECK(test) do { if (!(test)) { std::cerr << "Failed at " << __LINE__ << ": " #test << '\n'; return 1; } } while (false)
 
@@ -146,16 +146,6 @@ static int healthLifecycleTests(){
     return 0;
 }
 int main(int argc, char** argv) {
-    {
-        namespace cap=genesis::frame_limit;
-        CHECK(cap::display(201)==255 && cap::display(-1)==255 && cap::display(144)==144);
-        CHECK(cap::save(255)==201 && cap::target(255)==-1 && !cap::extended(201));
-        CHECK(cap::snap(10)==30 && cap::snap(144)==145 && cap::snap(252)==250 && cap::snap(254)==255);
-        for(int i=30;i<=250;i+=5){
-            CHECK(cap::target(i)==i && cap::display(cap::save(i))==i && cap::snap(float(i))==i);
-            CHECK(cap::extended(i)==(i>200));
-        }
-    }
     if(argc==2 && std::string_view(argv[1])=="--health-lifecycle")return healthLifecycleTests();
     if(argc==3 && std::string_view(argv[1])=="--release-profile"){
         std::filesystem::path path(argv[2]);
@@ -335,6 +325,35 @@ int main(int argc, char** argv) {
         attempts.begin(Weapon::Spike,4,0,.4f);
         attempts.update(.3f,miss);attempts.contact(Weapon::Spike,5);
         attempts.update(1,miss);CHECK(misses==Forge::weaponCount);
+        {
+            StunLimit limit;
+            int a,b;
+            auto hit=[&](int& enemy,float now,float bonus,bool accepted=true,float native=0.f){
+                auto offer=limit.offer(&enemy,now,false);
+                float sent=offer.duration(native,native+bonus);
+                if(accepted && sent>native)limit.landed(offer);
+                return sent;
+            };
+            CHECK(hit(a,0,.4f,false)==.4f && limit.starts.empty());
+            CHECK(hit(a,1,.2f)==.2f);
+            CHECK(hit(a,2.75f,.4f)==.25f);
+            CHECK(hit(a,3,1)==0 && hit(a,12.99f,.4f)==0);
+            CHECK(hit(a,6,.4f,true,.5f)==.5f);
+            CHECK(hit(b,6,5)==2);
+            CHECK(hit(a,13,3)==2);
+            CHECK(limit.offer(&a,14,true).duration(.3f,1)==.3f);
+            CHECK(limit.offer(nullptr,20,false).duration(0,1)==0);
+            for(int i=0;i<3600;++i){
+                float time=i/60.f;
+                float phase=(i%720)/60.f;
+                auto sent=hit(b,24+time,i%2?.4f:3.f);
+                CHECK(phase<2 ? sent>0 && sent<=2-phase+.00001f : sent==0);
+            }
+            SkullEncounter encounter;
+            encounter.signal(1);encounter.spawn(&a,true,1);encounter.spawn(&b,false,1);
+            CHECK(encounter.nativeBosses.contains(&a) && !encounter.nativeBosses.contains(&b));
+            encounter.destroy(&a);CHECK(!encounter.nativeBosses.contains(&a));
+        }
         CombatLock lock;
         lock.damage(0);lock.enemy(false,true,1,1);lock.enemy(true,false,1,1);lock.enemy(true,true,18,1);
         CHECK(!lock.locked());
@@ -1634,7 +1653,7 @@ int main(int argc, char** argv) {
                 bool changed=false;
                 for(float gap:{.2f,2.f})for(float range:{2.f,6.f})for(bool air:{false,true}){
                     Contact c{gap,range,air,false,false,true,false};
-                    auto hit=t.weaponHit(tree,c,true,true,{1,range>3?1.f:6.f},air?1:2);
+                    auto hit=t.weaponHit(tree,c,true,true,{1},air?1:2);
                     auto off=t.weaponHit(tree,c,true,false);
                     CHECK(off.power==1 && off.force==1 && !off.stun && !off.energy && !off.life);
                     changed|=hit.power!=1 || hit.force!=1 || hit.stun || hit.energy || hit.life;
@@ -1677,6 +1696,27 @@ int main(int argc, char** argv) {
     CHECK(preview.choice(0,7)==Choice::Full);
     {
         using Edit=Talents::Edit;
+        {
+            Talents t;t.enabled=true;t.pickups={28,43};t.selected[0]=80;
+            Forge f;
+            CHECK(t.valid() && t.unspent()==0);
+            LightAccount money{806,17};
+            bool writable=false;
+            auto commit=[&](int fee){
+                return checkout(fee,[&]{return money;},[&](int cost){return money.payRefund(cost,true);},
+                    [&](auto prior){money=prior;},[&]{return writable;});
+            };
+            CHECK(t.editChoice(0,6,806,commit)==Edit::Failed && t.has(0,6));
+            CHECK(money.balance==806 && money.totalSpent==17);
+            writable=true;
+            CHECK(t.editChoice(0,6,806,commit)==Edit::Refunded && t.unspent()==1);
+            CHECK(money.balance==756 && money.totalSpent==67);
+            CHECK(t.editChoice(0,6,756,commit)==Edit::Learned && t.unspent()==0);
+            auto third=[](int i){return i==mapPointCount;};
+            CHECK(collectWorldRewards(t,f,true,true,third) && t.unspent()==1);
+            CHECK(!collectWorldRewards(t,f,true,true,third) && t.unspent()==1);
+            CHECK(money.payRefund(50,false) && money.balance==706 && money.totalSpent==67);
+        }
         for(int tree:{0,7}){
             Talents t;t.enabled=true;t.syncOre(3);t.pickups.insert(18);
             LightAccount money{49,17};bool writable=true;
@@ -1879,7 +1919,7 @@ int main(int argc, char** argv) {
     branches.generalHit(broad,{0,1,true},false);
     CHECK(broad.power>1.1f && branches.pickupRange(4)==5);
     CHECK(branches.contact(0,{},false).life==0 && branches.toggle(0,6));
-    CHECK(branches.contact(0,{},false).life==.5f && branches.incoming()==1);
+    CHECK(branches.contact(0,{},false).life==.2f && branches.incoming()==1);
     for(auto lesson:lessons)CHECK(std::string(lesson.tip).find('\n')==std::string::npos);
     {
         // Isolate each modifier from its prerequisites to verify the exact
@@ -1906,26 +1946,48 @@ int main(int argc, char** argv) {
         CHECK(technique(0,11,{.6f},{2},{.life=.5f,.energy=.25f}));
         CHECK(technique(1,9,{.35f},{2},{.power=1.35f}));
         CHECK(technique(1,10,{.range=3,.charged=true},{},{.force=2,.stun=.35f}));
-        CHECK(technique(1,11,{3,5},{1,3},{.energy=.7f}));
+        CHECK(technique(1,11,{3,5},{1},{.energy=.7f}));
+        CHECK(technique(1,11,{3.01f},{1},{}) && technique(1,11,{1},{2},{}));
         CHECK(technique(2,9,{.range=2},{},{.force=3}));
         CHECK(technique(2,10,{.7f},{1},{.power=1.15f,.force=.5f}));
         CHECK(technique(2,11,{.7f},{2},{.stun=.25f}));
-        CHECK(technique(3,9,{1.5f},{1,0,true},{.power=1.4f}));
+        CHECK(technique(3,9,{1.5f},{1,true},{.power=1.4f}));
         CHECK(technique(3,10,charged,{},{.force=0,.stun=.5f}));
-        CHECK(technique(3,11,{2},{1,0,false,true},{.energy=.5f}));
-        CHECK(technique(4,9,{2,7},{1,6},{.power=1.2f}));
-        CHECK(technique(4,10,{1},{1,0,false,true},{.power=1.35f}));
+        CHECK(technique(3,11,{2},{1,false,true},{.energy=.5f}));
+        CHECK(technique(4,9,{2,7},{1},{.power=1.2f}));
+        CHECK(technique(4,9,{2.01f},{1},{}) && technique(4,9,{1},{2},{}));
+        CHECK(technique(4,10,{1},{1,false,true},{.power=1.35f}));
         CHECK(technique(4,11,{.5f},{2},{.stun=.15f,.energy=.2f}));
         CHECK(technique(15,9,{1.3f},{1},{.force=0,.stun=.25f}));
-        CHECK(technique(15,10,{1.5f,3},{1,5},{.energy=.35f}));
+        CHECK(technique(15,10,{1.5f,3},{1},{.energy=.35f}));
+        CHECK(technique(15,10,{1.51f},{1},{}) && technique(15,10,{1},{},{}));
         CHECK(technique(15,11,{.8f},{2},{.power=1.25f,.life=.25f}));
         CHECK(technique(16,9,{.4f},{2},{.power=1.3f,.stun=.2f}));
         CHECK(technique(16,10,{2,3},{},{.force=3,.life=1}));
-        CHECK(technique(16,11,{.5f,2},{1,1},{.power=1.25f,.energy=.2f}));
+        CHECK(technique(16,11,{1.51f},{1},{}) && technique(16,11,{1},{2},{}));
+        CHECK(technique(16,10,{1.99f},{},{}));
+        CHECK(technique(2,9,{1.99f},{1},{}) && technique(2,9,{2},{1},{.force=3}));
+        for(float distance:{0.f,2.01f,6.f,18.f}){
+            Contact hit{1.5f,distance};
+            CHECK(technique(0,6,hit,{},{.life=.2f}));
+            hit.air=true;hit.elemental=true;
+            CHECK(technique(0,6,hit,{2},{.life=.2f}));
+            CHECK(technique(1,10,hit,{},{}));
+            CHECK(technique(1,11,hit,{1},{.energy=.7f}));
+            CHECK(technique(2,9,hit,{2},{.force=3}));
+            CHECK(technique(4,9,hit,{1},{.power=1.2f}));
+            CHECK(technique(15,10,hit,{2},{.energy=.35f}));
+            CHECK(technique(16,11,hit,{1},{.power=1.25f,.energy=.2f}));
+            hit.charged=true;
+            CHECK(technique(1,10,hit,{},{.force=2,.stun=.35f}));
+            hit.gap=2;hit.elemental=false;hit.baseOnly=true;
+            CHECK(technique(16,8,hit,{},{.stun=.2f}));
+            CHECK(technique(16,10,hit,{},{.force=3,.life=1}));
+        }
         CHECK(checkHit(0,4,{.gap=.55f},{.power=1.15f,.energy=.1f},false,true));
         CHECK(checkHit(0,4,{.gap=.551f},{},false,true));
         CHECK(checkHit(0,5,air,{.stun=.2f}));
-        CHECK(checkHit(0,6,{.range=2},{.life=.5f}));
+        CHECK(checkHit(0,6,{.range=2},{.life=.2f}));
         CHECK(checkHit(0,7,{.gap=.55f},{.energy=.12f}));
         CHECK(checkHit(0,12,{},{.power=.85f,.stun=.2f}));
         for(float gap:{.219f,.22f,.38f,.381f})

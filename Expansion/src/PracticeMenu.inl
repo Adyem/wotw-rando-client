@@ -430,7 +430,7 @@
                 switch(result){
                     case Edit::Denied:feedback=talents.hint(talentTree,talentNode);break;
                     case Edit::Insufficient:feedback="Need 50 Spirit Light to refund.";break;
-                    case Edit::Failed:feedback="Unable to save. No payment taken.";break;
+                    case Edit::Failed:feedback=talents.has(talentTree,talentNode)?"Refund failed. No Spirit Light spent.":"Unable to save allocation.";break;
                     case Edit::Learned:feedback="Allocation saved.";break;
                     case Edit::Refunded:feedback="Point returned. Paid 50 Spirit Light.";break;
                 }

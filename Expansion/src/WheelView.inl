@@ -97,7 +97,7 @@
             }
             filament(50,560,930,dim);
             std::string hint;
-            if(fighting)hint=combatMessage;
+            if(fighting)hint="Leave combat to change equipped skills.";
             else if(!feedback.empty())hint=feedback;
             else if(!available)hint=id==Wheel::launch?"Reserved for a future ability.":"Unlock this ability first.";
             else if(picking)hint=id==Wheel::launch?"Select Launch to move its reserved slot.":"Choose an ability, then place it on the wheel.";

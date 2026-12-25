@@ -1,5 +1,5 @@
-param([switch]$IconCheck,[switch]$ShieldCheck,[switch]$ScreenshotsOnly,[switch]$TorchBaseline,[int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck,[switch]$BowTalents,[switch]$SpikeTalents,[switch]$SealCheck,[switch]$MeleeTalents,[switch]$RegenCheck,[string]$ShopReloadRun,[switch]$GoalCheck,[switch]$UtilityCheck,[switch]$FragmentCheck,[switch]$DebugVariantsCheck,[switch]$EncounterCheck,[switch]$WindCheck,[switch]$WheelCheck,[switch]$PickerCheck,[string]$PickerSource)
-if($PickerCheck){$WheelCheck=$true}
+param([switch]$IconCheck,[switch]$ShieldCheck,[switch]$ScreenshotsOnly,[switch]$TorchBaseline,[int]$Slot=1,[string]$Videos="$env:USERPROFILE\Videos\Ori and the Will of the Wisps",[switch]$DryRun,[switch]$Retry,[switch]$TalentCheck,[switch]$ShopCheck,[switch]$SetupCheck,[switch]$WorldCheck,[switch]$GenerateCheck,[string]$GeneratedRun,[switch]$HandoffCheck,[string]$ResumeRun,[switch]$PickupCheck,[switch]$StandardCheck,[switch]$ArsenalCheck,[switch]$SentryCheck,[switch]$BurstCheck,[switch]$BowCheck,[switch]$BowTargets,[switch]$RadiantCheck,[switch]$LiveCheck,[switch]$Unified,[string]$ProfilesRun,[switch]$SwitchCheck,[switch]$SecondSeed,[string]$SecondRun,[switch]$ShrineCheck,[switch]$VendorCheck,[switch]$SkullCheck,[switch]$BowTalents,[switch]$SpikeTalents,[switch]$SealCheck,[switch]$MeleeTalents,[switch]$RegenCheck,[string]$ShopReloadRun,[switch]$GoalCheck,[switch]$UtilityCheck,[switch]$FragmentCheck,[switch]$DebugVariantsCheck,[switch]$EncounterCheck,[switch]$WindCheck,[switch]$WheelCheck,[switch]$PickerCheck,[string]$PickerSource,[switch]$RefundCheck)
+if($PickerCheck -or $RefundCheck){$WheelCheck=$true}
 if($ShieldCheck){$Unified=$true;$ArsenalCheck=$true}
 if($TorchBaseline){$WheelCheck=$true}
 if($IconCheck){$WheelCheck=$true}
@@ -97,7 +97,7 @@ $id='review-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff')
 $run=Join-Path $root $id
 $source=Join-Path $root "Practice\SandboxSaves\saveFile$Slot.uberstate"
 if($PickerSource){
-    if(!$PickerCheck -or $PickerSource -notmatch '^review-[0-9]{8}-[0-9]{6}-[0-9]{3}$'){throw 'Choose a previous disposable review for PickerCheck.'}
+    if((!$PickerCheck -and !$RefundCheck) -or $PickerSource -notmatch '^review-[0-9]{8}-[0-9]{6}-[0-9]{3}$'){throw 'Choose a previous disposable review for PickerCheck.'}
     $source=Join-Path $root "$PickerSource\SandboxSaves\saveFile0.uberstate"
     if((Get-FileHash -LiteralPath $source).Hash -ne (Get-Content -LiteralPath "$root\$PickerSource\source.sha256")){throw 'The previous review save has changed.'}
 }
@@ -243,6 +243,7 @@ if($BurstCheck){Set-Content "$run\burst.flag" 'Light Burst'}
 if($SentryCheck){Set-Content "$run\sentry.flag" 'live'}
 if($ShieldCheck){Set-Content "$run\shield.flag" 'shield'}
 if($IconCheck){Set-Content "$run\icons.flag" 'icons'}
+if($RefundCheck){Set-Content "$run\refund.flag" 'refund'}
 if($PickerCheck){Set-Content "$run\picker.flag" 'picker'}
 if($WheelCheck){Set-Content "$run\wheel.flag" 'wheel'}
 if($TorchBaseline){Set-Content "$run\original-torch.flag" "baseline"}
@@ -512,7 +513,7 @@ try {
     if($Unified -and ($ArsenalCheck -or $TalentCheck -or $PickupCheck -or ($SetupCheck -and !$GenerateCheck))){
         $session=Join-Path $run 'WorldSession'
         $null=New-Item -ItemType Directory -Path $session
-        foreach($flag in 'review','picker','setup','arsenal','debug-variants','wind','shield','icons','wheel','original-torch','encounters','bow-targets','bow-talents','spike-talents','melee-talents','seals','bow','burst','sentry','radiant','regen','talent','shop-reload','shop','pickups','shrines'){
+        foreach($flag in 'review','refund','picker','setup','arsenal','debug-variants','wind','shield','icons','wheel','original-torch','encounters','bow-targets','bow-talents','spike-talents','melee-talents','seals','bow','burst','sentry','radiant','regen','talent','shop-reload','shop','pickups','shrines'){
             if(Test-Path -LiteralPath "$run\$flag.flag"){
                 Copy-Item -LiteralPath "$run\$flag.flag" -Destination $session
             }
@@ -533,6 +534,14 @@ if(!$SetupCheck -and !$WorldCheck -and !$StandardCheck -and !$GenerateCheck){
 }
 if($ArsenalCheck){
     Get-Content "$session\timeline.csv" | Select-String ',result,|observed |seal before|target removed'
+    if($RefundCheck){
+        if((Get-Content "$session\done.txt") -ne 'refund passed'){throw "Check refund timeline in $session"}
+        foreach($pic in 'BeforeRefund','AfterRefund','CombatPoint'){
+            if(!(Test-Path "$session\$pic.png")){throw "Missing refund capture $pic"}
+        }
+        Write-Output "Verified refund, reallocation and combat lock in $session"
+        return
+    }
     if($PickerCheck){
         if((Get-Content "$session\done.txt") -ne 'picker passed'){throw "Check picker timeline in $session"}
         foreach($pic in 'Reserved','List','Aim','Launch','Picker','Equipped'){

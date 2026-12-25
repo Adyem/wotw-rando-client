@@ -11,7 +11,7 @@
         U::GUIStyle::set_fontSize(style,14);
         constexpr Color jade{.53f,1,.65f,1},gold{1,.8f,.39f,1};
         const bool fighting=combat.locked();
-        constexpr Color warning{1,.53f,.49f,1},known{.81f,.82f,.83f,1},unknown{.47f,.49f,.52f,1};
+        constexpr Color warning{1,.29f,.27f,1},known{.81f,.82f,.83f,1},unknown{.47f,.49f,.52f,1};
         auto emberGlow=[&](float x,float y,float w){
             glow(x,y,w,49,{1,.055f,.025f,1},.19f);
         };
@@ -31,8 +31,8 @@
             bool seeker=talentTree==7;
             const int first=genesis::firstNode(talentTree);
             int group=genesis::group(talentTree);
-            label(554,27,seeker?std::format("{} Seeker points free    /    {} ore finds",talents.seekerFree(),talents.discoveries.size()):
-                std::format("{} shared points free    /    {} of 5 in this branch",talents.unspent(),talents.spent(talentTree)),gold);
+            label(554,27,seeker?std::format("{} Seeker point{} free    /    {} ore finds",talents.seekerFree(),talents.seekerFree()==1?"":"s",talents.discoveries.size()):
+                std::format("{} shared point{} free    /    {} of 5 in this branch",talents.unspent(),talents.unspent()==1?"":"s",talents.spent(talentTree)),gold);
             for(int i=0;i<4;i++){
                 float x=57+232*i;
                 if(treeSelector.top && i==group)selection(x-10,57,211,29);
@@ -93,8 +93,9 @@
                 label(202,386,"Map     LS / F7   Browse learned exploration reports",white);
                 label(202,350,std::format("{} / 12 discoveries toward 4 points",std::min(size_t(12),talents.discoveries.size())),gold);
             }
-            label(59,454,fighting?combatMessage:std::format("{} Spirit Light     /     {} of 27 combat points",light_balance(),talents.budget()),fighting?warning:gold);
-            if(!branchFocus && talentTree<8 && talentNode==talents.lessonNode(talentTree)){
+            label(59,454,std::format("{} Spirit Light     /     {} of 27 combat points",light_balance(),talents.budget()),gold);
+            if(fighting)label(555,454,"Leave combat to spend or refund talent points.",warning);
+            if(!fighting && !branchFocus && talentTree<8 && talentNode==talents.lessonNode(talentTree)){
                 if(talents.trained(talentTree))
                     label(555,454,genesis::lessons[talentTree].tip,jade);
                 else label(555,454,std::format("Twillen offers an upgrade for {} Spirit Light.",Forge::lesson(talentTree)),dim);
@@ -136,9 +137,9 @@
                     needsElement?"On hotbar    /    Needs an element":
                     owned?"On hotbar    /    Active":"On hotbar    /    Unspent";
                 label(555,510,status,gold);
-                if(talentTree>=8 && talentTree<=11)
+                if(!fighting && talentTree>=8 && talentTree<=11)
                     label(555,454,std::format("First weapon hit within {:.0f}s of {}",talents.motionWindow(talentTree),talentTree==11?"a Grapple fling":genesis::treeNames[talentTree]),jade);
-                label(555,544,fighting?(owned?"Learned   /   Read only":"Unspent   /   Read only"):talents.hint(talentTree,talentNode),fighting?known:cyan);
+                label(555,544,fighting?(owned?"Learned   /   Read only":"Unspent   /   Read only"):talents.hint(talentTree,talentNode),fighting?warning:cyan);
                 if(!fighting && !feedback.empty() && feedback!=talents.hint(talentTree,talentNode))label(555,573,feedback,dim);
             }
             label(59,612,treeSelector.top?"Left / Right   Change tree     Down   Enter":branchFocus?"Left / Right   Change branch     Down   Enter":fighting?"D-pad   Inspect talents":"D-pad   Move     A   Choose or refund",white);

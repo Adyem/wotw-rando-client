@@ -4,7 +4,8 @@
 
 | Date | Version | Highlights |
 | --- | --- | --- |
-| December 23, 2026 | [0.1.9](patch-notes/0.1.9.md) | Ability wheel placement fix, Regenerate unlocks, Frost Edge, FPS slider and performance improvements |
+| December 25, 2026 | [0.1.10](patch-notes/0.1.10.md) | Talent refunds, clearer combat warnings, nine weapon talent changes and stun recovery |
+| December 23, 2026 | [0.1.9](patch-notes/0.1.9.md) | Ability wheel placement fix, Regenerate unlocks, Frost Edge and performance improvements |
 | December 21, 2026 | [0.1.8](patch-notes/0.1.8.md) | Original Regenerate restored, Fire energy correction and enemy health scaling fixes |
 | December 21, 2026 | [0.1.7](patch-notes/0.1.7.md) | Skull-aware randomizer logic, combat shrine energy checks and boss health scaling |
 | December 20, 2026 | [0.1.6](patch-notes/0.1.6.md) | Starting Spirit Wells, simpler world setup, bumper navigation, weapon talents and grounded Regenerate |

@@ -5,6 +5,15 @@ from pathlib import Path
 import sys
 
 
+def limited_stun(row, bonus):
+    if "stun_limit" not in row:
+        return bonus  # Older recordings
+    native, requested, limit = (float(row[k]) for k in ("stun_native", "stun_requested", "stun_limit"))
+    if not 0 <= limit <= 2 or not math.isclose(requested, native + bonus, abs_tol=1e-5):
+        raise ValueError("Unexpected stun request or recovery limit")
+    return max(native, min(requested, limit))
+
+
 def check_spikes(rows, timeline=None):
     seen = set()
     direct = []
@@ -19,11 +28,11 @@ def check_spikes(rows, timeline=None):
         if abs(distance - (8 if slot in (2, 4) else 3.5)) > .5 or not math.isfinite(distance):
             raise ValueError(f"Unexpected Spike distance {distance}")
         # Safe Distance and Focus are additive with Impale. Pinning Point
-        # triggers beyond 4m. Brace only triggers inside 3m.
+        # triggers beyond 4m. Brace applies to all charged hits.
         power = .90 + .25 * charged
-        stun = .40 + (.25 if distance > 4 else 0) + (.35 if charged and distance <= 3 else 0)
+        stun = .40 + (.25 if distance > 4 else 0) + (.35 if charged else 0)
         effects = .95 if slot == 3 else 1
-        expected = dict(effects=effects, talents=power, stun_sent=stun, force_sent=0,
+        expected = dict(effects=effects, talents=power, stun_sent=limited_stun(row, stun), force_sent=0,
                         sent=float(row["base"]) * power * effects, received=float(row["native"]))
         for key, value in expected.items():
             if not math.isclose(float(row[key]), value, abs_tol=1e-5, rel_tol=1e-5):
@@ -98,15 +107,15 @@ def check_melee(rows, timeline):
             raise ValueError(f"Incorrect weapon at melee take {i}")
         distance = math.hypot(float(row["ori_x"]) - float(row["enemy_x"]),
                               float(row["ori_y"]) - float(row["enemy_y"]))
-        if not 0 < distance <= (3 if weapon else 2):
+        if not 0 <= distance <= 3:
             raise ValueError(f"Melee take {i} out of range at {distance}")
         # Focus, Duelist, Wild Spark, Open Guard or Aftershock and Full Commitment.
         power = 1.17 + (.08 if variant else 0) + (.05 if weapon else -.15)
         seal = {6:2.5, 11:4}.get(i, 1)
         effects = .95 if (weapon, variant) in ((0, 4), (3, 3)) else 1
         expected = dict(talents=power, effects=effects, seal=seal, charged=0, force_sent=0,
-                        life_gained=0 if weapon else .5, sent=float(row["base"]) * power * effects,
-                        stun_sent=.20, received=float(row["native"]) * seal)
+                        life_gained=0 if weapon else .2, sent=float(row["base"]) * power * effects,
+                        stun_sent=limited_stun(row, .20), received=float(row["native"]) * seal)
         for key, value in expected.items():
             if not math.isclose(float(row[key]), value, abs_tol=1e-5, rel_tol=1e-5):
                 raise ValueError(f"Melee take {i} expected {key} {value}, got {row[key]}")
@@ -199,7 +208,7 @@ def check(rows, sentry=False, bow_talents=False):
             require(math.isclose(data["talents"], pair[int(data["charged"])], rel_tol=1e-5),
                     f"bow talent damage mismatch at {distance:.3f}m")
             stun = .2 * data["charged"]
-            require(math.isclose(data["stun_sent"], stun, abs_tol=1e-5), "bow talent stun mismatch")
+            require(math.isclose(data["stun_sent"], limited_stun(data, stun), abs_tol=1e-5), "bow talent stun mismatch")
         observed.add((data["variant"], data["charged"]))
     if sentry:
         missing = set(enumerate((0, 3, 2, 1, 4), 25)) - observed
@@ -269,10 +278,11 @@ def self_test():
         raise AssertionError("Accepted incorrect seal payout")
     spikes = [dict(practice=1, take=15+i, weapon=1, variant=i, charged=c, ori_x=0, ori_y=1,
                    enemy_x=8 if i in (2,4) else 3.5, enemy_y=1, effects=.95 if i == 3 else 1, base=20,
-                   talents=1.15 if c else .9, stun_sent=(.40,.40,.65,.40,.65)[i],
+                   talents=1.15 if c else .9, stun_sent=(.40,.40,.65,.40,.65)[i]+.35*c,
                    sent=(18+5*c)*(.95 if i == 3 else 1), received=28+5*c, native=28+5*c, force_sent=0)
               for i in range(5) for c in range(2)]
     check_spikes(spikes)
+    check_spikes([dict(r, stun_native=0, stun_requested=r["stun_sent"], stun_limit=0, stun_sent=0) for r in spikes])
     for bad in (dict(variant=3), dict(charged=1), dict(enemy_x=9), dict(stun_sent=.71), dict(talents=1)):
         try:
             check_spikes([dict(spikes[0], **bad), *spikes[1:]])

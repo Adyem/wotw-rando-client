@@ -27,7 +27,8 @@ struct SkullEncounter {
         adjusted[key]=hp.maximum;
         return true;
     }
-    void destroy(const void* key){participants.erase(key);classified.erase(key);adjusted.erase(key);}
+    std::unordered_set<const void*> nativeBosses;
+    void destroy(const void* key){nativeBosses.erase(key);participants.erase(key);classified.erase(key);adjusted.erase(key);}
     std::unordered_set<const void*> classified;
     bool observe(const void* vitals,float now){
         return classified.contains(vitals)?boss(vitals):spawn(vitals,false,now);
@@ -39,6 +40,8 @@ struct SkullEncounter {
     bool spawn(const void* vitals,bool nativeBoss,float now){
         bool boss=nativeBoss || active(now);
         if(vitals){
+            if(nativeBoss)nativeBosses.insert(vitals);
+            else nativeBosses.erase(vitals);
             classified.insert(vitals);
             if(boss)participants.insert(vitals);
             else participants.erase(vitals);

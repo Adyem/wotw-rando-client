@@ -2,7 +2,7 @@
 
 Genesis is a fan-made gameplay expansion for the Windows Steam edition of *Ori and the Will of the Wisps*. This fork builds on the Ori Randomizer client and modloader. Start a standard adventure or generate a randomized world, then choose which expansion systems to enable for that save.
 
-**Genesis 0.1.9** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
+**Genesis 0.1.10** · [Roadmap](ROADMAP.md) · [Patch notes](#patch-notes) · [Build and testing guide](Expansion/README.md) · [Compatibility notes](Expansion/docs/Compatibility.md) · [Expansion source](Expansion/src)
 
 > **Development build.** You need your own Steam installation of Ori. Keep backups of your saves. Use the local build and launch scripts below.
 
@@ -151,10 +151,6 @@ Combine **Titan**, **Wrath**, **Colossus**, **Fury**, **Famine**, **Hollow**, **
 
 **Titan** and **Wrath** adjust regular enemy health and damage. **Colossus** and **Fury** adjust health and damage for bosses and enemies spawned during a detected boss fight. Each enemy uses one pair only. All four default to +50% when enabled. Use A, Enter, Space or a click to toggle a skull. Hold left or right on the D-pad or keyboard, hold an on-screen arrow, or scroll over the active row to adjust the bonus in 10-point steps from +10% to +400%. At +400% the result is five times the base value. Health changes apply to new spawns. Wrath or Fury stacks with Blood Pact, so +50% Wrath and Blood Pact together triple enemy damage.
 
-## Graphics
-
-Use the FPS limit slider in Graphics to choose 30 to 250 FPS in steps of 5. Move past 250 for Unlimited. Hold a direction to move faster or drag the slider with the mouse. The setting applies across worlds. Unlimited removes the game cap, but V-Sync can still limit the frame rate to your display's refresh rate.
-
 Existing Tempest Fang unlocks and equipment selections carry over to Frost Edge in the same slot.
 
 ## Controls
@@ -172,6 +168,8 @@ Existing Tempest Fang unlocks and equipment selections carry over to Frost Edge 
 | Affinities | D-pad, then A | Select a weapon and equip an unlocked variant. |
 | Twillen | LB / RB, Up / Down, A | Change tabs, select an offer, preview its price and confirm with A again. B cancels. |
 | Paused | Right stick click / F6 | Open the debugger. |
+
+**Stun recovery** is separate from the menu lock. Each enemy has a two-second window for Genesis stuns, followed by ten seconds of immunity to extra stun. Switching weapons does not reset it. Bosses keep their original stagger rules.
 
 **Combat lock** defaults to On in New World settings and on older saves. A soft red glow marks combat. You can still browse talents and affinities and bind abilities to X, Y and B on the wheel. Light grey variants are yours, dark grey variants still need unlocking. Changes to the wheel layout, variants, Regenerate modes and talent choices resume after five seconds of gameplay clear of damage, nearby aggressive enemies, combat shrines and bosses. Choose Off at world creation to skip the lock and glow.
 
@@ -202,7 +200,7 @@ The second command watches for edits and repeats the checks. Stop it with Ctrl+C
 
 ## Patch notes
 
-[Latest patch · 0.1.9](patch-notes/0.1.9.md) · [All patch notes](PATCH_NOTES.md)
+[Latest patch · 0.1.10](patch-notes/0.1.10.md) · [All patch notes](PATCH_NOTES.md)
 
 ## Upstream project
 

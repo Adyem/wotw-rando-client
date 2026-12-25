@@ -126,6 +126,7 @@
     }
     IL2CPP_INTERCEPT(void, Moon::Vitals, OnDestroy,app::Vitals* self){
         healthTraces.erase(self);
+        stunLimit.starts.erase(self);
         skullEncounter.destroy(self);
         next::Moon::Vitals::OnDestroy(self);
     }

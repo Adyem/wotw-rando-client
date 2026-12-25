@@ -42,9 +42,36 @@
             if(talentFile.empty()){fail("missing progress");return;}
             forge=Forge{};talents.enabled=true;combat={};
             grant_practice_skills(game);
+            if(std::filesystem::exists(modloader::base_path()/"refund.flag")){
+                auto* inv=currency_inventory();
+                if(!inv){fail("missing inventory");return;}
+                talents=genesis::Talents{};talents.enabled=true;talents.pickups={28,43};talents.selected[0]=80;
+                Moon::uberSerializationWisp::PlayerUberStateInventory::set_Experience(inv,806);
+                if(!save_talents()){fail("setup save");return;}
+                MenuScreenManager::ShowMenuScreen(menu,ScreenId::Shards,true,false,true);
+                step=110;due=now+1;return;
+            }
             if(!add_debug_light(genesis::LightGrant{})){fail("wallet");return;}
             balance=light_balance();
             MenuScreenManager::ShowMenuScreen(menu,ScreenId::ShardsShop,true,false,true);due=now+1;return;
+        case 110:
+            menu_update();talentTree=0;talentNode=6;
+            if(!talentPage || light_balance()!=806 || talents.unspent()!=0){fail("refund setup");return;}
+            return;
+        case 111:shot("BeforeRefund");return;
+        case 112:
+            pending=Accept;menu_update();
+            if(light_balance()!=756 || talents.has(0,6) || talents.unspent()!=1){fail("refund debit");return;}
+            return;
+        case 113:shot("AfterRefund");return;
+        case 114:
+            pending=Accept;menu_update();
+            if(light_balance()!=756 || !talents.has(0,6) || talents.unspent()!=0){fail("relearn");return;}
+            talents.shrines.insert("seed-0");combat.engage();pending=Accept;menu_update();
+            if(light_balance()!=756 || !talents.has(0,6) || talents.unspent()!=1 || feedback!=combatMessage){fail("combat lock");return;}
+            return;
+        case 115:shot("CombatPoint");return;
+        case 116:finish("refund passed");return;
         case 1:
             if(!at_twillen()){fail("no workshop");return;}
             enter_shop(true);shopTab=int(Weapon::Torch)+1;shopRow=0;

@@ -90,6 +90,7 @@
 #include <Modloader/app/types/UI.h>
 #include <Modloader/app/structs/SeinUI.h>
 #include "CombatLock.h"
+#include "StunLimit.h"
 #include <Modloader/app/types/CollectablePlaceholder.h>
 #include <Modloader/app/methods/CollectablePlaceholder.h>
 #include <Modloader/app/types/ShardSlotUpgradePickup.h>
@@ -544,7 +545,12 @@ namespace {
         return p;
     }
     #include "TalentRuntime.inl"
+    genesis::StunLimit stunLimit;
     #include "SkullRuntime.inl"
+    auto stun_offer(app::EnemyEntity* enemy,float now){
+        auto* key=app::classes::Moon::Entity::get_Vitals(reinterpret_cast<app::Entity*>(enemy));
+        return stunLimit.offer(key,now,skullEncounter.nativeBosses.contains(key));
+    }
     // Only change RGB on live Regenerate instances. Preserve the timeline's
     // animated transparency and restore pooled objects when their effect ends.
     bool track_regen_tint(){
@@ -1051,13 +1057,19 @@ namespace {
         if(review::sentryCheck && review::running && hit)
             review::note(std::format("resolve,{},enemy={},amount={:.2f}",int(hit->fields.m_damageType),enemy!=nullptr,hit->fields.m_amount));
         if(enemy && hit && fieldDamage.contains(hit->fields.ID)){
-            const auto breaker=fieldDamage.at(hit->fields.ID).source;
+            const auto field=fieldDamage.at(hit->fields.ID);
+            const auto breaker=field.source;
+            const auto nativeStun=hit->fields.m_stunDuration;
+            const auto offer=field.stun>0?stun_offer(enemy,U::Time::get_time()):genesis::StunLimit::Offer{};
+            hit->fields.m_stunDuration=offer.duration(nativeStun,nativeStun+field.stun);
             const float seal=float(effects.sealFactor(enemy,breaker));
             const bool burst=seal>1 && breaker==Weapon::Hammer;
             const auto center=burst?enemy_center(self):app::Vector3{};
             const auto force=hit->fields.m_force;
             if(enemy==trainingEnemy.get())hit->fields.m_force={0,0};
             auto result=resolve_seal_hit(hit,seal,[&]{return next::Moon::DamageReceiver::ResolveDamage(self,hit);});
+            if(result.AmountReceived>0 && hit->fields.m_stunDuration>nativeStun)stunLimit.landed(offer);
+            hit->fields.m_stunDuration=nativeStun;
             hit->fields.m_force=force;
             if(review::windCheck && review::running && result.AmountReceived>0 && enemy==trainingEnemy.get() && breaker==review::testWeapon)++review::gustHits;
             if(review::running)review::note(std::format("field-damage,{:.2f}",result.AmountReceived));
@@ -1154,7 +1166,7 @@ namespace {
             genesis::Contact contact{gap<0?100:gap,std::hypot(target.x-pos.x,target.y-pos.y),
                 !SeinCharacter::get_IsOnGround(player),charged,
                 effects.marked(enemy),element!=Affinity::Original,!forge.enabled};
-            currentStrike={reinterpret_cast<std::uintptr_t>(enemy),contact.range,contact.air,contact.charged};
+            currentStrike={reinterpret_cast<std::uintptr_t>(enemy),contact.air,contact.charged};
             bonus=talents.weaponHit(tree,contact,full,boundWeapon,lastStrike[contactIndex],currentStrike.target);
             if(movement.pending){
                 auto extra=talents.motionHit(movement.tree,now-movement.start,contact);
@@ -1184,6 +1196,9 @@ namespace {
         if(practiceHit)hit->fields.m_force={0,0};
         if(review::running && review::index>=31 && kind==Type::Sword)
             hit->fields.m_amount=std::min(hit->fields.m_amount,1.f); // Keep the visual test target alive.
+        const float requestedStun=hit->fields.m_stunDuration;
+        const auto offer=requestedStun>stun?stun_offer(enemy,now):genesis::StunLimit::Offer{};
+        hit->fields.m_stunDuration=offer.duration(stun,requestedStun);
         const auto sent=hit->fields.m_amount,sentStun=hit->fields.m_stunDuration;
         const auto sentForce=hit->fields.m_force;
         float lifeGained=0,energyGained=0;
@@ -1194,6 +1209,7 @@ namespace {
         const float native=measure?app::classes::Damage::get_FinalAmount(hit):0;
         auto result=resolve_seal_hit(hit,seal,[&]{return next::Moon::DamageReceiver::ResolveDamage(self,hit);});
         combat.damage(result.AmountReceived);
+        if(result.AmountReceived>0 && sentStun>stun)stunLimit.landed(offer);
         if(observedVitals){
             review::pendingHealth=oldHp;
             review::note(std::format("lightning,base {},sent {},native {},received {}",amount,sent,native,result.AmountReceived));
@@ -1244,7 +1260,8 @@ namespace {
                     bonus.power,launchFactor,modified,sent,result.AmountReceived)
                 <<std::format("{},{},{},{},{}",std::hypot(requestedForce.x,requestedForce.y),
                     std::hypot(sentForce.x,sentForce.y),sentStun,lifeGained,energyGained)
-                <<std::format(",{},{},{},{},{},{}",measuredOri.x,measuredOri.y,measuredEnemy.x,measuredEnemy.y,native,seal)<<std::endl;
+                <<std::format(",{},{},{},{},{},{}",measuredOri.x,measuredOri.y,measuredEnemy.x,measuredEnemy.y,native,seal)
+                <<std::format(",{},{},{}",stun,requestedStun,offer.limit)<<std::endl;
         }
         if (result.AmountReceived > 0 && kind==Type::Sword) {
             if (sample.record && sample.move) {
@@ -2596,7 +2613,7 @@ void draw_genesis(bool title) {
         end_trial();
 #endif
         combat={};
-        skullEncounter={};
+        skullEncounter={};stunLimit.starts.clear();
         healthTraces.clear();
         // Debugger overrides belong to this visit. A respawn in the same
         // world keeps the selected affinity via reset_regen_player().

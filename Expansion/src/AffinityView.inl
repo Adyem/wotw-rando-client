@@ -70,8 +70,8 @@
                 if(mode==Regen::Lightning)label(443,519,talents.has(5,10) && talent_bound(5)?
                     "Normal cost. Gain 0.08 energy on attack or 0.3 on hit (Conductor).":
                     "Normal cost. Gain 0.08 energy on attack or 0.2 on hit.",dim);
-                label(59,562,fighting?combatMessage:!feedback.empty()?feedback:!available?recovery_hint():
-                    hollow()?"The Hollow skull blocks casting.":"Switching modes ends your current aura.",gold);
+                label(59,562,fighting?"Leave combat to switch elemental variants.":!feedback.empty()?feedback:!available?recovery_hint():
+                    hollow()?"The Hollow skull blocks casting.":"Switching modes ends your current aura.",fighting?warning:gold);
             }else{
                 auto& item=genesis::weapons[selected][shopRow];
                 bool base=owns_weapon(selected),owned=forge.unlocked(selected,shopRow);
@@ -80,11 +80,11 @@
                 U::GUIStyle::set_fontSize(style,14);
                 label(59,527,!base?"Base ability required":!owned?"Locked":arsenal.slot[selected]==shopRow?"Equipped":fighting?"Owned":"Available",fighting?(base && owned?known:unknown):base && owned?jade:gold);
                 variant_details(selected,item,443,491);
-                if(fighting)label(59,562,combatMessage,warning);
+                if(fighting)label(59,562,"Leave combat to switch elemental variants.",warning);
                 else if(!feedback.empty())label(59,562,feedback,gold);
                 else if(!base)label(59,562,"Unlock this ability to equip its variants.",gold);
                 else if(!owned)label(59,562,forge.randomized?"Find this variant in the world.":"Visit Twillen to unlock this variant.",gold);
             }
             filament(57,604,916,dim);
-            label(59,620,fighting?"D-pad   Inspect     Resume play to leave combat":"D-pad   Move         A   Equip",white);
+            label(59,620,fighting?"D-pad   Inspect":"D-pad   Move         A   Equip",white);
             label(605,620,"LB / RB   Screens           B   Back",white);

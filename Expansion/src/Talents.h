@@ -19,7 +19,6 @@ inline constexpr bool weaponBranch(int tree){return (tree>=0 && tree<5)||tree==1
 inline constexpr int firstNode(int tree){return weaponBranch(tree)?4:0;}
 struct StrikeMemory{
     std::uintptr_t target=0;
-    float range=0;
     bool air=false,charged=false;
 };
 inline constexpr Talent techniques[][4]={
@@ -29,10 +28,10 @@ inline constexpr Talent techniques[][4]={
      {"Sweeping Arc","Cut a different foe within 0.6s to\nrestore 0.25 energy and 0.5 life."}},
     {{"Javelin","Hits beyond 6m gain 30% knockback."},
      {"Run Through","Hit a different enemy within 0.35s\nfor 35% more damage."},
-     {"Brace","A charged hit within 3m adds 0.35s stun\nand doubles knockback."},
-     {"Retreat","Hit the same foe from 2m farther away\nwithin 3s to recover 0.7 energy."}},
+     {"Brace","Charged hits add 0.35s of stun\nand double knockback."},
+     {"Double Pierce","Hit the same foe again with Spike\nwithin 3s to recover 0.7 energy."}},
     {{"Outer Ring","Shots beyond 5m add 0.1s of stun."},
-     {"Cover Fire","Shots within 2m of Ori push enemies\naway with triple knockback."},
+     {"Cover Fire","Triple knockback on a new target or\nafter 2s without a Sentry hit."},
      {"Target Lock","Shots hitting the same foe within 0.7s\ngain 15% damage and lose half their push."},
      {"Handoff","Switch targets within 0.7s to stun the\nnew target for an extra 0.25s."}},
     {{"Anvil","Grounded strikes gain 25% knockback."},
@@ -40,20 +39,20 @@ inline constexpr Talent techniques[][4]={
      {"Crater","A charged ground hit adds 0.5s stun\nand removes knockback."},
      {"Rebound","After a charged hit, land an uncharged\nhit within 2s to regain 0.5 energy."}},
     {{"Still Aim","After 1.5s between shots that hit,\ngain 20% damage."},
-     {"Rangefinder","Hit the same foe within 2s from within\n1m of your last range for 20% more damage."},
+     {"Steady Aim","Hit the same foe again with Spirit Arc\nwithin 2s for 20% more damage."},
      {"Snap Draw","Follow a charged hit with a quick shot\nwithin 1s for 35% more damage."},
      {"Scattershot","Hit a new foe within 0.5s to recover\n0.2 energy and add 0.15s stun."}},
     {{"Outer Rim","Hits beyond 5m deal 15% more damage."},
      {"Return Path","Hit the same foe within 1.3s for\n0.25s extra stun and zero knockback."},
-     {"Slingshot","Hit beyond 4m, then within 3m in 1.5s\nto gain 0.35 energy."},
+     {"Slingshot","Land two Spirit Star hits within 1.5s\nto recover 0.35 energy on the second hit."},
      {"Weave","Switch targets within 0.8s to gain\n25% damage and 0.25 life."}},
-    {{"Flare","Hits within 2m add 0.2s of stun."},
+    {{"Flare","Each direct Blaze hit adds 0.2s of stun."},
      {"Chain Reaction","Directly hit a different foe within 0.4s\nfor 30% more damage and 0.2s extra stun."},
-     {"Firebreak","After 2s without a Blaze hit, hits within\n3m triple knockback and restore 1 life."},
-     {"Bellows","Hit the same foe within 0.5s at a greater\nrange for 25% more damage and 0.2 energy."}}
+     {"Firebreak","After 2s without a Blaze hit, the next hit\ntriples knockback and restores 1 life."},
+     {"Bellows","Hit the same foe again with Blaze within\n1.5s for 25% more damage and 0.2 energy."}}
 };
 inline constexpr Talent identity[][4]={
-    {{"Follow Through","Hit again within 0.55s to deal 15% more damage."},{"Rising Cut","Hits while Ori is airborne add 0.2s of stun."},{"Inside Guard","Hits within 2m restore 0.5 life."},{"Crosscut","Hits within 0.55s of the last hit\nrestore 0.12 energy."}},
+    {{"Follow Through","Hit again within 0.55s to deal 15% more damage."},{"Rising Cut","Hits while Ori is airborne add 0.2s of stun."},{"Inside Guard","Each Spirit Edge hit restores 0.2 life."},{"Crosscut","Hits within 0.55s of the last hit\nrestore 0.12 energy."}},
     {{"Impale","Hold until Spike leaves Ori's hand\nto deal 25% more damage."},{"Pinning Point","Hits beyond 4m add 0.25s of stun."},{"Risky Throw","Hits within 4m restore 0.3 energy."},{"Sky Lance","Hits while Ori is airborne add 40% knockback."}},
     {{"Crossfire","Sentry shots deal 20% more damage to\nenemies within 5m of Ori."},{"Suppress","Hits within 0.65s of the last hit\nadd 0.08s of stun."},{"Watchtower","Hits beyond 5m restore 0.08 energy."},{"Relay","Hits while Ori is airborne restore 0.25 life."}},
     {{"Fracture","Each hammer hit adds 0.2s of stun."},{"Aftershock","Wait at least 1s between hammer hits\nto deal 20% more damage."},{"Earthbound","Ground hits restore 0.5 life."},{"Launchpad","Air hits gain 60% knockback."}},
@@ -86,7 +85,7 @@ inline constexpr Talent launch[]={
     {"Charged Wake","If your first hit within 2s of Launch is elemental,\nit deals 12% more damage."},{"Momentum","If your first hit within 2s of Launch is elemental,\nit adds 0.15s of stun."},
     {"Flow","If your first hit within 2s of Launch is elemental,\nit restores 0.15 energy."},{"Air Current","If your first hit within 2s of Launch is elemental,\nit adds 50% knockback."},
     {"Escape","Take 35% less damage for 2s after Launch.\nYour first hit in those 2s deals 20% less damage."},{"Re-entry","Your first hit after Launch deals 50% more damage\nwithin 0.7s or 15% less damage after 0.7s up to 2s."},
-    {"Gale","Your first hit within 2s of Launch deals 15%\nless damage and doubles knockback."}
+    {"Gale","Your first hit within 2s of Launch deals 15%\nless damage and double knockback."}
 };
 inline constexpr Talent seeker[]={
     {"Secret","Reveal hidden passages with the original\nSecret shard effect."},
@@ -488,12 +487,12 @@ struct Talents {
             case 1:
                 if(plain && c.range>6)r.force+=.3f;
                 if(on(9)&&swap&&c.gap<=.35f)r.power+=.35f;
-                if(on(10)&&c.charged&&c.range<=3){r.stun+=.35f;r.force*=2;}
-                if(on(11)&&same&&c.range>=prior.range+2&&c.gap<=3)r.energy+=.7f;
+                if(on(10)&&c.charged){r.stun+=.35f;r.force*=2;}
+                if(on(11)&&same&&c.gap<=3)r.energy+=.7f;
                 break;
             case 2:
                 if(plain && c.range>5)r.stun+=.1f;
-                if(on(9)&&c.range<=2)r.force*=3;
+                if(on(9)&&(!prior.target || swap || c.gap>=2))r.force*=3;
                 if(on(10)&&same&&c.gap<=.7f){r.power+=.15f;r.force*=.5f;}
                 if(on(11)&&swap&&c.gap<=.7f)r.stun+=.25f;
                 break;
@@ -505,28 +504,28 @@ struct Talents {
                 break;
             case 4:
                 if(plain && c.gap>=1.5f)r.power+=.2f;
-                if(on(9)&&same&&c.gap<=2&&std::abs(c.range-prior.range)<=1)r.power+=.2f;
+                if(on(9)&&same&&c.gap<=2)r.power+=.2f;
                 if(on(10)&&prior.charged&&!c.charged&&c.gap<=1)r.power+=.35f;
                 if(on(11)&&swap&&c.gap<=.5f){r.energy+=.2f;r.stun+=.15f;}
                 break;
             case 15:
                 if(plain && c.range>5)r.power+=.15f;
                 if(on(9)&&same&&c.gap<=1.3f){r.stun+=.25f;r.force=0;}
-                if(on(10)&&prior.range>4&&c.range<=3&&c.gap<=1.5f)r.energy+=.35f;
+                if(on(10)&&prior.target&&c.gap<=1.5f)r.energy+=.35f;
                 if(on(11)&&swap&&c.gap<=.8f){r.power+=.25f;r.life+=.25f;}
                 break;
             case 16:
-                if(plain && c.range<=2)r.stun+=.2f;
+                if(plain)r.stun+=.2f;
                 if(on(9)&&swap&&c.gap<=.4f){r.power+=.3f;r.stun+=.2f;}
-                if(on(10)&&c.gap>=2&&c.range<=3){r.force*=3;r.life+=1;}
-                if(on(11)&&same&&c.gap<=.5f&&c.range>prior.range){r.power+=.25f;r.energy+=.2f;}
+                if(on(10)&&c.gap>=2){r.force*=3;r.life+=1;}
+                if(on(11)&&same&&c.gap<=1.5f){r.power+=.25f;r.energy+=.2f;}
                 break;
         }
         switch(tree){
             case 0:
                 if(on(4)&&c.gap<=.55f)r.power+=.15f;
                 if(on(5)&&c.air)r.stun+=.2f;
-                if(on(6)&&c.range<=2)r.life+=.5f;
+                if(on(6))r.life+=.2f;
                 if(on(7)&&c.gap<=.55f)r.energy+=.12f;
                 if(on(12)){r.stun+=.2f;r.power-=.15f;}
                 if(on(13))r.power+=c.gap>=.22f&&c.gap<=.38f?.45f:-.1f;

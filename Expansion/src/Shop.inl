@@ -32,24 +32,32 @@
         if(price<0 || (refund?(!talentPage || price!=genesis::Talents::refundCost):(!at_twillen() || !merchant)))return false;
         auto* inv=currency_inventory();
         int balance=light_balance();
-        auto* ui=types::UI::get_class()->static_fields->SeinUI;
-        if(!inv || balance<price || !ui || !il2cpp::unity::is_valid(ui))return false;
-        auto* wallet=il2cpp::unity::get_component_in_children<app::SpellUIExperience>(
-            il2cpp::unity::get_game_object(ui),types::SpellUIExperience::get_class());
-        if(!wallet || !il2cpp::unity::is_valid(wallet) || !SpellUIExperience::CanSpend(wallet,price))return false;
+        if(!inv || balance<price)return false;
+        app::SpellUIExperience* wallet=nullptr;
+        if(!refund){
+            auto* ui=types::UI::get_class()->static_fields->SeinUI;
+            if(!ui || !il2cpp::unity::is_valid(ui))return false;
+            wallet=il2cpp::unity::get_component_in_children<app::SpellUIExperience>(
+                il2cpp::unity::get_game_object(ui),types::SpellUIExperience::get_class());
+            if(!wallet || !il2cpp::unity::is_valid(wallet) || !SpellUIExperience::CanSpend(wallet,price))return false;
+        }
         auto* spent=worldClient?randomized_stat(4):nullptr; // RandoStats.spiritLightSpent
         if(worldClient && !spent)return false;
-        const bool paid=genesis::checkout(price,
-            [&]{return genesis::LightAccount{light_balance(),spent?Moon::SerializedIntUberState::get_Value(spent):0};},
-            [&](int amount){return SpellUIExperience::Spend(wallet,amount);},
-            [&](genesis::LightAccount prior){
-                if(spent && Moon::SerializedIntUberState::get_Value(spent)!=prior.totalSpent)
-                    Moon::SerializedIntUberState::set_Value(spent,prior.totalSpent);
-                if(inv->fields.m_experience!=prior.balance){
-                    inv->fields.m_experience=prior.balance;
-                    Moon::uberSerializationWisp::PlayerUberStateInventory::RunSetDirtyCallback(inv);
-                }
-            },save_talents);
+        auto read=[&]{return genesis::LightAccount{light_balance(),spent?Moon::SerializedIntUberState::get_Value(spent):0};};
+        auto write=[&](genesis::LightAccount account){
+            if(inv->fields.m_experience!=account.balance)
+                Moon::uberSerializationWisp::PlayerUberStateInventory::set_Experience(inv,account.balance);
+            if(spent && Moon::SerializedIntUberState::get_Value(spent)!=account.totalSpent)
+                Moon::SerializedIntUberState::set_Value(spent,account.totalSpent);
+        };
+        // The paused talent menu can hide the shop HUD. Pay from the same inventory the menu displays.
+        const bool paid=genesis::checkout(price,read,[&](int amount){
+            if(!refund)return SpellUIExperience::Spend(wallet,amount);
+            auto account=read();
+            if(!account.payRefund(amount,spent!=nullptr))return false;
+            write(account);
+            return read()==account;
+        },write,save_talents);
         if(paid)paidShopSave=talentFile;
         return paid;
     }

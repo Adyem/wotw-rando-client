@@ -130,7 +130,7 @@ With Steam running and Ori closed, double-click **Launch.cmd** here or run `.\Ex
 
 Return to the title to switch between vanilla and randomized worlds. The combined client applies the selected slot’s settings without closing Ori. **Standard.cmd** starts the vanilla-only client. Installations without the combined build use the previous launcher, which restarts Ori when switching modes.
 
-The startup log should show `Genesis 0.1.9 GameReady`. Use only a local profile. Local campaign files go to Expansion/build/phase1/runtime/Practice/SandboxSaves. Practice.cmd uses the same saves. The diagnostic switch `-LoaderOnly` runs the older loader without the campaign screen and retains its separate runtime/SandboxSaves folder. Account services and settings can still be shared. The build remains experimental. Windows recorded a shutdown fault on both the staged game and the original Steam launch. See docs/Compatibility.md for the observations.
+The startup log should show `Genesis 0.1.10 GameReady`. Use only a local profile. Local campaign files go to Expansion/build/phase1/runtime/Practice/SandboxSaves. Practice.cmd uses the same saves. The diagnostic switch `-LoaderOnly` runs the older loader without the campaign screen and retains its separate runtime/SandboxSaves folder. Account services and settings can still be shared. The build remains experimental. Windows recorded a shutdown fault on both the staged game and the original Steam launch. See docs/Compatibility.md for the observations.
 
 ## In-game practice
 
